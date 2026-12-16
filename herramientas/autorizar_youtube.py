@@ -46,7 +46,7 @@ def main():
     redirect = f"http://127.0.0.1:{servidor.server_port}/"
     url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
         "client_id": client_id, "redirect_uri": redirect, "response_type": "code", "scope": SCOPE,
-        "access_type": "offline", "prompt": "consent", "code_challenge": challenge,
+        "access_type": "offline", "prompt": "select_account consent", "code_challenge": challenge,
         "code_challenge_method": "S256", "state": state})
     print("Se abre el navegador: entra con la cuenta del canal Directo con Juan y acepta.")
     print("Si no se abre, copia esta dirección en el navegador:\n" + url)

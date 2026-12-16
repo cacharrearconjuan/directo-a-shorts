@@ -36,12 +36,12 @@ if (-not $listener) { throw 'No se pudo abrir el puerto local para la respuesta 
 $url = 'https://accounts.google.com/o/oauth2/v2/auth' +
   '?client_id=' + [uri]::EscapeDataString($clientId) +
   '&redirect_uri=' + [uri]::EscapeDataString($redirect) +
-  '&response_type=code&access_type=offline&prompt=consent' +
+  '&response_type=code&access_type=offline&prompt=select_account%20consent' +
   '&scope=' + [uri]::EscapeDataString($scope) +
   '&code_challenge=' + $challenge + '&code_challenge_method=S256&state=' + $state
 
 Write-Host ''
-Write-Host 'Se abre el navegador. Entra con la cuenta del canal Directo con Juan y acepta.' -ForegroundColor Yellow
+Write-Host 'Se abre el navegador. ELIGE la cuenta del canal Directo con Juan (o «Usar otra cuenta») y acepta.' -ForegroundColor Yellow
 Write-Host 'Si sale «Google no ha verificado esta aplicación»: Configuración avanzada > Ir a ... (no seguro).'
 Start-Process $url
 $ctx = $listener.GetContext()
