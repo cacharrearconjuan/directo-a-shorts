@@ -358,7 +358,7 @@ def resumen_analisis(analisis, conf=None, vod=None, muestras=24):
     tiempo entera va en el artefacto, no en el registro, que en un repo público lo ve cualquiera)."""
     vs = analisis["ventanas"]
     tipos = collections.Counter(seleccion.tipo_ventana(v) for v in vs)
-    print(f"\n[resumen] {analisis['fotogramas']} fotogramas · {len(vs)} ventanas de {analisis['paso']} s · "
+    print(f"\n[resumen] {analisis.get('fotogramas', '?')} fotogramas · {len(vs)} ventanas de {analisis['paso']} s · "
           + " · ".join(f"{k}: {n}" for k, n in sorted(tipos.items()))
           + f" · {len(analisis['subtitulos'])} subtítulos · {len(analisis.get('misiones') or [])} vistas de menú")
     for m in analisis.get("misiones") or []:
