@@ -145,17 +145,21 @@ def _recortes_juego(ruta, carpeta, n):
     return rutas
 
 
-def revisar_desnudos(video, cada=0.5, umbral=0.45, umbral_tapado=0.75, fraccion_tapado=0.3):
+def revisar_desnudos(video, cada=0.5, umbral=0.5, umbral_fuerte=0.75, umbral_tapado=0.75,
+                     fraccion_tapado=0.3, registro=print):
     """(True, detalle) si se puede publicar; (False, motivo) si no; (None, motivo) si no se pudo
     comprobar (sin NudeNet o cualquier fallo): en ese caso no se publica.
 
     Mira solo la zona del juego del Short (1080×608), dos veces por segundo, entera y en tres
-    cuadrados para que NudeNet vea a las personas con más detalle."""
+    cuadrados para que NudeNet vea a las personas con más detalle. Se descarta con una detección
+    clara (≥ umbral_fuerte) o con detecciones en dos fotogramas o más: un aviso suelto y flojo en
+    un solo fotograma suele ser un falso positivo con los gráficos de un juego."""
     try:
         from nudenet import NudeDetector  # noqa: WPS433 (opcional: solo en GitHub Actions)
     except Exception as e:  # ImportError u otro fallo al cargar el modelo
         return None, f"sin filtro de desnudos ({type(e).__name__})"
     tmp = tempfile.mkdtemp(prefix="nude_")
+    nombres = ("entero", "izquierda", "centro", "derecha")
     try:
         p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", video,
                             "-vf", f"fps={1 / cada:g},crop={ANCHO}:{ALTO_JUEGO}:0:{Y_JUEGO}", "-q:v", "2",
@@ -164,21 +168,28 @@ def revisar_desnudos(video, cada=0.5, umbral=0.45, umbral_tapado=0.75, fraccion_
         if p.returncode or not fotos:
             return None, "no se pudieron sacar fotogramas para el filtro"
         detector = NudeDetector()
-        tapados = 0
+        tapados, expuestos = 0, []
         for n, ruta in enumerate(fotos):
-            dets = []
-            for r in _recortes_juego(ruta, tmp, n):
-                dets += detector.detect(r) or []
-            for d in dets:
-                clase, score = str(d.get("class") or d.get("label") or ""), float(d.get("score") or 0)
-                if clase in EXPUESTO and score >= umbral:
-                    return False, f"desnudo ({clase.lower()}, {score:.2f}) en el segundo {n * cada:.0f}"
-            if any(str(d.get("class") or d.get("label") or "") in TAPADO and float(d.get("score") or 0) >= umbral_tapado
-                   for d in dets):
-                tapados += 1
+            tapado = False
+            for k, r in enumerate(_recortes_juego(ruta, tmp, n)):
+                for d in detector.detect(r) or []:
+                    clase, score = str(d.get("class") or d.get("label") or ""), float(d.get("score") or 0)
+                    if clase in EXPUESTO and score >= umbral:
+                        expuestos.append((score, n * cada, clase.lower(), nombres[k]))
+                    elif clase in TAPADO and score >= umbral_tapado:
+                        tapado = True
+            tapados += tapado
+        for score, seg, clase, zona in sorted(expuestos, reverse=True)[:5]:
+            registro(f"[filtro]   {clase} {score:.2f} en el segundo {seg:.1f} ({zona})")
+        segundos = sorted({seg for _, seg, _, _ in expuestos})
+        if expuestos and (max(expuestos)[0] >= umbral_fuerte or len(segundos) >= 2):
+            score, seg, clase, _ = max(expuestos)
+            return False, (f"desnudo ({clase}, {score:.2f}) en el segundo {seg:.0f}"
+                           f"{f'; aparece en {len(segundos)} fotogramas' if len(segundos) > 1 else ''}")
         if tapados >= max(3, fraccion_tapado * len(fotos)):
             return False, f"mucha piel a la vista ({tapados} de {len(fotos)} fotogramas)"
-        return True, f"filtro de desnudos: ok ({len(fotos)} fotogramas)"
+        extra = f"; ignoro un aviso suelto ({expuestos[0][2]} {expuestos[0][0]:.2f})" if expuestos else ""
+        return True, f"filtro de desnudos: ok ({len(fotos)} fotogramas{extra})"
     except Exception as e:  # cualquier fallo = sin comprobar = no se publica
         return None, f"el filtro de desnudos falló ({type(e).__name__}: {str(e)[:80]})"
     finally:

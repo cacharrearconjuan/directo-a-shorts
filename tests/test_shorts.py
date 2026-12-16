@@ -457,7 +457,7 @@ class TestFlujo(ConRed):
         self.p_montar.start()
         self.desnudos = {"ok": True}
         self.p_desnudos = mock.patch.object(montaje, "revisar_desnudos",
-                                            lambda ruta: (self.desnudos["ok"], "filtro simulado"))
+                                            lambda ruta, registro=print: (self.desnudos["ok"], "filtro simulado"))
         self.p_desnudos.start()
         self.rutas["super-ia.example"] = respuesta_ia([
             {"inicio": "01:30", "fin": "02:10", "titulo": "La huida por los tejados se complica", "nota": 8},
@@ -537,7 +537,7 @@ class TestFlujo(ConRed):
             {"inicio": "15:00", "fin": "15:40", "titulo": "Persecución por la playa a toda pastilla", "nota": 6}])
         llamadas = []
 
-        def filtro(ruta):
+        def filtro(ruta, registro=print):
             llamadas.append(ruta)
             return (False, "desnudo") if len(llamadas) == 1 else (True, "ok")
         with mock.patch.object(montaje, "revisar_desnudos", filtro), mock.patch.dict(os.environ, {"PUBLICAR": "si"}):

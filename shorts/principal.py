@@ -228,7 +228,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         except montaje.FalloMontaje as ex:
             m["error"] = f"montaje: {ex}"[:200]
             continue
-        ok, detalle = montaje.revisar_desnudos(archivo)
+        ok, detalle = montaje.revisar_desnudos(archivo, registro=registro)
         m["filtro"] = detalle
         registro(f"[filtro] {seleccion.hms(m['inicio'])}: {detalle}")
         if ok is False:
