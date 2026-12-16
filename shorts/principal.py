@@ -321,7 +321,9 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
 
 # --- prueba y diagnóstico ---------------------------------------------------------------
 
-def prueba(conf, vod_id, trabajo, subir_privado=False):
+def prueba(conf, vod_id, trabajo, subir_privado=False, momento=""):
+    """Como una ronda, con un estado de usar y tirar. Con `momento` («1:23:00») no se llama a la IA:
+    se monta un Short de 40 s desde ahí, para probar el montaje y el filtro sin IA configurada."""
     if not vod_id:
         info = twitch.canal(conf["twitch"], n=5)
         terminados = [x for x in info["vods"] if twitch.terminado(x, info)]
@@ -330,6 +332,19 @@ def prueba(conf, vod_id, trabajo, subir_privado=False):
         vod_id = terminados[0]["id"]
     ruta = os.path.join(trabajo, "estado_prueba", "estado.json")
     shutil.rmtree(os.path.dirname(ruta), ignore_errors=True)
+    if momento:
+        t = seleccion.leer_tiempo(momento)
+        if t is None:
+            raise SystemExit(f"momento no válido: {momento!r} (usa 1:23:00)")
+        vod, _ = _buscar_vod(conf, vod_id)
+        e = est.cargar(ruta)
+        v0 = est.entrada(e, vod)
+        v0["momentos"] = [{"inicio": t, "fin": t + 40, "titulo": "Prueba de montaje (momento elegido a mano)",
+                           "gancho": "", "por_que": "prueba", "tipo": "prueba", "nota": 5,
+                           "spoiler": False, "cinematica": False, "sexual": False}]
+        v0["reserva"] = []
+        est.guardar(e, ruta)
+        print(f"[prueba] sin IA: monto 40 s desde {seleccion.hms(t)}")
     v = procesar(conf, ruta, vod_id, trabajo, modo="prueba", subir_privado=subir_privado)
     analisis = est.cargar_analisis(ruta, vod_id)
     if analisis:

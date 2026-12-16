@@ -585,6 +585,13 @@ class TestFlujo(ConRed):
         self.assertEqual(v["estado"], "error")
         self.assertTrue(any("sin subir" in a for a in avisos))
 
+    def test_prueba_con_momento_sin_ia(self):
+        self.rutas.pop("super-ia.example", None)                     # sin IA
+        v = principal.prueba(CONF, VOD["id"], self.trabajo, momento="0:01:40")
+        self.assertEqual([m["inicio"] for m in v["momentos"]], [100])
+        self.assertTrue(os.path.exists(os.path.join(self.trabajo, "salida", f"short_{VOD['id']}_1.mp4")))
+        self.assertFalse(any("super-ia" in u for _, u, _ in self.peticiones))
+
     def test_todo_descartado_sin_reserva(self):
         self.desnudos["ok"] = False
         v = self.ronda()
