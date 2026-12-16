@@ -24,7 +24,10 @@ Shorts. No depende de ningún ordenador de casa: si la LXC de super-ia está apa
    - el título arriba y los subtítulos del juego en grande debajo;
    - 55 s como mucho.
 5. **Filtra** desnudos con NudeNet, dos veces por segundo, sobre la imagen del juego entera y en
-   tres cuadrados para ver a las personas con más detalle. Si no puede comprobarlo, no publica.
+   tres cuadrados para ver a las personas con más detalle. Descarta el Short con una detección
+   clara o repetida en dos fotogramas; un aviso flojo y suelto se apunta en el registro y se
+   ignora (con los gráficos de un juego suelen ser falsos positivos). Si no puede comprobarlo,
+   no publica.
 6. **Sube** a Directo con Juan con la API de YouTube: el primero al momento y el resto escalonados.
    En la descripción va el enlace al directo completo. Antes de subir mira las subidas de los
    últimos 3 días, para no repetir un Short si una ejecución se cortó después de subirlo.
@@ -102,7 +105,8 @@ En **Actions → shorts → Run workflow**:
 - **prueba** procesa el último directo (o el VOD que pongas) sin tocar el estado. Los Shorts
   quedan en la ejecución como artefacto, para descargarlos y verlos. Con «privado» marcado,
   también se suben a YouTube en privado. En el registro salen las cifras del análisis y unas
-  líneas de muestra de lo que lee la IA.
+  líneas de muestra de lo que lee la IA. Con **momento** (p. ej. `0:51:20`) no se usa la IA: se
+  monta un Short de 40 s desde ahí, para probar el montaje y el filtro.
 
 ### 5. Arranque automático (cron-job.org, como los radares)
 
