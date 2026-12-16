@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Instala lo que necesita el análisis en el runner de GitHub. Reintenta si el espejo de Ubuntu
+# va lento o falla (cada intento con su límite de tiempo, para no quedarse colgado).
+set -u
+paquetes="ffmpeg tesseract-ocr tesseract-ocr-spa fonts-dejavu-core"
+for intento in 1 2 3; do
+  if timeout 300 sudo apt-get update -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 &&
+     timeout 420 sudo apt-get install -y -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 $paquetes >/dev/null; then
+    break
+  fi
+  echo "apt falló (intento $intento); reintento en 20 s"
+  sleep 20
+  [ "$intento" = 3 ] && exit 1
+done
+for intento in 1 2 3; do
+  timeout 300 python -m pip install -q -r requirements.txt && exit 0
+  echo "pip falló (intento $intento); reintento en 20 s"
+  sleep 20
+done
+exit 1

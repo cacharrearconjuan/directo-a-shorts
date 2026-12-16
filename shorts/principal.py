@@ -380,16 +380,22 @@ def diagnostico(conf):
         return f"{len(info['vods'])} VOD; en directo: {'sí' if info['en_directo'] else 'no'}"
     ok &= _probar("Twitch (lista de VOD)", twitch_canal)
 
-    def hls():
+    def lectura():
+        from . import hls
         u = twitch.urls_hls(info["vods"][0]["id"])
+        lista = hls.cargar(u["video"])
         p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                            "stream=width,height", "-of", "csv=p=0", u["video"]],
+                            "stream=width,height:format=start_time", "-of", "json", u["video"]],
                            capture_output=True, text=True, timeout=120)
-        lineas = [x.strip() for x in p.stdout.splitlines() if x.strip()]
-        if not lineas:
+        try:
+            j = json.loads(p.stdout or "{}")
+            st = j["streams"][0]
+        except (ValueError, KeyError, IndexError):
             raise RuntimeError(f"ffprobe no lee el vídeo: {p.stderr.strip()[-200:]}")
-        return f"vídeo {lineas[0].replace(',', 'x')}; audio {'aparte' if u['audio'] != u['video'] else 'junto'}"
-    ok &= _probar("Twitch (lectura del VOD)", hls)
+        inicio = (j.get("format") or {}).get("start_time", "?")
+        return (f"vídeo {st.get('width')}x{st.get('height')}; audio {'aparte' if u['audio'] != u['video'] else 'junto'}; "
+                f"{len(lista.segmentos)} segmentos ({lista.duracion / 60:.0f} min); la emisión empieza en {inicio} s")
+    ok &= _probar("Twitch (lectura del VOD)", lectura)
 
     def herramientas():
         ff = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout.split("\n")[0][:40]
@@ -425,7 +431,10 @@ def diagnostico(conf):
         alguna_ia |= res
         if p.get("pasarela") and not res:
             print("   (si la LXC de super-ia está apagada es normal: se usan las siguientes)")
-    if not alguna_ia:
+    if not ia.proveedores(conf):
+        print("❌ IA: no hay ninguna configurada (faltan SUPER_IA_URL y SUPER_IA_KEY, o GROQ_API_KEY)")
+        ok = False
+    elif not alguna_ia:
         print("❌ IA: ninguna responde; sin IA no se pueden elegir momentos")
         ok = False
 

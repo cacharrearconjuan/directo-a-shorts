@@ -82,10 +82,8 @@ jobs:
           cache: pip
       - name: Instalar ffmpeg, tesseract y librerías
         if: steps.marcar.outputs.seguir == 'si'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-spa fonts-dejavu-core >/dev/null
-          python -m pip install -q -r requirements.txt
+        timeout-minutes: 20
+        run: bash herramientas/instalar.sh
       - name: Procesar el directo
         if: steps.marcar.outputs.seguir == 'si'
         timeout-minutes: 220
@@ -136,10 +134,8 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Instalar ffmpeg, tesseract y librerías
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-spa fonts-dejavu-core >/dev/null
-          python -m pip install -q -r requirements.txt
+        timeout-minutes: 20
+        run: bash herramientas/instalar.sh
       - name: Prueba (no toca el estado; solo publica en privado si se pide)
         timeout-minutes: 220
         env:
@@ -174,10 +170,8 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Instalar ffmpeg, tesseract y librerías
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-spa fonts-dejavu-core >/dev/null
-          python -m pip install -q -r requirements.txt
+        timeout-minutes: 20
+        run: bash herramientas/instalar.sh
       - name: Diagnóstico
         env:
           SUPER_IA_URL: ${{ secrets.SUPER_IA_URL }}
