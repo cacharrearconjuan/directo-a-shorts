@@ -3,7 +3,8 @@
 # cuenta del canal Directo con Juan y deja el token de refresco en el portapapeles para GitHub.
 # Permisos que pide: subir vídeos (youtube.upload) y ver el canal (youtube.readonly). Nada más.
 $ErrorActionPreference = 'Stop'
-$CANAL = 'UCK4h49E7Bol5DD-szyOgFgQ'   # Directo con Juan
+# Ojo: en PowerShell las variables no distinguen mayúsculas (por eso el canal esperado no se llama $canal, que pisaría la respuesta)
+$canalEsperado = 'UCK4h49E7Bol5DD-szyOgFgQ'   # Directo con Juan
 # PowerShell 5.1 en algunos equipos no usa TLS 1.2 por defecto, y Google lo exige
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
@@ -101,12 +102,12 @@ foreach ($permiso in @('youtube.upload', 'youtube.readonly')) {
     throw "Falta el permiso $permiso. Repite y deja marcadas las dos casillas al aceptar."
   }
 }
-$canal = Invoke-RestMethod -Uri 'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true' `
+$respuesta = Invoke-RestMethod -Uri 'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true' `
   -Headers @{ Authorization = 'Bearer ' + $tok.access_token }
-$id = $canal.items[0].id
-$nombre = $canal.items[0].snippet.title
+$id = $respuesta.items[0].id
+$nombre = $respuesta.items[0].snippet.title
 Write-Host ''
-if ($id -ne $CANAL) {
+if ($id -ne $canalEsperado) {
   Write-Host "OJO: has autorizado el canal «$nombre» ($id), que NO es Directo con Juan." -ForegroundColor Red
   Write-Host 'Repite y, al entrar, elige la cuenta o el canal de Directo con Juan. No guardes este token.' -ForegroundColor Red
   exit 1
