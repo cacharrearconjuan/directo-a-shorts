@@ -9,16 +9,34 @@ $CANAL = 'UCK4h49E7Bol5DD-szyOgFgQ'   # Directo con Juan
 
 Write-Host ''
 Write-Host '== Autorizar YouTube para directo-a-shorts ==' -ForegroundColor Cyan
-# Pide los dos datos hasta que tengan buena pinta (pegados al revés o cortados dan «invalid_client»)
-while ($true) {
+# Si en Descargas (o en esta carpeta) está el JSON que da Google Cloud al crear el cliente o un
+# secreto («Descargar JSON»), se usa ese y no hay que pegar nada.
+$clientId = $null; $clientSecret = $null
+$json = @(Get-ChildItem -Path (Join-Path $env:USERPROFILE 'Downloads'), $PSScriptRoot, (Split-Path $PSScriptRoot) `
+          -Filter 'client_secret*.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+foreach ($f in $json) {
+  try {
+    $c = Get-Content -Raw -Encoding UTF8 $f.FullName | ConvertFrom-Json
+    $d = if ($c.installed) { $c.installed } else { $c.web }
+    if ($d.client_id -and $d.client_secret) {
+      $clientId = $d.client_id; $clientSecret = $d.client_secret
+      Write-Host "Uso el archivo $($f.Name) que hay en $($f.DirectoryName)." -ForegroundColor Green
+      break
+    }
+  } catch { }
+}
+# Si no, pide los dos datos hasta que tengan buena pinta (pegados al revés o cortados dan «invalid_client»)
+while (-not $clientId) {
   $clientId = ((Read-Host 'Pega el ID de cliente (acaba en .apps.googleusercontent.com)') -replace '\s', '')
   if ($clientId -match '^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$') { break }
+  $clientId = $null
   if ($clientId -like 'GOCSPX-*') { Write-Host 'Eso es el SECRETO, no el ID. Pega primero el ID de cliente.' -ForegroundColor Red }
   else { Write-Host "Eso no es un ID de cliente (tiene $($clientId.Length) caracteres). Cópialo con el botón de copiar de Google Cloud." -ForegroundColor Red }
 }
-while ($true) {
+while (-not $clientSecret) {
   $clientSecret = ((Read-Host 'Pega el secreto del cliente (empieza por GOCSPX-)') -replace '\s', '')
   if ($clientSecret -like 'GOCSPX-*') { break }
+  $clientSecret = $null
   Write-Host 'Eso no es el secreto: tiene que empezar por GOCSPX-.' -ForegroundColor Red
 }
 Write-Host "ID de cliente: $clientId" -ForegroundColor DarkGray
