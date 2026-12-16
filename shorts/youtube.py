@@ -78,6 +78,28 @@ def credenciales():
     return c if all(c.values()) else None
 
 
+def comprobar_cliente():
+    """Con YT_CLIENT_ID y YT_CLIENT_SECRET (sin token todavía), pregunta a Google si el cliente existe
+    y el secreto casa: se le manda un código inventado; «invalid_grant» = cliente y secreto bien."""
+    cid, sec = (os.environ.get(k, "").strip() for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET"))
+    if not cid or not sec:
+        raise FalloYouTube("faltan YT_CLIENT_ID o YT_CLIENT_SECRET")
+    if not cid.endswith(".apps.googleusercontent.com"):
+        raise FalloYouTube(f"YT_CLIENT_ID no parece un ID de cliente (tiene {len(cid)} caracteres y no acaba en "
+                           "«.apps.googleusercontent.com»)")
+    r = red.pedir(TOKEN, form={"client_id": cid, "client_secret": sec, "code": "comprobacion",
+                               "grant_type": "authorization_code", "redirect_uri": "http://127.0.0.1"}, timeout=30)
+    try:
+        err = (r.json() or {}).get("error", "")
+    except ValueError:
+        err = ""
+    if err == "invalid_grant":
+        return "ID de cliente y secreto correctos"
+    if err == "invalid_client":
+        raise FalloYouTube("Google no reconoce el cliente: el ID no existe o el secreto no es de ese cliente")
+    raise FalloYouTube(f"respuesta inesperada de Google ({r.status} {err})")
+
+
 def token_acceso(cred=None):
     cred = cred or credenciales()
     if not cred:

@@ -461,6 +461,9 @@ def diagnostico(conf):
                 raise RuntimeError(f"el token es de «{nombre}» ({cid}), no de {conf['youtube_canal']}")
             return f"token del canal «{nombre}»"
         ok &= _probar("YouTube (token)", yt)
+    elif os.environ.get("YT_CLIENT_ID", "").strip() and os.environ.get("YT_CLIENT_SECRET", "").strip():
+        ok &= _probar("YouTube (cliente de Google)", youtube.comprobar_cliente)
+        print("➖ YouTube: falta YT_REFRESH_TOKEN (sale de «Autorizar YouTube.bat»)")
     elif publicar_activo():
         print("❌ YouTube: PUBLICAR=si pero faltan los secretos YT_CLIENT_ID, YT_CLIENT_SECRET y YT_REFRESH_TOKEN")
         ok = False
