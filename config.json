@@ -1,0 +1,64 @@
+{
+  "twitch": "cacharrearconjuan",
+  "youtube_canal": "UCK4h49E7Bol5DD-szyOgFgQ",
+  "youtube_handle": "@DirectoconJuan",
+  "shorts_por_directo": 2,
+  "escalonar_horas": 4,
+  "duracion": {"min": 25, "max": 55},
+  "separacion": 150,
+  "hud_minimo": 0.6,
+  "tramo_minutos": 30,
+  "minimo_minutos_directo": 15,
+  "desde_horas_primera_vez": 30,
+  "max_intentos": 8,
+  "reintento_ia_min": 45,
+  "reintento_subida_min": 30,
+  "reintento_si_muere_min": 120,
+  "ia": {
+    "proveedores": [
+      {
+        "nombre": "freellm",
+        "url_env": "SUPER_IA_URL",
+        "key_env": "SUPER_IA_KEY",
+        "pasarela": true,
+        "modelo": "freellm",
+        "timeout": 150,
+        "max_tokens": 4000,
+        "separacion": 10
+      },
+      {
+        "nombre": "groq-directo",
+        "url": "https://api.groq.com/openai/v1",
+        "key_env": "GROQ_API_KEY",
+        "modelo": "openai/gpt-oss-120b",
+        "timeout": 90,
+        "max_tokens": 2500,
+        "parametros": {"reasoning_effort": "low"},
+        "separacion": 65,
+        "cupo": "groq"
+      },
+      {
+        "nombre": "groq",
+        "url_env": "SUPER_IA_URL",
+        "key_env": "SUPER_IA_KEY",
+        "pasarela": true,
+        "modelo": "groq",
+        "timeout": 90,
+        "max_tokens": 2500,
+        "parametros": {"reasoning_effort": "low"},
+        "separacion": 65,
+        "cupo": "groq",
+        "omitir_si": "groq-directo"
+      },
+      {
+        "nombre": "openrouter",
+        "url": "https://openrouter.ai/api/v1",
+        "key_env": "OPENROUTER_API_KEY",
+        "modelo": "openrouter/free",
+        "timeout": 150,
+        "max_tokens": 4000,
+        "separacion": 20
+      }
+    ]
+  }
+}

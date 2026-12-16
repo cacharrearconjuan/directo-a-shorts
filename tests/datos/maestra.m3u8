@@ -1,0 +1,8 @@
+#EXTM3U
+#EXT-X-TWITCH-INFO:ORIGIN="s3",B="false"
+#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="chunked",NAME="1080p60",AUTOSELECT=YES,DEFAULT=YES
+#EXT-X-STREAM-INF:BANDWIDTH=6291102,CODECS="avc1.4D402A,mp4a.40.2",RESOLUTION=1920x1080,VIDEO="chunked",FRAME-RATE=59.939
+https://d1m7jfoe9zdc1j.cloudfront.net/abc_cacharrearconjuan_123_456/chunked/index-dvr.m3u8
+#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="audio_only",NAME="Audio Only",AUTOSELECT=NO,DEFAULT=NO
+#EXT-X-STREAM-INF:BANDWIDTH=185484,CODECS="mp4a.40.2",VIDEO="audio_only"
+https://d1m7jfoe9zdc1j.cloudfront.net/abc_cacharrearconjuan_123_456/audio_only/index-dvr.m3u8

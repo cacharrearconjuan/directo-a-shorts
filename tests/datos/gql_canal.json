@@ -1,0 +1,48 @@
+{
+ "data": {
+  "user": {
+   "id": "123",
+   "stream": null,
+   "videos": {
+    "edges": [
+     {
+      "node": {
+       "id": "2958571882",
+       "title": "GTA 6 Modo Historia #23 | CAPITULO 4 | PS5",
+       "lengthSeconds": 7056,
+       "createdAt": "2026-12-14T14:40:21Z",
+       "game": {
+        "name": "Grand Theft Auto VI"
+       }
+      }
+     },
+     {
+      "node": {
+       "id": "2958426541",
+       "title": "GTA 6 Modo Historia #22 | CAPITULO 4 | PS5",
+       "lengthSeconds": 6382,
+       "createdAt": "2026-12-14T09:13:10Z",
+       "game": {
+        "name": "Grand Theft Auto VI"
+       }
+      }
+     },
+     {
+      "node": {
+       "id": "2957478836",
+       "title": "GTA 6 Modo Historia #21 | CAPITULO 4 | PS5",
+       "lengthSeconds": 11476,
+       "createdAt": "2026-12-13T09:14:09Z",
+       "game": {
+        "name": "Grand Theft Auto VI"
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ "extensions": {
+  "durationMilliseconds": 68
+ }
+}

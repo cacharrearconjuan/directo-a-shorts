@@ -1,0 +1,438 @@
+"""Análisis del directo entero: lo que se ve y lo que se oye, sin descargarlo.
+
+- Vídeo: ffmpeg lee la emisión de Twitch y decodifica solo los fotogramas clave (uno cada
+  ~2 s), a 1280×720. De cada uno: movimiento, si sale el minimapa (partida) o no
+  (cinemática), si es el menú de pausa (capítulo y misión) y los subtítulos del juego (OCR).
+- Audio: la pista de solo audio, volumen segundo a segundo.
+
+Todo se resume en ventanas de 20 s, que es lo que lee la IA.
+"""
+import collections
+import concurrent.futures as cf
+import difflib
+import math
+import os
+import queue
+import re
+import statistics
+import subprocess
+import threading
+import time
+
+import cv2
+import numpy as np
+
+PASO = 20            # segundos por ventana
+ANCHO, ALTO = 1280, 720
+TROZO = 1200         # segundos por cada ffmpeg (si se corta, se reintenta solo ese trozo)
+VIGILANTE = 180      # segundos sin datos = ffmpeg colgado
+RE_PTS = re.compile(rb"Parsed_showinfo.*?pts_time:\s*(-?[0-9.]+)")
+
+
+class FalloAnalisis(Exception):
+    pass
+
+
+# --- Detectores (funciones puras, probadas con fotogramas reales) ---------------------------
+
+def hay_minimapa(gris, cfg):
+    """True si se ve el borde del minimapa: es partida (en las cinemáticas desaparece)."""
+    h, w = gris.shape
+    x0, x1, y0, y1 = int(0.008 * w), int(0.182 * w), int(0.80 * h), int(min(h, 0.985 * h))
+    e = cv2.Canny(gris[y0:y1, x0:x1], 30, 90)
+    arriba, abajo = int(cfg["arriba"] * h) - y0, int(cfg["abajo"] * h) - y0
+    izq, der = int(cfg["izq"] * w) - x0, int(cfg["der"] * w) - x0
+    m, margen = max(3, int(0.004 * h)), max(10, int(0.012 * w))
+
+    def horizontal(y):
+        sub = e[max(0, y - m):y + m + 1, max(0, izq + margen):max(0, der - margen)]
+        return float((sub.max(axis=0) > 0).mean()) if sub.size else 0.0
+
+    def vertical(x):
+        sub = e[max(0, arriba + margen):max(0, abajo - margen), max(0, x - m):x + m + 1]
+        return float((sub.max(axis=1) > 0).mean()) if sub.size else 0.0
+
+    return min(horizontal(arriba), horizontal(abajo), vertical(izq), vertical(der)) >= cfg.get("umbral", 0.7)
+
+
+def nitidez(gris):
+    """Varianza del laplaciano en el centro: casi 0 en el menú de pausa (fondo desenfocado)."""
+    h, w = gris.shape
+    c = gris[int(0.3 * h):int(0.8 * h), int(0.35 * w):int(0.65 * w)]
+    return float(cv2.Laplacian(c, cv2.CV_64F).var())
+
+
+def recorte(img, caja):
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = caja
+    return img[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)]
+
+
+def mascara_subtitulos(bgr, caja):
+    """Píxeles blancos de la franja de subtítulos, o None si no puede haber texto legible."""
+    c = recorte(bgr, caja)
+    hsv = cv2.cvtColor(c, cv2.COLOR_BGR2HSV)
+    m = ((hsv[..., 2] > 185) & (hsv[..., 1] < 60)).astype(np.uint8)
+    frac = float(m.mean())
+    if frac < 0.002 or frac > 0.15:
+        return None
+    return m * 255
+
+
+def _tesseract(img, psm=6, tsv=True):
+    ok, buf = cv2.imencode(".png", img)
+    if not ok:
+        return ""
+    cmd = ["tesseract", "stdin", "stdout", "-l", "spa", "--psm", str(psm)] + (["tsv"] if tsv else [])
+    p = subprocess.run(cmd, input=buf.tobytes(), capture_output=True, timeout=60)
+    return p.stdout.decode("utf-8", "replace")
+
+
+_BASURA_BORDES = re.compile(r"^[\W_]+|[^\w.!?¡¿…»\")]+$")
+
+
+def limpiar_texto(t):
+    t = re.sub(r"\s+", " ", str(t or "")).strip()
+    t = t.replace("|", " ").replace("_", " ")
+    t = re.sub(r"\s+", " ", t).strip()
+    t = _BASURA_BORDES.sub("", t).strip()
+    return t
+
+
+def leer_tsv(tsv, ancho, conf_palabra=45, conf_linea=70, centrado=0.25):
+    """Líneas de subtítulos fiables de la salida TSV de tesseract: palabras con confianza,
+    línea con confianza media alta y centrada (los subtítulos van centrados)."""
+    lineas = {}
+    for fila in tsv.splitlines()[1:]:
+        c = fila.split("\t")
+        if len(c) < 12:
+            continue
+        try:
+            conf, x, wd = float(c[10]), int(c[6]), int(c[8])
+        except ValueError:
+            continue
+        texto = c[11].strip()
+        if conf < 0 or not texto:
+            continue
+        l = lineas.setdefault((c[2], c[3], c[4]), {"p": [], "c": [], "x0": 10 ** 9, "x1": -1})
+        if conf < conf_palabra:
+            continue
+        l["p"].append(texto)
+        l["c"].append(conf)
+        l["x0"], l["x1"] = min(l["x0"], x), max(l["x1"], x + wd)
+    out = []
+    for clave in sorted(lineas):
+        l = lineas[clave]
+        if not l["p"]:
+            continue
+        texto = limpiar_texto(" ".join(l["p"]))
+        sin_esp = texto.replace(" ", "")
+        if not sin_esp:
+            continue
+        letras = sum(ch.isalpha() for ch in sin_esp)
+        centro = (l["x0"] + l["x1"]) / 2 / max(1, ancho)
+        if (statistics.mean(l["c"]) >= conf_linea and len(texto) >= 4 and letras >= 0.6 * len(sin_esp)
+                and abs(centro - 0.5) <= centrado and len(re.findall(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{3,}", texto))):
+            out.append(texto)
+    return limpiar_texto(" ".join(out))
+
+
+def ocr_subtitulos(mascara):
+    img = cv2.resize(mascara, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    img = cv2.GaussianBlur(img, (3, 3), 0)
+    _, img = cv2.threshold(img, 127, 255, cv2.THRESH_BINARY)
+    return leer_tsv(_tesseract(255 - img), img.shape[1])
+
+
+def titulo_bonito(t):
+    t = limpiar_texto(t)
+    if not t:
+        return ""
+    t = t.lower()
+    return t[0].upper() + t[1:]
+
+
+def ocr_menu(panel, patron):
+    """{"capitulo": 4, "mision": "Aventuras de canguro"} si el panel es el del menú de pausa."""
+    g = cv2.cvtColor(panel, cv2.COLOR_BGR2GRAY)
+    g = cv2.resize(g, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    lineas = [x.strip() for x in _tesseract(255 - g, tsv=False).splitlines() if x.strip()]
+    for i, l in enumerate(lineas):
+        m = re.search(patron, l, re.I)
+        if m:
+            cap = m.group(1) if m.groups() else ""
+            mision = titulo_bonito(lineas[i + 1]) if i + 1 < len(lineas) else ""
+            return {"capitulo": int(cap) if str(cap).isdigit() else None,
+                    "mision": mision if len(mision) >= 3 else ""}
+    return None
+
+
+# --- Lectura de la emisión ---------------------------------------------------------------
+
+def _leer_exacto(f, n):
+    trozos, falta = [], n
+    while falta:
+        b = f.read(falta)
+        if not b:
+            return None
+        trozos.append(b)
+        falta -= len(b)
+    return b"".join(trozos)
+
+
+def _leer_trozo(url, ss, dur):
+    """Fotogramas clave de [ss, ss+dur): (segundo, imagen BGR 1280×720)."""
+    cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "info", "-skip_frame", "nokey",
+           "-ss", f"{ss:.2f}", "-t", f"{dur:.2f}", "-i", url, "-map", "0:v:0", "-an",
+           "-vf", f"scale={ANCHO}:{ALTO}:flags=bilinear,showinfo", "-fps_mode", "passthrough",
+           "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+    tiempos, cola, ultimas = [], queue.Queue(maxsize=6), collections.deque(maxlen=5)
+
+    def errores():
+        for linea in p.stderr:
+            m = RE_PTS.search(linea)
+            if m:
+                tiempos.append(float(m.group(1)))
+            elif b"Parsed_showinfo" not in linea:
+                ultimas.append(linea.decode("utf-8", "replace").strip()[:160])
+
+    def salida():
+        tam = ANCHO * ALTO * 3
+        while True:
+            b = _leer_exacto(p.stdout, tam)
+            cola.put(b)
+            if b is None:
+                return
+
+    hilos = [threading.Thread(target=errores, daemon=True), threading.Thread(target=salida, daemon=True)]
+    for h in hilos:
+        h.start()
+    i = 0
+    try:
+        while True:
+            try:
+                b = cola.get(timeout=VIGILANTE)
+            except queue.Empty:
+                raise FalloAnalisis(f"ffmpeg sin datos {VIGILANTE} s (en el {ss:.0f} s)")
+            if b is None:
+                break
+            espera = time.time()
+            while len(tiempos) <= i and time.time() - espera < 5:
+                time.sleep(0.01)
+            rel = tiempos[i] if len(tiempos) > i else (tiempos[-1] + 2.0 if tiempos else 2.0 * i)
+            yield ss + rel, np.frombuffer(b, np.uint8).reshape(ALTO, ANCHO, 3)
+            i += 1
+        p.wait(timeout=60)
+        if p.returncode:
+            raise FalloAnalisis(f"ffmpeg terminó con {p.returncode} tras {i} fotogramas: "
+                                + " | ".join(list(ultimas)[-2:]))
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait(timeout=30)
+
+
+def fotogramas(url, duracion, registro=print, trozo=TROZO):
+    """Recorre el VOD por trozos; si un trozo se corta, lo retoma desde donde iba (3 intentos)."""
+    t = 0.0
+    while t < duracion - 1:
+        fin, ultimo, intentos = min(duracion, t + trozo), t, 0
+        while ultimo < fin - 1:
+            try:
+                for ts, img in _leer_trozo(url, ultimo, fin - ultimo):
+                    if ts + 0.01 < ultimo:
+                        continue
+                    ultimo = ts + 0.5
+                    yield ts, img
+                break
+            except (FalloAnalisis, OSError, subprocess.SubprocessError) as e:
+                intentos += 1
+                if intentos >= 3:
+                    registro(f"[analisis] me salto {ultimo:.0f}-{fin:.0f} s tras 3 fallos: {e}")
+                    break
+                registro(f"[analisis] reintento desde {ultimo:.0f} s: {e}")
+                time.sleep(5 * intentos)
+        t = fin
+
+
+RE_META = re.compile(r"(?:pts_time:\s*(-?[0-9.]+))|(?:lavfi\.astats\.Overall\.(RMS_level|Peak_level)=(\S+))")
+
+
+def volumen(url, duracion, registro=print):
+    """{segundo: (rms_db, pico_db)} de la pista de audio."""
+    datos, inicio, intentos = {}, 0.0, 0
+    while inicio < duracion - 1 and intentos < 3:
+        cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-ss", f"{inicio:.2f}", "-i", url,
+               "-vn", "-af", "aresample=16000,asetnsamples=n=16000:p=0,astats=metadata=1:reset=1,"
+               "ametadata=mode=print:file=-", "-f", "null", "-"]
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=1,
+                             universal_newlines=True, encoding="utf-8", errors="replace")
+        cola = queue.Queue()
+        threading.Thread(target=lambda: ([cola.put(x) for x in p.stdout], cola.put(None)), daemon=True).start()
+        actual, valores, ok = None, {}, False
+        try:
+            while True:
+                try:
+                    linea = cola.get(timeout=VIGILANTE)
+                except queue.Empty:
+                    raise FalloAnalisis("audio sin datos")
+                if linea is None:
+                    break
+                m = RE_META.search(linea)
+                if not m:
+                    continue
+                if m.group(1) is not None:
+                    actual, valores = int(round(inicio + float(m.group(1)))), {}
+                elif actual is not None:
+                    try:
+                        v = float(m.group(3))
+                    except ValueError:
+                        v = -120.0
+                    valores[m.group(2)] = max(-120.0, v) if math.isfinite(v) else -120.0
+                    if len(valores) == 2:          # llegan en cualquier orden
+                        datos[actual] = (round(valores["RMS_level"], 1), round(valores["Peak_level"], 1))
+            p.wait(timeout=60)
+            ok = p.returncode == 0
+        except FalloAnalisis as e:
+            registro(f"[analisis] audio: {e}")
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait(timeout=30)
+        if ok:
+            break
+        intentos += 1
+        inicio = float(max(datos) + 1) if datos else inicio
+        registro(f"[analisis] audio: reintento desde {inicio:.0f} s")
+    return datos
+
+
+# --- Resumen en ventanas -------------------------------------------------------------------
+
+def _parecido(a, b):
+    return difflib.SequenceMatcher(None, a.lower(), b.lower()).ratio()
+
+
+def eventos_subtitulos(fotos, paso_foto=2.0):
+    """Une los subtítulos iguales de fotogramas seguidos: [{t0, t1, texto}]."""
+    eventos = []
+    for f in fotos:
+        txt = f.get("sub") or ""
+        if len(txt) < 4:
+            continue
+        if eventos and f["t"] - eventos[-1]["t1"] <= paso_foto * 1.6 and _parecido(txt, eventos[-1]["texto"]) >= 0.72:
+            ev = eventos[-1]
+            ev["t1"] = f["t"] + paso_foto
+            ev["variantes"].append(txt)
+        else:
+            eventos.append({"t0": f["t"], "t1": f["t"] + paso_foto, "texto": txt, "variantes": [txt]})
+    for ev in eventos:
+        # la variante más repetida (y, a igualdad, la más larga): el OCR falla poco a poco
+        cuenta = collections.Counter(ev.pop("variantes"))
+        ev["texto"] = max(cuenta, key=lambda x: (cuenta[x], len(x)))
+        ev["t0"], ev["t1"] = round(ev["t0"], 1), round(ev["t1"], 1)
+    return eventos
+
+
+def misiones(fotos):
+    out = []
+    for f in fotos:
+        m = f.get("menu")
+        if not m:
+            continue
+        if out and out[-1]["mision"] == m.get("mision") and out[-1]["capitulo"] == m.get("capitulo"):
+            continue
+        out.append({"t": f["t"], "capitulo": m.get("capitulo"), "mision": m.get("mision") or ""})
+    return out
+
+
+def ventanas(fotos, audio, eventos, duracion, paso=PASO):
+    n = max(1, math.ceil(duracion / paso))
+    por_ventana = collections.defaultdict(list)
+    for f in fotos:
+        por_ventana[min(n - 1, int(f["t"] // paso))].append(f)
+    segundos = sorted(audio)
+    rms = {s: audio[s][0] for s in segundos}
+    out = []
+    for k in range(n):
+        t0, t1 = k * paso, min(duracion, (k + 1) * paso)
+        fs = por_ventana.get(k, [])
+        v = {"t0": t0, "t1": round(t1, 1), "n": len(fs)}
+        huds = [f["hud"] for f in fs if "hud" in f]
+        v["hud"] = round(sum(huds) / len(huds), 2) if huds else None
+        v["menu"] = any(f.get("menu") for f in fs)
+        v["acc"] = round(statistics.mean(f["acc"] for f in fs), 2) if fs else 0.0
+        v["luz"] = round(statistics.mean(f["luz"] for f in fs), 1) if fs else 0.0
+        seg = [s for s in range(int(t0), int(math.ceil(t1))) if s in audio]
+        if seg:
+            v["vol"] = round(statistics.mean(rms[s] for s in seg), 1)
+            v["pico"] = max(audio[s][1] for s in seg)
+            previos = [rms[s] for s in range(max(0, int(t0) - 120), int(t0)) if s in rms]
+            base = statistics.median(previos) if len(previos) >= 20 else v["vol"]
+            v["subidon"] = round(max(rms[s] for s in seg) - base, 1)
+        else:
+            v["vol"], v["pico"], v["subidon"] = None, None, 0.0
+        v["textos"] = [ev["texto"] for ev in eventos if ev["t0"] < t1 and ev["t1"] > t0]
+        out.append(v)
+    return out
+
+
+def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=None):
+    """Análisis completo. Devuelve un dict serializable (se guarda para no repetirlo)."""
+    t_ini = time.time()
+    audio = {}
+    hilo = threading.Thread(target=lambda: audio.update(volumen(audio_url, duracion, registro)), daemon=True)
+    hilo.start()
+    fotos, pendientes = [], collections.deque()
+    procesos = procesos or max(1, (os.cpu_count() or 2) - 1)
+    menu, mini, caja = perfil.get("menu"), perfil.get("minimapa"), perfil["subtitulos"]
+
+    def recoger(limite):
+        while len(pendientes) > limite:
+            i, clave, fut = pendientes.popleft()
+            try:
+                r = fut.result(timeout=300)
+            except Exception as e:  # un OCR que falla no tumba el análisis
+                registro(f"[analisis] OCR falló en {fotos[i]['t']:.0f} s: {type(e).__name__}")
+                continue
+            if r:
+                fotos[i][clave] = r
+
+    with cf.ProcessPoolExecutor(max_workers=procesos) as ex:
+        previa = None
+        for t, bgr in fotogramas(video_url, duracion, registro):
+            gris = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+            peq = cv2.resize(gris, (64, 36), interpolation=cv2.INTER_AREA).astype(np.int16)
+            f = {"t": round(t, 2), "acc": round(float(np.abs(peq - previa).mean()), 2) if previa is not None else 0.0,
+                 "luz": round(float(peq.mean()), 1)}
+            previa = peq
+            if mini:
+                f["hud"] = bool(hay_minimapa(gris, mini))
+            i = len(fotos)
+            fotos.append(f)
+            # Menú de pausa: fondo desenfocado. Las cinemáticas oscuras también salen poco nítidas,
+            # así que se leen los subtítulos igual y, si resulta ser el menú, se descartan al final.
+            if menu and nitidez(gris) < menu["nitidez_max"]:
+                pendientes.append((i, "menu", ex.submit(ocr_menu, recorte(bgr, menu["panel"]).copy(), menu["patron"])))
+            m = mascara_subtitulos(bgr, caja)
+            if m is not None:
+                pendientes.append((i, "sub", ex.submit(ocr_subtitulos, m)))
+            recoger(64)
+            if len(fotos) % 500 == 0:
+                registro(f"[analisis] {t / 60:.0f} de {duracion / 60:.0f} min ({len(fotos)} fotogramas)")
+        recoger(0)
+    hilo.join(timeout=1800)
+    for f in fotos:
+        if f.get("menu"):
+            f.pop("sub", None)            # el pie del menú no es un subtítulo
+    eventos = eventos_subtitulos(fotos)
+    res = {"duracion": duracion, "paso": PASO, "fotogramas": len(fotos), "segundos_audio": len(audio),
+           "misiones": misiones(fotos), "subtitulos": eventos,
+           "ventanas": ventanas(fotos, audio, eventos, duracion),
+           "hud": bool(mini), "tardo": int(time.time() - t_ini)}
+    registro(f"[analisis] hecho en {res['tardo'] // 60} min: {len(fotos)} fotogramas, {len(eventos)} subtítulos, "
+             f"{len(res['misiones'])} vistas de menú, {len(audio)} s de audio")
+    if len(fotos) < duracion / 30:
+        raise FalloAnalisis(f"muy pocos fotogramas ({len(fotos)}) para {duracion / 60:.0f} min")
+    return res

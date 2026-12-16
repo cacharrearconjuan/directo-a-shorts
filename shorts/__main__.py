@@ -1,0 +1,41 @@
+"""python -m shorts <orden>
+
+  mirar        ¿hay un directo terminado sin procesar? (deja «vod=…» para GitHub Actions)
+  marcar       cuenta un intento antes de procesar (por si el trabajo muere a medias)
+  procesar     analiza, elige, monta y (con PUBLICAR=si) sube a YouTube
+  prueba       lo mismo sin tocar el estado ni publicar (o en privado con --privado)
+  diagnostico  comprueba Twitch, herramientas, IA y YouTube
+"""
+import argparse
+import sys
+
+from . import principal
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="shorts")
+    ap.add_argument("orden", choices=["mirar", "marcar", "procesar", "prueba", "diagnostico"])
+    ap.add_argument("--vod", default="", help="id del VOD de Twitch")
+    ap.add_argument("--estado", default="_estado/estado.json")
+    ap.add_argument("--trabajo", default="trabajo")
+    ap.add_argument("--privado", action="store_true", help="prueba: subir en privado a YouTube")
+    ap.add_argument("--config", default=None)
+    a = ap.parse_args(argv)
+    conf = principal.cargar_conf(a.config)
+    if a.orden == "mirar":
+        principal.mirar(conf, a.estado)
+    elif a.orden == "marcar":
+        principal.marcar(conf, a.estado, a.vod)
+    elif a.orden == "procesar":
+        if not a.vod:
+            sys.exit("falta --vod")
+        principal.procesar(conf, a.estado, a.vod, a.trabajo)
+    elif a.orden == "prueba":
+        principal.prueba(conf, a.vod.strip(), a.trabajo, subir_privado=a.privado)
+    elif a.orden == "diagnostico":
+        if not principal.diagnostico(conf):
+            sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

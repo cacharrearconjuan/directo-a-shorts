@@ -1,0 +1,75 @@
+﻿# Autorizar YouTube para directo-a-shorts (se hace UNA vez, en tu PC con Windows).
+# Pide el Client ID y el Client secret de Google Cloud, abre el navegador para que entres con la
+# cuenta del canal Directo con Juan y deja el token de refresco en el portapapeles para GitHub.
+# Permisos que pide: subir vídeos (youtube.upload) y ver el canal (youtube.readonly). Nada más.
+$ErrorActionPreference = 'Stop'
+$CANAL = 'UCK4h49E7Bol5DD-szyOgFgQ'   # Directo con Juan
+
+Write-Host ''
+Write-Host '== Autorizar YouTube para directo-a-shorts ==' -ForegroundColor Cyan
+$clientId = (Read-Host 'Pega el Client ID').Trim()
+$clientSecret = (Read-Host 'Pega el Client secret').Trim()
+if (-not $clientId -or -not $clientSecret) { throw 'Faltan el Client ID o el Client secret.' }
+
+function Base64Url([byte[]]$b) { [Convert]::ToBase64String($b).TrimEnd('=').Replace('+', '-').Replace('/', '_') }
+$aleatorio = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($aleatorio)
+$verifier = Base64Url $aleatorio
+$challenge = Base64Url ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($verifier)))
+$state = [guid]::NewGuid().ToString('N')
+$puerto = Get-Random -Minimum 49200 -Maximum 64900
+$redirect = "http://127.0.0.1:$puerto/"
+$scope = 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly'
+
+$url = 'https://accounts.google.com/o/oauth2/v2/auth' +
+  '?client_id=' + [uri]::EscapeDataString($clientId) +
+  '&redirect_uri=' + [uri]::EscapeDataString($redirect) +
+  '&response_type=code&access_type=offline&prompt=consent' +
+  '&scope=' + [uri]::EscapeDataString($scope) +
+  '&code_challenge=' + $challenge + '&code_challenge_method=S256&state=' + $state
+
+$listener = New-Object System.Net.HttpListener
+$listener.Prefixes.Add($redirect)
+$listener.Start()
+Write-Host ''
+Write-Host 'Se abre el navegador. Entra con la cuenta del canal Directo con Juan y acepta.' -ForegroundColor Yellow
+Write-Host 'Si sale «Google no ha verificado esta aplicación»: Configuración avanzada > Ir a ... (no seguro).'
+Start-Process $url
+$ctx = $listener.GetContext()
+$consulta = @{}
+foreach ($par in $ctx.Request.Url.Query.TrimStart('?').Split('&')) {
+  if ($par -match '^([^=]+)=(.*)$') { $consulta[$Matches[1]] = [uri]::UnescapeDataString($Matches[2].Replace('+', ' ')) }
+}
+$html = '<html><head><meta charset="utf-8"></head><body style="font-family:sans-serif;padding:40px">' +
+        '<h2>Listo. Cierra esta pestaña y vuelve a la ventana de PowerShell.</h2></body></html>'
+$bytes = [Text.Encoding]::UTF8.GetBytes($html)
+$ctx.Response.ContentType = 'text/html; charset=utf-8'
+$ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+$ctx.Response.Close()
+$listener.Stop()
+
+if ($consulta['state'] -ne $state) { throw 'Respuesta inesperada (state distinto). Vuelve a empezar.' }
+if (-not $consulta['code']) { throw ('Google no dio permiso: ' + $consulta['error']) }
+
+$tok = Invoke-RestMethod -Method Post -Uri 'https://oauth2.googleapis.com/token' -Body @{
+  code = $consulta['code']; client_id = $clientId; client_secret = $clientSecret
+  redirect_uri = $redirect; grant_type = 'authorization_code'; code_verifier = $verifier
+}
+if (-not $tok.refresh_token) {
+  throw 'Google no devolvió token de refresco. Quita el acceso de la app en myaccount.google.com/permissions y repite.'
+}
+$canal = Invoke-RestMethod -Uri 'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true' `
+  -Headers @{ Authorization = 'Bearer ' + $tok.access_token }
+$id = $canal.items[0].id
+$nombre = $canal.items[0].snippet.title
+Write-Host ''
+if ($id -ne $CANAL) {
+  Write-Host "OJO: has autorizado el canal «$nombre» ($id), que NO es Directo con Juan." -ForegroundColor Red
+  Write-Host 'Repite y, al entrar, elige la cuenta o el canal de Directo con Juan. No guardes este token.' -ForegroundColor Red
+  exit 1
+}
+Set-Clipboard -Value $tok.refresh_token
+Write-Host "Canal autorizado: $nombre" -ForegroundColor Green
+Write-Host 'El token de refresco ya está en el portapapeles.' -ForegroundColor Green
+Write-Host 'Pégalo en GitHub > directo-a-shorts > Settings > Secrets and variables > Actions > New repository secret,'
+Write-Host 'con el nombre YT_REFRESH_TOKEN. No lo pegues en ningún chat.'

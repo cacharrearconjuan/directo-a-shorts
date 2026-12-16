@@ -1,0 +1,171 @@
+"""YouTube: buscar el directo en el canal (RSS público) y subir los Shorts (API oficial).
+
+La subida usa OAuth con un token de refresco guardado en los secretos de GitHub
+(YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN). Antes de subir nada se
+comprueba que el token es del canal configurado: si no, no se sube.
+"""
+import json
+import os
+import re
+import unicodedata
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+
+from . import red
+
+RSS = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
+TOKEN = "https://oauth2.googleapis.com/token"
+API = "https://www.googleapis.com/youtube/v3"
+SUBIDA = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
+NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015",
+      "media": "http://search.yahoo.com/mrss/"}
+
+
+class FalloYouTube(Exception):
+    pass
+
+
+def _normal(t):
+    t = unicodedata.normalize("NFKD", str(t or "")).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9#]+", " ", t).strip()
+
+
+def leer_rss(texto):
+    """[{id, titulo, publicado}] de la RSS del canal."""
+    try:
+        raiz = ET.fromstring(texto)
+    except ET.ParseError:
+        return []
+    out = []
+    for e in raiz.findall("a:entry", NS):
+        vid = (e.findtext("yt:videoId", default="", namespaces=NS) or "").strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
+            out.append({"id": vid, "titulo": (e.findtext("a:title", default="", namespaces=NS) or "").strip(),
+                        "publicado": (e.findtext("a:published", default="", namespaces=NS) or "").strip()})
+    return out
+
+
+def videos_del_canal(canal_id):
+    r = red.pedir(RSS.format(canal_id), timeout=20)
+    return leer_rss(r.texto) if r.ok else []
+
+
+def buscar_directo(titulo, creado, videos):
+    """El vídeo de YouTube del mismo directo: mismo título (sin fijarse en mayúsculas,
+    tildes ni emojis). Si hay varios, el publicado más cerca de la hora del VOD de Twitch."""
+    objetivo = _normal(titulo)
+    if not objetivo:
+        return None
+    iguales = [v for v in videos if _normal(v["titulo"]) == objetivo]
+    if not iguales:
+        return None
+    try:
+        t0 = datetime.fromisoformat(str(creado).replace("Z", "+00:00"))
+    except ValueError:
+        return iguales[0]["id"]
+
+    def distancia(v):
+        try:
+            return abs((datetime.fromisoformat(v["publicado"].replace("Z", "+00:00")) - t0).total_seconds())
+        except ValueError:
+            return float("inf")
+    return min(iguales, key=distancia)["id"]
+
+
+# --- Subida -----------------------------------------------------------------
+
+def credenciales():
+    c = {k: os.environ.get(k, "").strip() for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN")}
+    return c if all(c.values()) else None
+
+
+def token_acceso(cred=None):
+    cred = cred or credenciales()
+    if not cred:
+        raise FalloYouTube("faltan los secretos YT_CLIENT_ID, YT_CLIENT_SECRET o YT_REFRESH_TOKEN")
+    r = red.pedir(TOKEN, form={"client_id": cred["YT_CLIENT_ID"], "client_secret": cred["YT_CLIENT_SECRET"],
+                               "refresh_token": cred["YT_REFRESH_TOKEN"], "grant_type": "refresh_token"},
+                  metodo="POST", timeout=30)
+    try:
+        j = r.json()
+    except ValueError:
+        j = {}
+    if not r.ok or not j.get("access_token"):
+        motivo = j.get("error") or r.error or r.status
+        if motivo == "invalid_grant":
+            raise FalloYouTube("Google rechaza el token de refresco (invalid_grant): caducado o revocado. "
+                               "Si el proyecto de Google Cloud está en modo «Prueba», caduca a los 7 días: "
+                               "ponlo «En producción» y vuelve a sacar el token")
+        raise FalloYouTube(f"no se pudo renovar el acceso ({motivo})")
+    return j["access_token"]
+
+
+def canal_del_token(acceso):
+    """(id, nombre) del canal al que sube este token. Necesita el permiso youtube.readonly."""
+    r = red.pedir(f"{API}/channels?part=id,snippet&mine=true",
+                  cabeceras={"Authorization": "Bearer " + acceso}, timeout=30)
+    if not r.ok:
+        raise FalloYouTube(f"no se pudo comprobar el canal ({r.error or r.status})")
+    items = (r.json() or {}).get("items") or []
+    if not items:
+        raise FalloYouTube("el token no tiene canal de YouTube")
+    return items[0]["id"], (items[0].get("snippet") or {}).get("title", "")
+
+
+def comprobar_canal(acceso, canal_id):
+    cid, nombre = canal_del_token(acceso)
+    if cid != canal_id:
+        raise FalloYouTube(f"el token es del canal «{nombre}» ({cid}), no del configurado ({canal_id}): no subo nada")
+    return nombre
+
+
+def metadatos(titulo, descripcion, etiquetas, privacidad="public", publicar_en=None):
+    status = {"privacyStatus": privacidad, "selfDeclaredMadeForKids": False,
+              "containsSyntheticMedia": False}
+    if publicar_en:
+        status = dict(status, privacyStatus="private", publishAt=publicar_en)
+    return {"snippet": {"title": titulo[:100], "description": descripcion[:4900],
+                        "tags": [t for t in etiquetas if t][:15], "categoryId": "20",
+                        "defaultLanguage": "es"},
+            "status": status}
+
+
+def subir(acceso, ruta, meta, timeout=600):
+    """Subida reanudable en una sola petición PUT. Devuelve el id del vídeo."""
+    tam = os.path.getsize(ruta)
+    r = red.pedir(SUBIDA, cabeceras={"Authorization": "Bearer " + acceso, "X-Upload-Content-Type": "video/mp4",
+                                     "X-Upload-Content-Length": str(tam)},
+                  datos=meta, metodo="POST", timeout=60)
+    destino = r.cabecera("Location")
+    if not r.ok or not destino.startswith("https://"):
+        raise FalloYouTube(f"no se pudo empezar la subida ({_motivo(r)})")
+    with open(ruta, "rb") as f:
+        datos = f.read()
+    r = red.pedir(destino, cabeceras={"Authorization": "Bearer " + acceso, "Content-Type": "video/mp4"},
+                  datos=datos, metodo="PUT", timeout=timeout)
+    if not r.ok:
+        raise FalloYouTube(f"la subida falló ({_motivo(r)})")
+    try:
+        vid = r.json().get("id")
+    except ValueError:
+        vid = None
+    if not vid:
+        raise FalloYouTube("YouTube no devolvió el id del vídeo")
+    return vid
+
+
+def _motivo(r):
+    try:
+        err = (r.json() or {}).get("error") or {}
+        razones = ",".join(e.get("reason", "") for e in err.get("errors") or [] if e.get("reason"))
+        return f"HTTP {r.status} {razones}".strip()
+    except (ValueError, AttributeError):
+        return r.error or f"HTTP {r.status}"
+
+
+def ahora_iso():
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def resumen_json(obj):
+    return json.dumps(obj, ensure_ascii=False)

@@ -1,0 +1,111 @@
+"""Estado entre ejecuciones (rama huérfana «estado», como en los radares).
+
+estado.json guarda qué directos se han procesado y qué Shorts salieron. El análisis de
+cada directo se guarda aparte (analisis/<vod>.json.gz) para no repetirlo si falla la IA
+o la subida. Todo es público: nada de secretos ni URLs con tokens.
+"""
+import gzip
+import json
+import os
+import tempfile
+import time
+from datetime import datetime, timedelta, timezone
+
+TERMINADOS = {"hecho", "sin_momentos", "error", "omitido"}
+
+
+def ahora():
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def iso(dt):
+    return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def fecha(s):
+    try:
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00")).astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def cargar(ruta):
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            e = json.load(f)
+        if isinstance(e, dict):
+            e.setdefault("vods", {})
+            return e
+    except (OSError, ValueError):
+        pass
+    return {"version": 1, "vods": {}}
+
+
+def guardar(e, ruta):
+    os.makedirs(os.path.dirname(os.path.abspath(ruta)), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(ruta)), suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(e, f, ensure_ascii=False, indent=1, sort_keys=True)
+    os.replace(tmp, ruta)
+
+
+def ruta_analisis(ruta_estado, vod_id):
+    return os.path.join(os.path.dirname(os.path.abspath(ruta_estado)), "analisis", f"{vod_id}.json.gz")
+
+
+def guardar_analisis(ruta_estado, vod_id, analisis):
+    ruta = ruta_analisis(ruta_estado, vod_id)
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    with gzip.open(ruta, "wt", encoding="utf-8") as f:
+        json.dump(analisis, f, ensure_ascii=False)
+    return ruta
+
+
+def cargar_analisis(ruta_estado, vod_id):
+    try:
+        with gzip.open(ruta_analisis(ruta_estado, vod_id), "rt", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError, EOFError):
+        return None
+
+
+def podar(e, ruta_estado, dias_analisis=3, dias_entrada=45):
+    """Quita análisis de directos ya terminados hace días y entradas muy viejas."""
+    limite_a, limite_e = ahora() - timedelta(days=dias_analisis), ahora() - timedelta(days=dias_entrada)
+    for vid, v in list(e["vods"].items()):
+        cuando = fecha(v.get("actualizado")) or fecha(v.get("creado"))
+        if v.get("estado") in TERMINADOS and cuando and cuando < limite_a:
+            try:
+                os.remove(ruta_analisis(ruta_estado, vid))
+            except OSError:
+                pass
+        if cuando and cuando < limite_e:
+            del e["vods"][vid]
+
+
+def entrada(e, vod):
+    v = e["vods"].setdefault(vod["id"], {"estado": "pendiente", "intentos": 0})
+    for k in ("titulo", "juego", "creado", "segundos"):
+        if vod.get(k) not in (None, ""):
+            v[k] = vod[k]
+    return v
+
+
+def marcar(v, estado, **extra):
+    v["estado"] = estado
+    v["actualizado"] = iso(ahora())
+    v.update(extra)
+    return v
+
+
+def reintento_en(v, minutos):
+    v["siguiente"] = iso(ahora() + timedelta(minutes=minutos))
+
+
+def toca(v):
+    s = fecha(v.get("siguiente"))
+    return s is None or s <= ahora()
+
+
+def ahora_ts():
+    return int(time.time())

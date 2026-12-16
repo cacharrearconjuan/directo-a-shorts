@@ -1,0 +1,353 @@
+"""Orquestación: mirar si hay un directo nuevo, procesarlo (análisis → IA → montaje →
+filtro → subida), pruebas sin publicar y diagnóstico.
+"""
+import json
+import os
+import shutil
+import subprocess
+from datetime import timedelta
+
+from . import estado as est
+from . import ia, montaje, perfiles, seleccion, telegram, twitch, youtube
+
+# «senales» (OpenCV y numpy) se importa solo al analizar: «mirar» y «marcar» corren sin dependencias.
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def cargar_conf(ruta=None):
+    with open(ruta or os.path.join(RAIZ, "config.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def publicar_activo():
+    return os.environ.get("PUBLICAR", "").strip().lower() in ("si", "sí", "1", "true", "yes")
+
+
+def salida_github(clave, valor):
+    ruta = os.environ.get("GITHUB_OUTPUT")
+    if ruta:
+        with open(ruta, "a", encoding="utf-8") as f:
+            f.write(f"{clave}={valor}\n")
+
+
+def _desde(e, conf):
+    d = est.fecha(e.get("desde"))
+    return d or est.ahora() - timedelta(hours=conf.get("desde_horas_primera_vez", 30))
+
+
+# --- mirar: ¿hay un directo terminado sin procesar? (rápido, sin dependencias) -------------
+
+def mirar(conf, ruta_estado):
+    e = est.cargar(ruta_estado)
+    info = twitch.canal(conf["twitch"], n=10)
+    desde, elegido = _desde(e, conf), None
+    for vod in sorted(info["vods"], key=lambda v: v["creado"]):
+        v = e["vods"].get(vod["id"], {})
+        creado = est.fecha(vod["creado"])
+        if v.get("estado") in est.TERMINADOS or not creado or creado < desde:
+            continue
+        if vod["segundos"] < conf.get("minimo_minutos_directo", 15) * 60:
+            continue
+        if not twitch.terminado(vod, info):
+            print(f"[mirar] {vod['id']} «{vod['titulo']}» sigue en directo")
+            continue
+        if not est.toca(v):
+            print(f"[mirar] {vod['id']} espera al {v.get('siguiente')} (estado: {v.get('estado')})")
+            continue
+        elegido = vod
+        break
+    if elegido:
+        print(f"[mirar] toca procesar {elegido['id']} «{elegido['titulo']}» ({elegido['segundos'] // 60} min)")
+    else:
+        print(f"[mirar] nada nuevo (en directo: {'sí' if info['en_directo'] else 'no'})")
+    salida_github("vod", elegido["id"] if elegido else "")
+    return elegido
+
+
+def _buscar_vod(conf, vod_id):
+    info = twitch.canal(conf["twitch"], n=10)
+    for v in info["vods"]:
+        if v["id"] == str(vod_id):
+            return v, info
+    return twitch.vod(vod_id), info
+
+
+def marcar(conf, ruta_estado, vod_id):
+    """Antes de procesar: cuenta el intento y deja programado el siguiente por si el trabajo muere."""
+    e = est.cargar(ruta_estado)
+    e.setdefault("desde", est.iso(_desde(e, conf)))
+    vod, _ = _buscar_vod(conf, vod_id)
+    v = est.entrada(e, vod)
+    v["intentos"] = int(v.get("intentos") or 0) + 1
+    if v["intentos"] > conf.get("max_intentos", 8):
+        est.marcar(v, "error", error=v.get("error") or "demasiados intentos")
+    else:
+        est.marcar(v, v.get("estado") if v.get("estado") not in (None, "pendiente") else "procesando")
+        est.reintento_en(v, conf.get("reintento_si_muere_min", 120))
+    est.guardar(e, ruta_estado)
+    print(f"[marcar] {vod_id}: intento {v['intentos']} ({v['estado']})")
+    salida_github("seguir", "no" if v["estado"] == "error" else "si")
+    return v["estado"] != "error"
+
+
+# --- procesar --------------------------------------------------------------------------
+
+def _descripcion(m, vod, v, conf, etiqueta, tags):
+    lineas = [m.get("gancho") or m["titulo"], ""]
+    if v.get("yt_directo"):
+        lineas.append(f"🔴 Directo completo: https://www.youtube.com/watch?v={v['yt_directo']}")
+    else:
+        lineas.append(f"🔴 Directos completos: https://www.youtube.com/{conf['youtube_handle']}/streams")
+    lineas.append(f"🎮 {etiqueta}" + (f" · {vod['titulo']}" if vod.get("titulo") else ""))
+    lineas.append(f"📺 Más directos: https://www.youtube.com/{conf['youtube_handle']}?sub_confirmation=1")
+    lineas += ["", " ".join(["#Shorts"] + tags)]
+    return "\n".join(lineas)
+
+
+def _titulo_youtube(m, etiqueta):
+    t = m["titulo"].strip()
+    if etiqueta and etiqueta.lower() not in t.lower() and len(t) + len(etiqueta) + 3 <= 95:
+        t = f"{t} | {etiqueta}"
+    return t[:100]
+
+
+def _pisa(m, otros, separacion):
+    return any(not (m["fin"] + separacion <= o["inicio"] or o["fin"] + separacion <= m["inicio"]) for o in otros)
+
+
+def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=False, registro=print):
+    """modo «ronda»: estado real y, con PUBLICAR=si, sube a YouTube.
+    modo «prueba»: estado de usar y tirar; los Shorts se quedan como artefacto (o en privado)."""
+    os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
+    e = est.cargar(ruta_estado)
+    vod, _ = _buscar_vod(conf, vod_id)
+    clave, perfil = perfiles.para_juego(vod["juego"])
+    etiqueta = perfiles.etiqueta_juego(vod["juego"], perfil)
+    v = est.entrada(e, vod)
+    registro(f"[procesar] {vod['id']} «{vod['titulo']}» · {vod['juego']} · {vod['segundos'] // 60} min · "
+             f"perfil: {clave or 'genérico'}")
+
+    def guardar():
+        if modo == "ronda":
+            est.podar(e, ruta_estado)
+        est.guardar(e, ruta_estado)
+
+    # 1. Análisis (se guarda para no repetirlo)
+    analisis = est.cargar_analisis(ruta_estado, vod_id)
+    if analisis:
+        registro("[procesar] análisis guardado de otra vez")
+    else:
+        from . import senales
+        urls = twitch.urls_hls(vod_id)
+        analisis = senales.analizar(urls["video"], urls["audio"], vod["segundos"], perfil, registro)
+        analisis["perfil"] = clave
+        est.guardar_analisis(ruta_estado, vod_id, analisis)
+        est.marcar(v, "analizado")
+        guardar()
+    linea = seleccion.Linea(analisis)
+    with open(os.path.join(trabajo, "salida", "linea_de_tiempo.txt"), "w", encoding="utf-8") as f:
+        f.write(linea.texto(0, analisis["duracion"] + 1))
+
+    # 2. Momentos
+    if v.get("momentos") is None:
+        try:
+            elegidos, reserva, informe = seleccion.elegir_momentos(vod, analisis, perfil, etiqueta, conf, {}, registro)
+        except ia.FalloIA as ex:
+            if v["intentos"] >= conf.get("max_intentos", 8):
+                est.marcar(v, "error", error=f"IA: {ex}"[:300])
+                telegram.avisar(f"⚠️ Shorts: ninguna IA respondió para «{vod['titulo']}» tras {v['intentos']} intentos")
+            else:
+                est.marcar(v, "pendiente_ia", error=f"IA: {ex}"[:300])
+                est.reintento_en(v, conf.get("reintento_ia_min", 45))
+            guardar()
+            registro(f"[procesar] sin IA ({ex}); se reintenta más tarde")
+            return v
+        v["momentos"], v["reserva"] = elegidos, reserva
+        with open(os.path.join(trabajo, "salida", "informe.json"), "w", encoding="utf-8") as f:
+            json.dump({"elegidos": elegidos, "reserva": reserva, "descartes": informe}, f, ensure_ascii=False, indent=1)
+        est.marcar(v, "elegido")
+        guardar()
+    if not v["momentos"]:
+        est.marcar(v, "sin_momentos")
+        guardar()
+        registro("[procesar] la IA no vio ningún momento que valga la pena")
+        return v
+
+    # 3. El mismo directo en YouTube (para enlazarlo en la descripción)
+    if not v.get("yt_directo"):
+        v["yt_directo"] = youtube.buscar_directo(vod["titulo"], vod["creado"],
+                                                 youtube.videos_del_canal(conf["youtube_canal"]))
+
+    # 4. Montaje, filtro y subida
+    publicar = modo == "ronda" and publicar_activo()
+    privado = modo == "prueba" and subir_privado
+    acceso = None
+    if publicar or privado:
+        acceso = youtube.token_acceso()
+        registro(f"[youtube] subo al canal «{youtube.comprobar_canal(acceso, conf['youtube_canal'])}»")
+    urls = twitch.urls_hls(vod_id)
+    tags = perfiles.hashtags(vod["juego"], perfil)
+    subidos = sum(1 for m in v["momentos"] if m.get("youtube"))
+    i = 0
+    while i < len(v["momentos"]):
+        m = v["momentos"][i]
+        i += 1
+        if m.get("youtube") or m.get("descartado"):
+            continue
+        archivo = os.path.join(trabajo, "salida", f"short_{vod_id}_{i}.mp4")
+        subs = seleccion.subtitulos_para(analisis, m["inicio"], m["fin"])
+        try:
+            montaje.montar(urls["video"], m["inicio"], m["fin"] - m["inicio"], m["titulo"], subs, archivo, registro)
+        except montaje.FalloMontaje as ex:
+            m["error"] = f"montaje: {ex}"[:200]
+            continue
+        ok, detalle = montaje.revisar_desnudos(archivo)
+        m["filtro"] = detalle
+        registro(f"[filtro] {seleccion.hms(m['inicio'])}: {detalle}")
+        if ok is False:
+            m["descartado"] = detalle
+            otros = [x for x in v["momentos"] if not x.get("descartado")]
+            for r in list(v.get("reserva") or []):
+                if not _pisa(r, otros, conf.get("separacion", 150)):
+                    v["reserva"].remove(r)
+                    v["momentos"].append(r)
+                    registro(f"[filtro] lo cambio por {seleccion.hms(r['inicio'])} «{r['titulo']}»")
+                    break
+            continue
+        if not (publicar or privado):
+            continue
+        if ok is None:
+            m["error"] = "sin filtro de desnudos: no se publica"
+            continue
+        cuando = None
+        if publicar and subidos > 0:
+            cuando = est.iso(est.ahora() + timedelta(hours=conf.get("escalonar_horas", 4) * subidos))
+        meta = youtube.metadatos(_titulo_youtube(m, etiqueta), _descripcion(m, vod, v, conf, etiqueta, tags),
+                                 [etiqueta, vod["juego"], "Directo con Juan", "gameplay en español"],
+                                 privacidad="private" if privado else "public", publicar_en=cuando)
+        try:
+            m["youtube"] = youtube.subir(acceso, archivo, meta)
+        except youtube.FalloYouTube as ex:
+            m["error"] = f"subida: {ex}"[:200]
+            registro(f"[youtube] {ex}")
+            continue
+        m.pop("error", None)
+        m["publica"] = cuando or est.iso(est.ahora())
+        subidos += 1
+        registro(f"[youtube] subido https://youtu.be/{m['youtube']} (sale {m['publica']})")
+        guardar()
+
+    # 5. Cierre
+    validos = [m for m in v["momentos"] if not m.get("descartado")]
+    montados = [m for m in validos if not str(m.get("error", "")).startswith("montaje")]
+    if modo == "ronda" and not montados and v["intentos"] < conf.get("max_intentos", 8):
+        est.marcar(v, "pendiente_montaje", error="; ".join(str(m.get("error")) for m in validos)[:300])
+        est.reintento_en(v, conf.get("reintento_subida_min", 30))
+    elif publicar:
+        pendientes = [m for m in validos if not m.get("youtube")]
+        if pendientes and v["intentos"] < conf.get("max_intentos", 8):
+            est.marcar(v, "pendiente_subida", error="; ".join(str(m.get("error")) for m in pendientes)[:300])
+            est.reintento_en(v, conf.get("reintento_subida_min", 30))
+        else:
+            est.marcar(v, "hecho", publicado=True)
+            v.pop("siguiente", None)
+            enlaces = [f"• {m['titulo']} — https://youtu.be/{m['youtube']}" for m in validos if m.get("youtube")]
+            if enlaces:
+                telegram.avisar(f"🎬 Shorts de «{vod['titulo']}»:\n" + "\n".join(enlaces))
+    elif modo == "ronda":
+        est.marcar(v, "hecho", publicado=False)
+        v.pop("siguiente", None)
+        repo, run = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_RUN_ID", "")
+        enlace = f"https://github.com/{repo}/actions/runs/{run}" if repo and run else "la pestaña Actions"
+        telegram.avisar(f"🎬 {len(validos)} Shorts de «{vod['titulo']}» listos para revisar (sin publicar): {enlace}")
+    guardar()
+    return v
+
+
+# --- prueba y diagnóstico ---------------------------------------------------------------
+
+def prueba(conf, vod_id, trabajo, subir_privado=False):
+    if not vod_id:
+        info = twitch.canal(conf["twitch"], n=5)
+        terminados = [x for x in info["vods"] if twitch.terminado(x, info)]
+        if not terminados:
+            raise SystemExit("No hay ningún VOD terminado en Twitch")
+        vod_id = terminados[0]["id"]
+    ruta = os.path.join(trabajo, "estado_prueba", "estado.json")
+    shutil.rmtree(os.path.dirname(ruta), ignore_errors=True)
+    v = procesar(conf, ruta, vod_id, trabajo, modo="prueba", subir_privado=subir_privado)
+    print(json.dumps({k: v.get(k) for k in ("estado", "momentos", "error", "yt_directo")}, ensure_ascii=False, indent=1))
+    return v
+
+
+def _probar(nombre, f):
+    try:
+        res = f()
+        print(f"✅ {nombre}: {res}")
+        return True
+    except Exception as e:  # el diagnóstico enseña el fallo y sigue
+        print(f"❌ {nombre}: {type(e).__name__}: {str(e)[:300]}")
+        return False
+
+
+def diagnostico(conf):
+    ok = True
+    info = {}
+
+    def twitch_canal():
+        info.update(twitch.canal(conf["twitch"], n=5))
+        return f"{len(info['vods'])} VOD; en directo: {'sí' if info['en_directo'] else 'no'}"
+    ok &= _probar("Twitch (lista de VOD)", twitch_canal)
+
+    def hls():
+        u = twitch.urls_hls(info["vods"][0]["id"])
+        p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=width,height,avg_frame_rate", "-of", "csv=p=0", u["video"]],
+                           capture_output=True, text=True, timeout=120)
+        return f"vídeo {p.stdout.strip() or '?'}; audio {'aparte' if u['audio'] != u['video'] else 'junto'}"
+    ok &= _probar("Twitch (lectura del VOD)", hls)
+
+    def herramientas():
+        ff = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout.split("\n")[0][:40]
+        langs = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True).stdout
+        if "spa" not in langs.split():
+            raise RuntimeError("tesseract sin castellano (spa)")
+        try:
+            import nudenet  # noqa: F401
+            nude = "NudeNet ok"
+        except Exception as e:
+            raise RuntimeError(f"NudeNet no carga ({type(e).__name__})")
+        return f"{ff}; tesseract con spa; {nude}"
+    ok &= _probar("Herramientas", herramientas)
+
+    for p in conf["ia"]["proveedores"]:
+        nombre = p["nombre"]
+        if p not in ia.proveedores(conf):
+            print(f"➖ IA {nombre}: sin configurar")
+            continue
+
+        def llamar(p=p):
+            out = ia._llamar(p, "Responde solo con JSON.", 'Devuelve exactamente {"ok": true}')
+            if out.get("ok") is not True:
+                raise RuntimeError(f"respuesta rara: {str(out)[:80]}")
+            return "responde"
+        res = _probar(f"IA {nombre}", llamar)
+        if p.get("pasarela") and not res:
+            print("   (si la LXC de super-ia está apagada es normal: se usan las siguientes)")
+
+    if youtube.credenciales():
+        def yt():
+            acceso = youtube.token_acceso()
+            cid, nombre = youtube.canal_del_token(acceso)
+            if cid != conf["youtube_canal"]:
+                raise RuntimeError(f"el token es de «{nombre}» ({cid}), no de {conf['youtube_canal']}")
+            return f"token del canal «{nombre}»"
+        ok &= _probar("YouTube (token)", yt)
+    else:
+        print("➖ YouTube: faltan los secretos YT_CLIENT_ID, YT_CLIENT_SECRET y YT_REFRESH_TOKEN")
+        ok = False
+    ok &= _probar("YouTube (RSS del canal)", lambda: f"{len(youtube.videos_del_canal(conf['youtube_canal']))} vídeos")
+    print(f"Publicar: {'SÍ (variable PUBLICAR=si)' if publicar_activo() else 'no (solo artefactos para revisar)'}")
+    print(f"Telegram: {'avisos activos' if telegram.activo() else 'sin configurar (opcional)'}")
+    return ok
