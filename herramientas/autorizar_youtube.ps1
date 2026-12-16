@@ -9,8 +9,19 @@ $CANAL = 'UCK4h49E7Bol5DD-szyOgFgQ'   # Directo con Juan
 
 Write-Host ''
 Write-Host '== Autorizar YouTube para directo-a-shorts ==' -ForegroundColor Cyan
-$clientId = (Read-Host 'Pega el Client ID').Trim()
-$clientSecret = (Read-Host 'Pega el Client secret').Trim()
+# Pide los dos datos hasta que tengan buena pinta (pegados al revés o cortados dan «invalid_client»)
+while ($true) {
+  $clientId = ((Read-Host 'Pega el ID de cliente (acaba en .apps.googleusercontent.com)') -replace '\s', '')
+  if ($clientId -match '^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$') { break }
+  if ($clientId -like 'GOCSPX-*') { Write-Host 'Eso es el SECRETO, no el ID. Pega primero el ID de cliente.' -ForegroundColor Red }
+  else { Write-Host "Eso no es un ID de cliente (tiene $($clientId.Length) caracteres). Cópialo con el botón de copiar de Google Cloud." -ForegroundColor Red }
+}
+while ($true) {
+  $clientSecret = ((Read-Host 'Pega el secreto del cliente (empieza por GOCSPX-)') -replace '\s', '')
+  if ($clientSecret -like 'GOCSPX-*') { break }
+  Write-Host 'Eso no es el secreto: tiene que empezar por GOCSPX-.' -ForegroundColor Red
+}
+Write-Host "ID de cliente: $clientId" -ForegroundColor DarkGray
 if (-not $clientId -or -not $clientSecret) { throw 'Faltan el Client ID o el Client secret.' }
 
 function Base64Url([byte[]]$b) { [Convert]::ToBase64String($b).TrimEnd('=').Replace('+', '-').Replace('/', '_') }
