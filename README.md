@@ -6,29 +6,37 @@ Shorts. No depende de ningún ordenador de casa: si la LXC de super-ia está apa
 
 ## Qué hace
 
-1. **Mira** cada 15 minutos (cron-job.org) si en Twitch hay un directo terminado sin procesar.
+1. **Mira** cada 15 minutos (cron-job.org) si en Twitch hay un directo terminado sin procesar
+   (que acabó hace al menos 15 minutos, por si era un corte, y de los últimos 5 días).
    Los directos se bajan de Twitch, que guarda el mismo multidirecto 7 días y no bloquea a los
    servidores de GitHub como hace YouTube.
-2. **Analiza** el directo sin descargarlo entero. Un fotograma cada 2 s y el audio segundo a segundo:
+2. **Analiza** el directo sin descargarlo entero, en unos 5 minutos por cada 2 horas. Los
+   fotogramas clave (uno por segundo en Twitch) y el audio segundo a segundo:
    - volumen y movimiento;
    - si se ve el minimapa (partida) o no (cinemática);
    - el menú de pausa, para saber capítulo y misión;
    - los subtítulos del juego, leídos de la pantalla (OCR).
 3. **Elige** con super-ia (o Groq u OpenRouter si no responde) los momentos de partida con más
-   gancho, guiándose por la historia, y les pone título en castellano.
+   gancho, guiándose por la historia, y les pone título en castellano. La IA lee el directo en
+   tramos de 15 minutos; si responde menos del 80 % de los tramos, se reintenta más tarde.
 4. **Monta** cada Short en vertical 1080×1920:
    - el juego entero en el centro, con fondo difuminado;
    - el título arriba y los subtítulos del juego en grande debajo;
    - 55 s como mucho.
-5. **Filtra** desnudos con NudeNet. Si no puede comprobarlo, no publica.
+5. **Filtra** desnudos con NudeNet, dos veces por segundo, sobre la imagen del juego entera y en
+   tres cuadrados para ver a las personas con más detalle. Si no puede comprobarlo, no publica.
 6. **Sube** a Directo con Juan con la API de YouTube: el primero al momento y el resto escalonados.
-   En la descripción va el enlace al directo completo.
+   En la descripción va el enlace al directo completo. Antes de subir mira las subidas de los
+   últimos 3 días, para no repetir un Short si una ejecución se cortó después de subirlo.
 
 ### Reglas que cumple
 
 - **Solo partida, nada de cinemáticas sueltas ni spoilers.** Rockstar retira los vídeos sueltos de
   cinemáticas y los que destripan la historia, y Capcom pide no trocear sus juegos ni hacer
-  spoilers. En GTA 6, un momento en el que el minimapa sale menos del 60 % del tiempo se descarta.
+  spoilers. En GTA 6 se mira segundo a segundo: el Short se ajusta a la partida seguida (se ve el
+  minimapa; se toleran cortes de 2 s) y, si no quedan 25 s seguidos, se descarta. Un segundo sin
+  datos cuenta como cinemática. El perfil del juego sale de la categoría de Twitch o, si no casa,
+  del título del directo.
 - **55 s como mucho**: YouTube bloquea los Shorts de más de 1 minuto con cualquier reclamación de
   Content ID (la radio del GTA, por ejemplo).
 - **Nada de desnudos ni contenido sexual**, por el filtro y por lo que se le pide a la IA.
@@ -45,7 +53,7 @@ GitHub → este repo → **Settings → Secrets and variables → Actions → Ne
 | `SUPER_IA_URL` | La URL del Funnel de super-ia (la misma que usa el radar) | Sí |
 | `SUPER_IA_KEY` | La clave de los bots (`GH_ACTIONS_KEY` del `.env` de la LXC 118) | Sí |
 | `GROQ_API_KEY` | Clave gratis de console.groq.com (respaldo si la LXC está apagada) | Muy recomendable |
-| `OPENROUTER_API_KEY` | Clave gratis de openrouter.ai (otro respaldo) | Opcional |
+| `OPENROUTER_API_KEY` | Clave gratis de openrouter.ai (otro respaldo; usa modelos gratis que no sean de Google) | Opcional |
 | `YT_CLIENT_ID`, `YT_CLIENT_SECRET` | Del cliente OAuth de Google Cloud (paso 2) | Sí |
 | `YT_REFRESH_TOKEN` | Lo da «Autorizar YouTube.bat» (paso 3) | Sí |
 | `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID` | Aviso cuando hay Shorts nuevos | Opcional |
@@ -89,10 +97,12 @@ En Linux o Mac: `python3 herramientas/autorizar_youtube.py`.
 En **Actions → shorts → Run workflow**:
 
 - **diagnostico** comprueba Twitch, ffmpeg, tesseract, NudeNet, cada IA y el token de YouTube
-  (que sea del canal correcto).
+  (que sea del canal correcto). También monta un vídeo de prueba para comprobar que el análisis
+  y el montaje cuadran al segundo con el ffmpeg de GitHub.
 - **prueba** procesa el último directo (o el VOD que pongas) sin tocar el estado. Los Shorts
   quedan en la ejecución como artefacto, para descargarlos y verlos. Con «privado» marcado,
-  también se suben a YouTube en privado.
+  también se suben a YouTube en privado. En el registro salen las cifras del análisis y unas
+  líneas de muestra de lo que lee la IA.
 
 ### 5. Arranque automático (cron-job.org, como los radares)
 
@@ -114,9 +124,16 @@ El flujo lleva además un `schedule` cada 30 min de respaldo.
 
 - `shorts_por_directo` (2) y `escalonar_horas` (4): cuántos Shorts salen de cada directo y cada
   cuánto se publican.
-- `duracion` (25-55 s), `separacion` (150 s entre Shorts) y `hud_minimo` (0,6).
-- `desde_horas_primera_vez` (30): la primera vez solo mira los directos de las últimas 30 horas.
-- `ia.proveedores`: el orden de las IA. Es el mismo esquema que el radar de la scene.
+- `duracion` (25-55 s), `separacion` (150 s entre Shorts) y `hueco_partida` (2 s de corte
+  tolerado en la partida).
+- `tramo_minutos` (15), `max_caracteres_tramo` (12 000) y `cobertura_ia_minima` (0,8): cómo se
+  le pasa el directo a la IA. Los tramos caben en el límite gratis de Groq (unos 8000 tokens por
+  minuto contando la respuesta).
+- `desde_horas_primera_vez` (30), `max_dias_vod` (5) y `espera_tras_directo_min` (15): qué
+  directos se miran y cuánto se espera al acabar.
+- `ia.proveedores`: el orden de las IA. Es el mismo esquema que el radar de la scene. OpenRouter
+  va con `modelo` = `auto`: elige hasta 3 modelos gratis, sin los autores de `excluir_autores`
+  (Google), y descarta la respuesta si contesta uno de ellos.
 
 Para otro juego con HUD propio, añade su perfil en `shorts/perfiles.py`. Sin perfil también
 funciona: la IA decide solo con los subtítulos, el volumen y el movimiento.
@@ -124,10 +141,20 @@ funciona: la IA decide solo con los subtítulos, el volumen y el movimiento.
 ## Estado y registros
 
 - El estado va en la rama huérfana **`estado`**, como en los radares: qué directos se han procesado
-  y qué Shorts salieron. El análisis de cada directo se guarda 3 días, para no repetirlo si falla
-  la IA o la subida.
-- Si un paso falla (IA caída, subida), se reintenta en las rondas siguientes, hasta 8 veces.
+  y qué Shorts salieron.
+- El análisis de cada directo (con los subtítulos del juego) no va a esa rama, que es pública: se
+  guarda en la caché de Actions, para no repetirlo si falla la IA o la subida.
+- Si un paso falla (IA caída, subida), se reintenta en las rondas siguientes, hasta 8 veces. Si
+  YouTube rechaza el token o el canal, avisa por Telegram; y al rendirse, también.
 - Todo es público (repo público, Actions gratis): ni el estado ni los registros llevan claves.
+
+## Cómo se corta sin descuadrar
+
+Para leer un trozo de la emisión no se salta con «-ss» sobre la lista de Twitch: según la versión
+de ffmpeg y las pistas que se lean, el salto cae unos segundos antes o después cuando la emisión
+no empieza en 0, y el análisis no cuadraría con el Short. En su lugar se escribe una lista con solo
+los segmentos de ese trozo (`shorts/hls.py`), se lee desde su principio y se suma el segundo en que
+empieza. El montaje corta después de abrirla, que es exacto. El diagnóstico lo comprueba.
 
 ## Pruebas
 

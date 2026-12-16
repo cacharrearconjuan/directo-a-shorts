@@ -60,6 +60,9 @@ def main():
     tok = json.load(urllib.request.urlopen("https://oauth2.googleapis.com/token", data=datos, timeout=30))
     if not tok.get("refresh_token"):
         raise SystemExit("Google no devolvió token de refresco: quita el acceso en myaccount.google.com/permissions y repite")
+    for permiso in ("youtube.upload", "youtube.readonly"):     # al aceptar se pueden desmarcar
+        if permiso not in str(tok.get("scope", "")):
+            raise SystemExit(f"Falta el permiso {permiso}: repite y deja marcadas las dos casillas al aceptar")
     req = urllib.request.Request("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
                                  headers={"Authorization": "Bearer " + tok["access_token"]})
     item = json.load(urllib.request.urlopen(req, timeout=30))["items"][0]

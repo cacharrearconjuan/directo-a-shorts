@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 import urllib.parse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import red
 
@@ -82,12 +82,21 @@ def vod(vod_id):
             "juego": ((nodo.get("game") or {}).get("name") or "").strip()}
 
 
-def terminado(vod, info, margen_min=10):
-    """Un VOD está terminado si el canal no está en directo o si empezó antes que el directo actual."""
+def terminado(vod, info, margen_min=10, espera_min=15, ahora=None):
+    """Un VOD está terminado si acabó hace al menos `espera_min` minutos (por si se cortó la
+    conexión y el directo sigue en el mismo VOD) y el canal no está en directo con esa misma
+    emisión (o el directo de ahora empezó después)."""
+    ini_vod = _fecha(vod.get("creado"))
+    if not ini_vod:
+        return False
+    ahora = ahora or datetime.now(timezone.utc)
+    fin = ini_vod + timedelta(seconds=int(vod.get("segundos") or 0))
+    if (ahora - fin).total_seconds() < espera_min * 60:
+        return False
     if not info.get("en_directo"):
         return True
-    ini_vod, ini_directo = _fecha(vod.get("creado")), _fecha(info.get("directo_desde"))
-    if not ini_vod or not ini_directo:
+    ini_directo = _fecha(info.get("directo_desde"))
+    if not ini_directo:
         return False
     return (ini_directo - ini_vod).total_seconds() > margen_min * 60
 

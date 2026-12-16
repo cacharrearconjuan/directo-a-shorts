@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 import time
 
+from . import hls
+
 ANCHO, ALTO = 1080, 1920
 ALTO_JUEGO = 608                     # 1080 de ancho a 16:9
 Y_JUEGO = (ALTO - ALTO_JUEGO) // 2   # 656
@@ -64,34 +66,53 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return cab + "\n".join(ev) + "\n"
 
 
-def comando(entrada, inicio, duracion, ruta_ass, salida):
+def comando(entrada, desplazamiento, duracion, ruta_ass, salida):
+    """`entrada` es una lista recortada (hls.Lista.escribir) y `desplazamiento`, el segundo de esa
+    lista en que empieza el clip. El salto va DESPUÉS de -i: ffmpeg descodifica desde el primer
+    segmento y tira lo de antes, así que el corte es exacto (como mucho descarta un segmento)."""
     filtro = (f"[0:v]scale={ANCHO}:{ALTO}:force_original_aspect_ratio=increase,crop={ANCHO}:{ALTO},"
               f"scale=270:480,boxblur=6:2,scale={ANCHO}:{ALTO},eq=brightness=-0.12[fondo];"
               f"[0:v]scale={ANCHO}:{ALTO_JUEGO}[juego];"
               f"[fondo][juego]overlay=0:{Y_JUEGO},ass=filename={ruta_ass},setsar=1[v];"
               f"[0:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]")
-    return ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-            "-ss", f"{inicio:.2f}", "-i", entrada, "-t", f"{duracion:.2f}",
+    return ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *hls.ENTRADA,
+            "-i", entrada, "-ss", f"{max(0.0, desplazamiento):.3f}", "-t", f"{duracion:.2f}",
             "-filter_complex", filtro, "-map", "[v]", "-map", "[a]",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", salida]
 
 
 def montar(entrada, inicio, duracion, titulo, subtitulos, salida, registro=print, intentos=3):
-    """Monta el Short leyendo solo ese trozo de la emisión. Reintenta si se corta la red."""
+    """Monta el Short leyendo solo ese trozo de la emisión. Reintenta si se corta la red.
+    `entrada` es la lista HLS del vídeo (o un hls.Lista ya cargado)."""
     carpeta = os.path.dirname(os.path.abspath(salida))
     os.makedirs(carpeta, exist_ok=True)
-    ruta_ass = os.path.join(carpeta, os.path.splitext(os.path.basename(salida))[0] + ".ass")
+    base_nombre = os.path.splitext(os.path.basename(salida))[0]
+    ruta_ass = os.path.join(carpeta, base_nombre + ".ass")
+    ruta_lista = os.path.join(carpeta, base_nombre + ".m3u8")
     with open(ruta_ass, "w", encoding="utf-8") as f:
         f.write(ass(titulo, subtitulos, duracion))
     ultimo = ""
     for i in range(intentos):
         t0 = time.time()
-        p = subprocess.run(comando(entrada, inicio, duracion, ruta_ass, salida), capture_output=True,
-                           text=True, timeout=1800)
+        try:
+            lista = hls.cargar(entrada)
+            base = lista.escribir(inicio, inicio + duracion + 1, ruta_lista)
+            p = subprocess.run(comando(ruta_lista, inicio - base, duracion, ruta_ass, salida),
+                               capture_output=True, text=True, timeout=1800)
+        except (hls.FalloHLS, OSError, subprocess.SubprocessError) as e:
+            ultimo = f"{type(e).__name__}: {e}"[:200]
+            registro(f"[montaje] intento {i + 1} falló: {ultimo}")
+            time.sleep(10 * (i + 1))
+            continue
         if p.returncode == 0 and os.path.exists(salida) and os.path.getsize(salida) > 100_000:
             registro(f"[montaje] {os.path.basename(salida)} en {int(time.time() - t0)} s "
                      f"({os.path.getsize(salida) / 1e6:.1f} MB)")
+            for r in (ruta_lista, ruta_ass):
+                try:
+                    os.remove(r)
+                except OSError:
+                    pass
             return salida
         ultimo = (p.stderr or "").strip().splitlines()[-1:] or ["sin detalle"]
         ultimo = ultimo[0][:200]
@@ -107,9 +128,29 @@ EXPUESTO = {"FEMALE_GENITALIA_EXPOSED", "MALE_GENITALIA_EXPOSED", "FEMALE_BREAST
 TAPADO = {"FEMALE_BREAST_COVERED", "BUTTOCKS_COVERED", "FEMALE_GENITALIA_COVERED"}
 
 
-def revisar_desnudos(video, cada=1.0, umbral=0.45, umbral_tapado=0.75, fraccion_tapado=0.3):
+def _recortes_juego(ruta, carpeta, n):
+    """La imagen del juego entera y tres cuadrados (izquierda, centro, derecha): NudeNet mira a
+    320 px, y con el cuadro entero una persona sale diminuta."""
+    import cv2  # noqa: WPS433 (solo hace falta aquí)
+    img = cv2.imread(ruta)
+    if img is None:
+        raise FalloMontaje(f"no se pudo leer {os.path.basename(ruta)}")
+    alto, ancho = img.shape[:2]
+    trozos = [img] + [img[:, x:x + alto] for x in (0, (ancho - alto) // 2, ancho - alto)]
+    rutas = []
+    for k, t in enumerate(trozos):
+        r = os.path.join(carpeta, f"t{n:04d}_{k}.jpg")
+        cv2.imwrite(r, t, [cv2.IMWRITE_JPEG_QUALITY, 92])
+        rutas.append(r)
+    return rutas
+
+
+def revisar_desnudos(video, cada=0.5, umbral=0.45, umbral_tapado=0.75, fraccion_tapado=0.3):
     """(True, detalle) si se puede publicar; (False, motivo) si no; (None, motivo) si no se pudo
-    comprobar (sin NudeNet): en ese caso no se publica."""
+    comprobar (sin NudeNet o cualquier fallo): en ese caso no se publica.
+
+    Mira solo la zona del juego del Short (1080×608), dos veces por segundo, entera y en tres
+    cuadrados para que NudeNet vea a las personas con más detalle."""
     try:
         from nudenet import NudeDetector  # noqa: WPS433 (opcional: solo en GitHub Actions)
     except Exception as e:  # ImportError u otro fallo al cargar el modelo
@@ -117,24 +158,28 @@ def revisar_desnudos(video, cada=1.0, umbral=0.45, umbral_tapado=0.75, fraccion_
     tmp = tempfile.mkdtemp(prefix="nude_")
     try:
         p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", video,
-                            "-vf", f"fps=1/{cada},scale=640:-2", os.path.join(tmp, "f%04d.jpg")],
-                           capture_output=True, timeout=600)
-        fotos = sorted(glob.glob(os.path.join(tmp, "*.jpg")))
+                            "-vf", f"fps={1 / cada:g},crop={ANCHO}:{ALTO_JUEGO}:0:{Y_JUEGO}", "-q:v", "2",
+                            os.path.join(tmp, "f%04d.jpg")], capture_output=True, timeout=600)
+        fotos = sorted(glob.glob(os.path.join(tmp, "f*.jpg")))
         if p.returncode or not fotos:
             return None, "no se pudieron sacar fotogramas para el filtro"
         detector = NudeDetector()
         tapados = 0
-        for ruta in fotos:
-            dets = detector.detect(ruta) or []
+        for n, ruta in enumerate(fotos):
+            dets = []
+            for r in _recortes_juego(ruta, tmp, n):
+                dets += detector.detect(r) or []
             for d in dets:
                 clase, score = str(d.get("class") or d.get("label") or ""), float(d.get("score") or 0)
                 if clase in EXPUESTO and score >= umbral:
-                    return False, f"desnudo ({clase.lower()}, {score:.2f}) en el segundo {fotos.index(ruta) * cada:.0f}"
+                    return False, f"desnudo ({clase.lower()}, {score:.2f}) en el segundo {n * cada:.0f}"
             if any(str(d.get("class") or d.get("label") or "") in TAPADO and float(d.get("score") or 0) >= umbral_tapado
                    for d in dets):
                 tapados += 1
         if tapados >= max(3, fraccion_tapado * len(fotos)):
             return False, f"mucha piel a la vista ({tapados} de {len(fotos)} fotogramas)"
         return True, f"filtro de desnudos: ok ({len(fotos)} fotogramas)"
+    except Exception as e:  # cualquier fallo = sin comprobar = no se publica
+        return None, f"el filtro de desnudos falló ({type(e).__name__}: {str(e)[:80]})"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

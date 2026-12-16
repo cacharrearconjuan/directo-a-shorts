@@ -43,14 +43,15 @@ def mirar(conf, ruta_estado):
     e = est.cargar(ruta_estado)
     info = twitch.canal(conf["twitch"], n=10)
     desde, elegido = _desde(e, conf), None
+    antiguo = est.ahora() - timedelta(days=conf.get("max_dias_vod", 5))
     for vod in sorted(info["vods"], key=lambda v: v["creado"]):
         v = e["vods"].get(vod["id"], {})
         creado = est.fecha(vod["creado"])
-        if v.get("estado") in est.TERMINADOS or not creado or creado < desde:
+        if v.get("estado") in est.TERMINADOS or not creado or creado < max(desde, antiguo):
             continue
         if vod["segundos"] < conf.get("minimo_minutos_directo", 15) * 60:
             continue
-        if not twitch.terminado(vod, info):
+        if not twitch.terminado(vod, info, espera_min=conf.get("espera_tras_directo_min", 15)):
             print(f"[mirar] {vod['id']} «{vod['titulo']}» sigue en directo")
             continue
         if not est.toca(v):
@@ -123,7 +124,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
     e = est.cargar(ruta_estado)
     vod, _ = _buscar_vod(conf, vod_id)
-    clave, perfil = perfiles.para_juego(vod["juego"])
+    clave, perfil = perfiles.para_juego(vod["juego"], vod["titulo"])
     etiqueta = perfiles.etiqueta_juego(vod["juego"], perfil)
     v = est.entrada(e, vod)
     registro(f"[procesar] {vod['id']} «{vod['titulo']}» · {vod['juego']} · {vod['segundos'] // 60} min · "
@@ -153,7 +154,9 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
     # 2. Momentos
     if v.get("momentos") is None:
         try:
-            elegidos, reserva, informe = seleccion.elegir_momentos(vod, analisis, perfil, etiqueta, conf, {}, registro)
+            ultimo_intento = v["intentos"] >= conf.get("max_intentos", 8)
+            elegidos, reserva, informe = seleccion.elegir_momentos(
+                vod, analisis, perfil, etiqueta, conf, {}, registro, cobertura=0.01 if ultimo_intento else None)
         except ia.FalloIA as ex:
             if v["intentos"] >= conf.get("max_intentos", 8):
                 est.marcar(v, "error", error=f"IA: {ex}"[:300])
@@ -183,10 +186,32 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
     # 4. Montaje, filtro y subida
     publicar = modo == "ronda" and publicar_activo()
     privado = modo == "prueba" and subir_privado
-    acceso = None
+    max_intentos = conf.get("max_intentos", 8)
+    ultimo_intento = v["intentos"] >= max_intentos
+    ya_subidos = {}
     if publicar or privado:
-        acceso = youtube.token_acceso()
-        registro(f"[youtube] subo al canal «{youtube.comprobar_canal(acceso, conf['youtube_canal'])}»")
+        try:
+            acceso = youtube.token_acceso()
+            registro(f"[youtube] subo al canal «{youtube.comprobar_canal(acceso, conf['youtube_canal'])}»")
+        except youtube.FalloYouTube as ex:
+            # Token caducado, canal equivocado…: hace falta que lo arregle una persona. Se avisa la
+            # primera vez y al rendirse; mientras, se reintenta.
+            registro(f"[youtube] {ex}")
+            if not v.get("avisado_youtube") or ultimo_intento:
+                telegram.avisar(f"⚠️ Shorts: YouTube no deja subir los de «{vod['titulo']}»: {ex}")
+                v["avisado_youtube"] = True
+            if modo == "ronda":
+                if ultimo_intento:
+                    est.marcar(v, "error", error=f"YouTube: {ex}"[:300])
+                else:
+                    est.marcar(v, "pendiente_subida", error=f"YouTube: {ex}"[:300])
+                    est.reintento_en(v, conf.get("reintento_subida_min", 30))
+                guardar()
+            return v
+        try:
+            ya_subidos = youtube.subidas_recientes(acceso)
+        except youtube.FalloYouTube as ex:
+            registro(f"[youtube] no pude mirar las subidas recientes ({ex}); sigo")
     urls = twitch.urls_hls(vod_id)
     tags = perfiles.hashtags(vod["juego"], perfil)
     subidos = sum(1 for m in v["momentos"] if m.get("youtube"))
@@ -227,8 +252,19 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         meta = youtube.metadatos(_titulo_youtube(m, etiqueta), _descripcion(m, vod, v, conf, etiqueta, tags),
                                  [etiqueta, vod["juego"], "Directo con Juan", "gameplay en español"],
                                  privacidad="private" if privado else "public", publicar_en=cuando)
+        previo = ya_subidos.get(meta["snippet"]["title"])
+        if previo:
+            # Una ejecución anterior lo subió y se cortó antes de guardarlo: no se sube otra vez.
+            m["youtube"], m["publica"] = previo, cuando or est.iso(est.ahora())
+            m.pop("error", None)
+            subidos += 1
+            registro(f"[youtube] ya estaba subido: https://youtu.be/{previo}")
+            guardar()
+            continue
         try:
+            acceso = youtube.token_acceso()          # dura 1 h: uno nuevo para cada subida
             m["youtube"] = youtube.subir(acceso, archivo, meta)
+            ya_subidos[meta["snippet"]["title"]] = m["youtube"]
         except youtube.FalloYouTube as ex:
             m["error"] = f"subida: {ex}"[:200]
             registro(f"[youtube] {ex}")
@@ -242,18 +278,35 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
     # 5. Cierre
     validos = [m for m in v["momentos"] if not m.get("descartado")]
     montados = [m for m in validos if not str(m.get("error", "")).startswith("montaje")]
-    if modo == "ronda" and not montados and v["intentos"] < conf.get("max_intentos", 8):
-        est.marcar(v, "pendiente_montaje", error="; ".join(str(m.get("error")) for m in validos)[:300])
-        est.reintento_en(v, conf.get("reintento_subida_min", 30))
+    enlaces = [f"• {m['titulo']} — https://youtu.be/{m['youtube']}" for m in validos if m.get("youtube")]
+    if not validos:
+        # El filtro los descartó todos y no quedaba reserva: no hay nada que reintentar.
+        est.marcar(v, "sin_momentos", error="el filtro descartó todos los momentos")
+        v.pop("siguiente", None)
+        registro("[procesar] el filtro descartó todos los momentos y no queda reserva")
+    elif modo == "ronda" and not montados:
+        motivo = "; ".join(str(m.get("error")) for m in validos)[:300]
+        if ultimo_intento:
+            est.marcar(v, "error", error=motivo)
+            telegram.avisar(f"⚠️ Shorts: no se pudo montar ninguno de «{vod['titulo']}» tras "
+                            f"{v['intentos']} intentos: {motivo[:200]}")
+        else:
+            est.marcar(v, "pendiente_montaje", error=motivo)
+            est.reintento_en(v, conf.get("reintento_subida_min", 30))
     elif publicar:
         pendientes = [m for m in validos if not m.get("youtube")]
-        if pendientes and v["intentos"] < conf.get("max_intentos", 8):
-            est.marcar(v, "pendiente_subida", error="; ".join(str(m.get("error")) for m in pendientes)[:300])
+        motivo = "; ".join(str(m.get("error")) for m in pendientes)[:300]
+        if pendientes and not ultimo_intento:
+            est.marcar(v, "pendiente_subida", error=motivo)
             est.reintento_en(v, conf.get("reintento_subida_min", 30))
+        elif pendientes:
+            est.marcar(v, "error", publicado=bool(enlaces), error=motivo)
+            v.pop("siguiente", None)
+            telegram.avisar(f"⚠️ Shorts de «{vod['titulo']}»: {len(pendientes)} sin subir tras {v['intentos']} "
+                            f"intentos ({motivo[:200]})" + ("\n" + "\n".join(enlaces) if enlaces else ""))
         else:
             est.marcar(v, "hecho", publicado=True)
             v.pop("siguiente", None)
-            enlaces = [f"• {m['titulo']} — https://youtu.be/{m['youtube']}" for m in validos if m.get("youtube")]
             if enlaces:
                 telegram.avisar(f"🎬 Shorts de «{vod['titulo']}»:\n" + "\n".join(enlaces))
     elif modo == "ronda":
@@ -280,12 +333,12 @@ def prueba(conf, vod_id, trabajo, subir_privado=False):
     v = procesar(conf, ruta, vod_id, trabajo, modo="prueba", subir_privado=subir_privado)
     analisis = est.cargar_analisis(ruta, vod_id)
     if analisis:
-        resumen_analisis(analisis)
+        resumen_analisis(analisis, conf, v)
     print(json.dumps({k: v.get(k) for k in ("estado", "momentos", "error", "yt_directo")}, ensure_ascii=False, indent=1))
     return v
 
 
-def resumen_analisis(analisis, muestras=24):
+def resumen_analisis(analisis, conf=None, vod=None, muestras=24):
     """Cifras del análisis y unas pocas líneas de muestra de lo que lee la IA (la línea de
     tiempo entera va en el artefacto, no en el registro, que en un repo público lo ve cualquiera)."""
     vs = analisis["ventanas"]
@@ -295,7 +348,14 @@ def resumen_analisis(analisis, muestras=24):
           + f" · {len(analisis['subtitulos'])} subtítulos · {len(analisis.get('misiones') or [])} vistas de menú")
     for m in analisis.get("misiones") or []:
         print(f"[resumen] menú en {seleccion.hms(m['t'])}: capítulo {m.get('capitulo')} — {m.get('mision')}")
-    linea = seleccion.Linea(analisis).texto(0, analisis["duracion"] + 1).splitlines()
+    lin = seleccion.Linea(analisis)
+    if conf is not None:
+        # Tamaño de lo que se manda a la IA por tramo (Groq gratis admite ~8000 tokens por minuto,
+        # contando la respuesta máxima): ~3,5 caracteres por token en castellano.
+        for t0, t1 in seleccion.tramos(analisis["duracion"], conf.get("tramo_minutos", 30)):
+            n = len(seleccion.SISTEMA) + len(seleccion.contenido(vod or {}, None, lin, t0, t1, []))
+            print(f"[resumen] tramo {seleccion.hms(t0)}-{seleccion.hms(t1)}: {n} caracteres (~{n // 3.5:.0f} tokens)")
+    linea = lin.texto(0, analisis["duracion"] + 1).splitlines()
     paso = max(1, len(linea) // muestras)
     for x in linea[::paso][:muestras]:
         print(f"[muestra] {x[:150]}")
@@ -343,6 +403,11 @@ def diagnostico(conf):
             raise RuntimeError(f"NudeNet no carga ({type(e).__name__})")
         return f"{ff}; tesseract con spa; {nude}"
     ok &= _probar("Herramientas", herramientas)
+
+    def tiempos():
+        from . import autoprueba
+        return autoprueba.tiempos()
+    ok &= _probar("Tiempos (ffmpeg)", tiempos)
 
     alguna_ia = False
     for p in conf["ia"]["proveedores"]:

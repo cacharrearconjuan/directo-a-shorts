@@ -4,12 +4,20 @@
   "youtube_handle": "@DirectoconJuan",
   "shorts_por_directo": 2,
   "escalonar_horas": 4,
-  "duracion": {"min": 25, "max": 55},
+  "duracion": {
+    "min": 25,
+    "max": 55
+  },
   "separacion": 150,
-  "hud_minimo": 0.6,
-  "tramo_minutos": 30,
+  "hud_minimo": 0.9,
+  "hueco_partida": 2,
+  "tramo_minutos": 15,
+  "max_caracteres_tramo": 12000,
+  "cobertura_ia_minima": 0.8,
   "minimo_minutos_directo": 15,
   "desde_horas_primera_vez": 30,
+  "max_dias_vod": 5,
+  "espera_tras_directo_min": 15,
   "max_intentos": 8,
   "reintento_ia_min": 45,
   "reintento_subida_min": 30,
@@ -33,7 +41,9 @@
         "modelo": "openai/gpt-oss-120b",
         "timeout": 90,
         "max_tokens": 2500,
-        "parametros": {"reasoning_effort": "low"},
+        "parametros": {
+          "reasoning_effort": "low"
+        },
         "separacion": 65,
         "cupo": "groq"
       },
@@ -45,7 +55,9 @@
         "modelo": "groq",
         "timeout": 90,
         "max_tokens": 2500,
-        "parametros": {"reasoning_effort": "low"},
+        "parametros": {
+          "reasoning_effort": "low"
+        },
         "separacion": 65,
         "cupo": "groq",
         "omitir_si": "groq-directo"
@@ -54,10 +66,23 @@
         "nombre": "openrouter",
         "url": "https://openrouter.ai/api/v1",
         "key_env": "OPENROUTER_API_KEY",
-        "modelo": "openrouter/free",
+        "modelo": "auto",
         "timeout": 150,
         "max_tokens": 4000,
-        "separacion": 20
+        "separacion": 20,
+        "excluir_autores": [
+          "google"
+        ],
+        "preferir_autores": [
+          "deepseek",
+          "qwen",
+          "openai",
+          "z-ai",
+          "moonshotai",
+          "meta-llama",
+          "mistralai",
+          "nvidia"
+        ]
       }
     ]
   }

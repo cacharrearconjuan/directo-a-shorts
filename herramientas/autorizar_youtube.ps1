@@ -4,6 +4,8 @@
 # Permisos que pide: subir vídeos (youtube.upload) y ver el canal (youtube.readonly). Nada más.
 $ErrorActionPreference = 'Stop'
 $CANAL = 'UCK4h49E7Bol5DD-szyOgFgQ'   # Directo con Juan
+# PowerShell 5.1 en algunos equipos no usa TLS 1.2 por defecto, y Google lo exige
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 Write-Host ''
 Write-Host '== Autorizar YouTube para directo-a-shorts ==' -ForegroundColor Cyan
@@ -18,8 +20,18 @@ $verifier = Base64Url $aleatorio
 $challenge = Base64Url ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($verifier)))
 $state = [guid]::NewGuid().ToString('N')
 $puerto = Get-Random -Minimum 49200 -Maximum 64900
-$redirect = "http://127.0.0.1:$puerto/"
 $scope = 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly'
+
+# Escucha la vuelta de Google en este PC. Si 127.0.0.1 da «acceso denegado» (pasa en algunos
+# Windows sin permisos de administrador), se usa localhost: Google acepta los dos.
+$listener = $null
+foreach ($anfitrion in @('127.0.0.1', 'localhost')) {
+  $redirect = "http://${anfitrion}:$puerto/"
+  $listener = New-Object System.Net.HttpListener
+  $listener.Prefixes.Add($redirect)
+  try { $listener.Start(); break } catch [System.Net.HttpListenerException] { $listener = $null }
+}
+if (-not $listener) { throw 'No se pudo abrir el puerto local para la respuesta de Google.' }
 
 $url = 'https://accounts.google.com/o/oauth2/v2/auth' +
   '?client_id=' + [uri]::EscapeDataString($clientId) +
@@ -28,9 +40,6 @@ $url = 'https://accounts.google.com/o/oauth2/v2/auth' +
   '&scope=' + [uri]::EscapeDataString($scope) +
   '&code_challenge=' + $challenge + '&code_challenge_method=S256&state=' + $state
 
-$listener = New-Object System.Net.HttpListener
-$listener.Prefixes.Add($redirect)
-$listener.Start()
 Write-Host ''
 Write-Host 'Se abre el navegador. Entra con la cuenta del canal Directo con Juan y acepta.' -ForegroundColor Yellow
 Write-Host 'Si sale «Google no ha verificado esta aplicación»: Configuración avanzada > Ir a ... (no seguro).'
@@ -57,6 +66,12 @@ $tok = Invoke-RestMethod -Method Post -Uri 'https://oauth2.googleapis.com/token'
 }
 if (-not $tok.refresh_token) {
   throw 'Google no devolvió token de refresco. Quita el acceso de la app en myaccount.google.com/permissions y repite.'
+}
+# Google deja desmarcar permisos al aceptar: sin el de subir vídeos, el token no sirve
+foreach ($permiso in @('youtube.upload', 'youtube.readonly')) {
+  if (-not ("$($tok.scope)" -match [regex]::Escape($permiso))) {
+    throw "Falta el permiso $permiso. Repite y deja marcadas las dos casillas al aceptar."
+  }
 }
 $canal = Invoke-RestMethod -Uri 'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true' `
   -Headers @{ Authorization = 'Bearer ' + $tok.access_token }

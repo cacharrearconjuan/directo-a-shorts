@@ -40,11 +40,19 @@ def _normal(t):
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", " ", t)).strip()
 
 
-def para_juego(nombre):
-    """(clave, perfil) del juego; ("", DEFECTO) si no hay uno propio."""
+def para_juego(nombre, titulo=""):
+    """(clave, perfil) del juego; ("", DEFECTO) si no hay uno propio.
+
+    Primero por la categoría de Twitch y, si no casa (categoría puesta mal o sin poner), por el
+    título del directo («GTA 6 Modo Historia #23»): así no se apaga el filtro de cinemáticas por
+    un despiste al configurar el directo."""
     n = _normal(nombre)
     for clave, p in PERFILES.items():
         if any(n == _normal(x) for x in p["nombres"]):
+            return clave, p
+    t = f" {_normal(titulo)} "
+    for clave, p in PERFILES.items():
+        if any(f" {_normal(x)} " in t for x in p["nombres"]):
             return clave, p
     return "", DEFECTO
 

@@ -4,12 +4,11 @@ La subida usa OAuth con un token de refresco guardado en los secretos de GitHub
 (YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN). Antes de subir nada se
 comprueba que el token es del canal configurado: si no, no se sube.
 """
-import json
 import os
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import red
 
@@ -119,15 +118,51 @@ def comprobar_canal(acceso, canal_id):
     return nombre
 
 
+def _sin_angulos(t):
+    """YouTube rechaza «<» y «>» en el título, la descripción y las etiquetas (p. ej. un «<3»)."""
+    return re.sub(r"[<>]", "", str(t or ""))
+
+
 def metadatos(titulo, descripcion, etiquetas, privacidad="public", publicar_en=None):
     status = {"privacyStatus": privacidad, "selfDeclaredMadeForKids": False,
               "containsSyntheticMedia": False}
     if publicar_en:
         status = dict(status, privacyStatus="private", publishAt=publicar_en)
-    return {"snippet": {"title": titulo[:100], "description": descripcion[:4900],
+    etiquetas = [" ".join(_sin_angulos(t).split()) for t in etiquetas]
+    return {"snippet": {"title": " ".join(_sin_angulos(titulo).split())[:100],
+                        "description": _sin_angulos(descripcion)[:4900],
                         "tags": [t for t in etiquetas if t][:15], "categoryId": "20",
                         "defaultLanguage": "es"},
             "status": status}
+
+
+def subidas_recientes(acceso, dias=3):
+    """{título: id} de los vídeos que el canal subió en los últimos `dias` días (incluidos los
+    privados y programados). Sirve para no subir dos veces el mismo Short si una ejecución se
+    cortó después de subirlo. Gasta 2 unidades de cuota."""
+    cab = {"Authorization": "Bearer " + acceso}
+    r = red.pedir(f"{API}/channels?part=contentDetails&mine=true", cabeceras=cab, timeout=30)
+    if not r.ok:
+        raise FalloYouTube(f"no se pudo leer el canal ({_motivo(r)})")
+    try:
+        lista = r.json()["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise FalloYouTube("el canal no tiene lista de subidas")
+    r = red.pedir(f"{API}/playlistItems?part=snippet&maxResults=50&playlistId={lista}", cabeceras=cab, timeout=30)
+    if not r.ok:
+        raise FalloYouTube(f"no se pudieron leer las subidas ({_motivo(r)})")
+    limite = datetime.now(timezone.utc) - timedelta(days=dias)
+    out = {}
+    for it in (r.json() or {}).get("items") or []:
+        sn = it.get("snippet") or {}
+        try:
+            cuando = datetime.fromisoformat(str(sn.get("publishedAt")).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        vid = (sn.get("resourceId") or {}).get("videoId")
+        if vid and cuando >= limite and sn.get("title"):
+            out[" ".join(sn["title"].split())] = vid
+    return out
 
 
 def subir(acceso, ruta, meta, timeout=600):
@@ -162,10 +197,3 @@ def _motivo(r):
     except (ValueError, AttributeError):
         return r.error or f"HTTP {r.status}"
 
-
-def ahora_iso():
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-
-
-def resumen_json(obj):
-    return json.dumps(obj, ensure_ascii=False)

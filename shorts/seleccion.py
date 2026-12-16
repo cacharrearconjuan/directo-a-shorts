@@ -5,7 +5,6 @@ quedan los mejores.
 Por las políticas de Rockstar y Capcom, la historia guía, pero se corta partida:
 nada de cinemáticas sueltas, ni finales, ni revelaciones de la trama.
 """
-import math
 import re
 
 from . import ia, idioma
@@ -104,7 +103,7 @@ class Linea:
         self.nivel_acc = _percentil([v.get("acc") for v in vs])
         self.menus = {int(m["t"] // analisis["paso"]): m for m in analisis.get("misiones") or []}
 
-    def texto(self, t0, t1):
+    def texto(self, t0, t1, textos_max=2, largo_max=100):
         out, paso = [], self.a["paso"]
         for v in self.a["ventanas"]:
             if v["t0"] < t0 or v["t0"] >= t1:
@@ -119,7 +118,7 @@ class Linea:
                 m = self.menus[k]
                 cap = f"capítulo {m['capitulo']}" if m.get("capitulo") else ""
                 partes.append(f"[menú: {cap}{' — ' if cap and m.get('mision') else ''}{_sin_cierres(m.get('mision'))}]")
-            textos = [f"«{_sin_cierres(t)[:160]}»" for t in v.get("textos") or []][:3]
+            textos = [f"«{_sin_cierres(t)[:largo_max]}»" for t in v.get("textos") or []][:textos_max]
             linea = " ".join(partes)
             if textos:
                 linea += " | " + " ".join(textos)
@@ -136,7 +135,17 @@ def tramos(duracion, minutos=30, solape=60):
     return out
 
 
-def contenido(vod, etiqueta, linea, t0, t1, vistos):
+def contenido(vod, etiqueta, linea, t0, t1, vistos, maximo=None):
+    """Texto de un tramo para la IA. Con `maximo` (caracteres), recorta los subtítulos si no cabe:
+    Groq gratis admite unos 8000 tokens por minuto contando la respuesta."""
+    for textos_max, largo_max in ((2, 100), (1, 70), (0, 0)):
+        txt = _contenido(vod, etiqueta, linea, t0, t1, vistos, textos_max, largo_max)
+        if not maximo or len(txt) <= maximo:
+            break
+    return txt
+
+
+def _contenido(vod, etiqueta, linea, t0, t1, vistos, textos_max=2, largo_max=100):
     cab = [f"Juego: {etiqueta or vod.get('juego') or 'desconocido'}",
            f"Directo: «{_sin_cierres(vod.get('titulo'))}» ({hms(vod.get('segundos', 0))})",
            f"Tramo: de {hms(t0, linea.largo)} a {hms(t1, linea.largo)}",
@@ -144,7 +153,7 @@ def contenido(vod, etiqueta, linea, t0, t1, vistos):
            "pausa · ? = no se sabe · vN = volumen 0-9 (↑ = subidón brusco) · mN = movimiento en pantalla 0-9"]
     if vistos:
         cab.append("Misiones vistas en el menú hasta aquí: " + "; ".join(vistos[-4:]))
-    return "\n".join(cab) + "\n<linea>\n" + linea.texto(t0, t1) + "\n</linea>"
+    return "\n".join(cab) + "\n<linea>\n" + linea.texto(t0, t1, textos_max, largo_max) + "\n</linea>"
 
 
 def _bool(x):
@@ -228,20 +237,85 @@ def validar(m, analisis, perfil, conf):
         return "sin título"
     if idioma.es_ingles(m["titulo"]):
         return "título en inglés"
-    huds, peso, menu = 0.0, 0.0, 0.0
-    for v, solape in _solapadas(analisis, m["inicio"], m["fin"]):
-        if v.get("menu"):
-            menu += solape
-        if v.get("hud") is not None:
-            huds += v["hud"] * solape
-            peso += solape
+    menu = sum(solape for v, solape in _solapadas(analisis, m["inicio"], m["fin"]) if v.get("menu"))
     if menu > 3:
         return "pilla el menú de pausa"
-    if peso:
-        m["hud"] = round(huds / peso, 2)
-        if perfil.get("solo_partida") and m["hud"] < conf.get("hud_minimo", 0.6):
-            return f"parece cinemática (minimapa en el {int(m['hud'] * 100)} %)"
+    if not perfil.get("solo_partida"):
+        return None
+    # Solo partida (Rockstar retira las cinemáticas sueltas). Sin datos = no vale.
+    linea = analisis.get("linea_hud") or ""
+    if linea:
+        tramo = tramo_de_partida(linea, m["inicio"], m["fin"], d.get("min", 25), d.get("max", 55),
+                                 hueco=conf.get("hueco_partida", 2))
+        if not tramo:
+            return "no hay partida seguida suficiente (cinemática, menú o sin datos)"
+        m["inicio"], m["fin"] = tramo
+        trozo = linea[int(m["inicio"]):int(m["fin"])]
+        m["hud"] = round(trozo.count("1") / max(1, len(trozo)), 2)
+        return None
+    huds, peso, sin_dato = 0.0, 0.0, 0.0
+    for v, solape in _solapadas(analisis, m["inicio"], m["fin"]):
+        if v.get("hud") is None:
+            sin_dato += solape
+        else:
+            huds += v["hud"] * solape
+            peso += solape
+    if sin_dato > 1 or not peso:
+        return "sin datos de partida en parte del clip"
+    m["hud"] = round(huds / peso, 2)
+    if m["hud"] < conf.get("hud_minimo", 0.9):
+        return f"parece cinemática (minimapa en el {int(m['hud'] * 100)} %)"
     return None
+
+
+def tramo_de_partida(linea, ini, fin, dmin=25, dmax=55, margen=10, hueco=2):
+    """Ajusta [ini, fin) a la partida seguida según la línea por segundos («1» = partida): tolera
+    huecos «0» de hasta `hueco` s (un destello que tapa el minimapa), nunca menús ni «?». Puede
+    mover los bordes hasta `margen` s para quedarse con la partida que rodea al momento.
+    Devuelve (ini, fin) o None si no quedan `dmin` segundos seguidos."""
+    n = len(linea)
+    a, b = max(0, int(ini) - margen), min(n, int(fin + 0.999) + margen)
+    if b - a < dmin:
+        return None
+    ok = [linea[x] == "1" for x in range(a, b)]
+    x = 0
+    while x < len(ok):                      # rellenar huecos cortos de «0» entre partida
+        if not ok[x] and linea[a + x] == "0":
+            y = x
+            while y < len(ok) and not ok[y] and linea[a + y] == "0":
+                y += 1
+            if 0 < x and y < len(ok) and ok[x - 1] and ok[y] and y - x <= hueco:
+                for k in range(x, y):
+                    ok[k] = True
+            x = y
+        else:
+            x += 1
+    rachas, x = [], 0
+    while x < len(ok):
+        if ok[x]:
+            y = x
+            while y < len(ok) and ok[y]:
+                y += 1
+            rachas.append((a + x, a + y))
+            x = y
+        else:
+            x += 1
+    if not rachas:
+        return None
+    r0, r1 = max(rachas, key=lambda r: (min(r[1], fin) - max(r[0], ini), r[1] - r[0]))
+    if r1 - r0 < dmin:
+        return None
+    i, f = max(float(r0), ini), min(float(r1), fin)
+    if f - i < dmin:                        # alargar dentro de la racha hasta el mínimo
+        falta = dmin - max(0.0, f - i)
+        izq = min(falta / 2, i - r0)
+        i -= izq
+        f = min(float(r1), f + falta - izq)
+        i = max(float(r0), f - dmin) if f - i < dmin else i
+    f = min(f, i + dmax)
+    if f - i < dmin - 0.01:
+        return None
+    return round(i, 1), round(f, 1)
 
 
 def puntuar(m, analisis, linea):
@@ -285,15 +359,17 @@ def subtitulos_para(analisis, ini, fin):
     return out
 
 
-def elegir_momentos(vod, analisis, perfil, etiqueta, conf, ctx, registro=print):
-    """Devuelve (elegidos, reserva, informe). Lanza ia.FalloIA si ninguna IA respondió en ningún tramo."""
+def elegir_momentos(vod, analisis, perfil, etiqueta, conf, ctx, registro=print, cobertura=None):
+    """Devuelve (elegidos, reserva, informe). Lanza ia.FalloIA si respondieron menos tramos de los
+    pedidos (`cobertura`, 0-1): si no, la parte sin respuesta del directo quedaría fuera sin más."""
     linea = Linea(analisis)
     vistos, candidatos, informe, respondidos = [], [], [], 0
     misiones = analisis.get("misiones") or []
-    for t0, t1 in tramos(analisis["duracion"], conf.get("tramo_minutos", 30)):
+    lista_tramos = tramos(analisis["duracion"], conf.get("tramo_minutos", 15))
+    for t0, t1 in lista_tramos:
         vistos = [f"{hms(x['t'])} {('cap. ' + str(x['capitulo']) + ' ') if x.get('capitulo') else ''}{x['mision']}".strip()
                   for x in misiones if x["t"] < t0]
-        texto = contenido(vod, etiqueta, linea, t0, t1, vistos)
+        texto = contenido(vod, etiqueta, linea, t0, t1, vistos, conf.get("max_caracteres_tramo", 12000))
         try:
             out = ia.pedir(conf, SISTEMA, texto, ctx, validar=comprobar_idioma)
         except ia.FalloIA as e:
@@ -313,6 +389,9 @@ def elegir_momentos(vod, analisis, perfil, etiqueta, conf, ctx, registro=print):
             candidatos.append(m)
     if not respondidos:
         raise ia.FalloIA("ninguna IA respondió en ningún tramo")
+    cobertura = conf.get("cobertura_ia_minima", 0.8) if cobertura is None else cobertura
+    if respondidos < cobertura * len(lista_tramos):
+        raise ia.FalloIA(f"solo respondieron {respondidos} de {len(lista_tramos)} tramos")
     # Quitar duplicados de tramos solapados (mismo momento propuesto dos veces)
     unicos = []
     for c in sorted(candidatos, key=lambda c: -c["puntos"]):

@@ -14,13 +14,17 @@ import math
 import os
 import queue
 import re
+import shutil
 import statistics
 import subprocess
+import tempfile
 import threading
 import time
 
 import cv2
 import numpy as np
+
+from . import hls
 
 PASO = 20            # segundos por ventana
 ANCHO, ALTO = 1280, 720
@@ -105,10 +109,14 @@ def lineas_de_texto(m, min_letras=6, centrado=0.22):
             continue
         x0, x1 = x[g].min(), (x[g] + w[g]).max()
         densidad = len(g) / max((x1 - x0) / hm, 1)
-        if abs((x0 + x1) / 2 - ancho / 2) > centrado * ancho or densidad < 0.45:
+        alto_linea = (y[g] + h[g]).max() - y[g].min()       # una línea de texto es baja; el ruido
+        cy = np.sort(cen[g, 1])                              # encadenado ocupa toda la caja
+        dispersion = cy[int(len(cy) * 0.9)] - cy[int(len(cy) * 0.1)]
+        if abs((x0 + x1) / 2 - ancho / 2) > centrado * ancho or densidad < 0.45 \
+                or alto_linea > 2.2 * hm or dispersion > 0.6 * hm:
             continue
         buenas.append(g)
-    if not buenas:
+    if not buenas or len(buenas) > 3:
         return None
     todos = np.concatenate(buenas)
     x0 = max(0, int(x[todos].min()) - int(hm))
@@ -236,10 +244,16 @@ def _leer_exacto(f, n):
     return b"".join(trozos)
 
 
-def _leer_trozo(url, ss, dur):
-    """Fotogramas clave de [ss, ss+dur): (segundo, imagen BGR 1280×720)."""
-    cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "info", "-skip_frame", "nokey",
-           "-ss", f"{ss:.2f}", "-t", f"{dur:.2f}", "-i", url, "-map", "0:v:0", "-an",
+def _leer_trozo(lista, desde, hasta):
+    """Fotogramas clave de [desde, hasta): (segundo del VOD, imagen BGR 1280×720).
+
+    Lee una lista con solo los segmentos de ese trozo (ver hls.py): sin «-ss», así que los
+    tiempos de ffmpeg empiezan en el primer segmento y basta con sumarle su inicio."""
+    carpeta = tempfile.mkdtemp(prefix="trozo_")
+    ruta = os.path.join(carpeta, "trozo.m3u8")
+    base = lista.escribir(desde, hasta, ruta)
+    cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "info", *hls.ENTRADA, "-skip_frame", "nokey",
+           "-i", ruta, "-map", "0:v:0", "-an",
            "-vf", f"scale={ANCHO}:{ALTO}:flags=bilinear,showinfo", "-fps_mode", "passthrough",
            "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
@@ -270,15 +284,20 @@ def _leer_trozo(url, ss, dur):
             try:
                 b = cola.get(timeout=VIGILANTE)
             except queue.Empty:
-                raise FalloAnalisis(f"ffmpeg sin datos {VIGILANTE} s (en el {ss:.0f} s)")
+                raise FalloAnalisis(f"ffmpeg sin datos {VIGILANTE} s (en el {desde:.0f} s)")
             if b is None:
                 break
             espera = time.time()
             while len(tiempos) <= i and time.time() - espera < 5:
                 time.sleep(0.01)
-            rel = tiempos[i] if len(tiempos) > i else (tiempos[-1] + 2.0 if tiempos else 2.0 * i)
-            yield ss + rel, np.frombuffer(b, np.uint8).reshape(ALTO, ANCHO, 3)
+            if len(tiempos) <= i:
+                raise FalloAnalisis(f"sin tiempo para el fotograma {i} (en el {desde:.0f} s)")
+            t = base + tiempos[i]
             i += 1
+            if t >= hasta:
+                return
+            if t >= desde - 0.01:
+                yield t, np.frombuffer(b, np.uint8).reshape(ALTO, ANCHO, 3)
         p.wait(timeout=60)
         if p.returncode:
             raise FalloAnalisis(f"ffmpeg terminó con {p.returncode} tras {i} fotogramas: "
@@ -287,22 +306,25 @@ def _leer_trozo(url, ss, dur):
         if p.poll() is None:
             p.kill()
             p.wait(timeout=30)
+        shutil.rmtree(carpeta, ignore_errors=True)
 
 
 def fotogramas(url, duracion, registro=print, trozo=TROZO):
-    """Recorre el VOD por trozos; si un trozo se corta, lo retoma desde donde iba (3 intentos)."""
+    """Recorre el VOD por trozos; si un trozo se corta, lo retoma desde donde iba (3 intentos).
+    `url` es la lista HLS del vídeo (o un hls.Lista ya cargado)."""
+    lista = hls.cargar(url)
     t = 0.0
     while t < duracion - 1:
         fin, ultimo, intentos = min(duracion, t + trozo), t, 0
         while ultimo < fin - 1:
             try:
-                for ts, img in _leer_trozo(url, ultimo, fin - ultimo):
+                for ts, img in _leer_trozo(lista, ultimo, fin):
                     if ts + 0.01 < ultimo:
                         continue
                     ultimo = ts + 0.5
                     yield ts, img
                 break
-            except (FalloAnalisis, OSError, subprocess.SubprocessError) as e:
+            except (FalloAnalisis, hls.FalloHLS, OSError, subprocess.SubprocessError) as e:
                 intentos += 1
                 if intentos >= 3:
                     registro(f"[analisis] me salto {ultimo:.0f}-{fin:.0f} s tras 3 fallos: {e}")
@@ -316,10 +338,22 @@ RE_META = re.compile(r"(?:pts_time:\s*(-?[0-9.]+))|(?:lavfi\.astats\.Overall\.(R
 
 
 def volumen(url, duracion, registro=print):
-    """{segundo: (rms_db, pico_db)} de la pista de audio."""
+    """{segundo: (rms_db, pico_db)} de la pista de audio (lista HLS o hls.Lista)."""
     datos, inicio, intentos = {}, 0.0, 0
+    try:
+        lista = hls.cargar(url)
+    except (hls.FalloHLS, OSError) as e:
+        registro(f"[analisis] audio: {e}")
+        return datos
+    carpeta = tempfile.mkdtemp(prefix="audio_")
+    ruta = os.path.join(carpeta, "audio.m3u8")
     while inicio < duracion - 1 and intentos < 3:
-        cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-ss", f"{inicio:.2f}", "-i", url,
+        try:
+            base = lista.escribir(inicio, duracion + 60, ruta)
+        except hls.FalloHLS as e:
+            registro(f"[analisis] audio: {e}")
+            break
+        cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", *hls.ENTRADA, "-i", ruta,
                "-vn", "-af", "aresample=16000,asetnsamples=n=16000:p=0,astats=metadata=1:reset=1,"
                "ametadata=mode=print:file=-", "-f", "null", "-"]
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=1,
@@ -339,7 +373,7 @@ def volumen(url, duracion, registro=print):
                 if not m:
                     continue
                 if m.group(1) is not None:
-                    actual, valores = int(round(inicio + float(m.group(1)))), {}
+                    actual, valores = int(round(base + float(m.group(1)))), {}
                 elif actual is not None:
                     try:
                         v = float(m.group(3))
@@ -361,10 +395,31 @@ def volumen(url, duracion, registro=print):
         intentos += 1
         inicio = float(max(datos) + 1) if datos else inicio
         registro(f"[analisis] audio: reintento desde {inicio:.0f} s")
+    shutil.rmtree(carpeta, ignore_errors=True)
     return datos
 
 
 # --- Resumen en ventanas -------------------------------------------------------------------
+
+def linea_hud(fotos, duracion, hueco_max=2):
+    """Un carácter por segundo: «1» partida (se ve el minimapa), «0» sin minimapa, «m» menú de
+    pausa, «?» sin fotograma. Los huecos cortos (fotogramas clave cada 2 s) se rellenan con el
+    anterior; los largos se quedan en «?», que el filtro de cinemáticas cuenta como «no»."""
+    n = max(0, int(math.ceil(duracion)))
+    out = ["?"] * n
+    for f in fotos:
+        s = int(f["t"])
+        if 0 <= s < n:
+            out[s] = "m" if f.get("menu") else ("1" if f.get("hud") else "0")
+    previo, hueco = None, 0
+    for s in range(n):
+        if out[s] != "?":
+            previo, hueco = out[s], 0
+        elif previo is not None and hueco < hueco_max:
+            out[s] = previo
+            hueco += 1
+    return "".join(out)
+
 
 def _parecido(a, b):
     return difflib.SequenceMatcher(None, a.lower(), b.lower()).ratio()
@@ -459,10 +514,11 @@ def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=No
                 r, seg = fut.result(timeout=OCR_TIEMPO * 4)
             except Exception as e:  # un OCR que falla no tumba el análisis
                 ocr["fallos"] += 1
-                registro(f"[analisis] OCR falló en {fotos[i]['t']:.0f} s: {type(e).__name__}")
+                if ocr["fallos"] <= OCR_FALLOS_MAX:
+                    registro(f"[analisis] OCR falló en {fotos[i]['t']:.0f} s: {type(e).__name__}")
                 if ocr["activo"] and ocr["fallos"] >= OCR_FALLOS_MAX:
                     ocr["activo"] = False
-                    registro(f"[analisis] {ocr['fallos']} lecturas fallidas: sigo sin leer texto")
+                    registro(f"[analisis] {ocr['fallos']} lecturas fallidas: sigo sin leer subtítulos")
                 continue
             ocr["n"] += 1
             ocr["seg"] += seg
@@ -482,12 +538,13 @@ def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=No
                 f["hud"] = bool(hay_minimapa(gris, mini))
             i = len(fotos)
             fotos.append(f)
+            # Menú de pausa: fondo desenfocado (se lee siempre, son pocos). Las cinemáticas oscuras
+            # también salen poco nítidas, así que se leen los subtítulos igual y, si es el menú,
+            # se descartan al final. Si el OCR falla mucho, se dejan de leer los subtítulos.
+            if menu and nitidez(gris) < menu["nitidez_max"]:
+                pendientes.append((i, "menu", ex.submit(_cronometrado, ocr_menu,
+                                                        recorte(bgr, menu["panel"]).copy(), menu["patron"])))
             if ocr["activo"]:
-                # Menú de pausa: fondo desenfocado. Las cinemáticas oscuras también salen poco
-                # nítidas, así que se leen los subtítulos igual y, si es el menú, se descartan al final.
-                if menu and nitidez(gris) < menu["nitidez_max"]:
-                    pendientes.append((i, "menu", ex.submit(_cronometrado, ocr_menu,
-                                                            recorte(bgr, menu["panel"]).copy(), menu["patron"])))
                 m = mascara_subtitulos(bgr, caja)
                 if m is not None:
                     pendientes.append((i, "sub", ex.submit(_cronometrado, ocr_subtitulos, m)))
@@ -508,7 +565,8 @@ def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=No
     res = {"duracion": duracion, "paso": PASO, "fotogramas": len(fotos), "segundos_audio": len(audio),
            "misiones": misiones(fotos), "subtitulos": eventos,
            "ventanas": ventanas(fotos, audio, eventos, duracion),
-           "hud": bool(mini), "tardo": int(time.time() - t_ini), "ocr": {k: ocr[k] for k in ("n", "fallos")}}
+           "hud": bool(mini), "linea_hud": linea_hud(fotos, duracion) if mini else "",
+           "tardo": int(time.time() - t_ini), "ocr": {k: ocr[k] for k in ("n", "fallos")}}
     registro(f"[analisis] hecho en {res['tardo'] // 60} min: {len(fotos)} fotogramas, {len(eventos)} subtítulos, "
              f"{len(res['misiones'])} vistas de menú, {len(audio)} s de audio, {ocr['n']} lecturas de texto")
     if len(fotos) < duracion / 30:

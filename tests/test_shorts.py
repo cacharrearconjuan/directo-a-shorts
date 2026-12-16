@@ -77,10 +77,16 @@ class TestTwitch(ConRed):
         self.assertIn("/audio_only/", audio)
 
     def test_terminado(self):
-        vod = {"creado": "2026-12-14T14:40:21Z"}
-        self.assertTrue(twitch.terminado(vod, {"en_directo": False}))
-        self.assertFalse(twitch.terminado(vod, {"en_directo": True, "directo_desde": "2026-12-14T14:40:00Z"}))
-        self.assertTrue(twitch.terminado(vod, {"en_directo": True, "directo_desde": "2026-12-14T20:00:00Z"}))
+        from datetime import datetime, timezone
+        vod = {"creado": "2026-12-14T14:40:21Z", "segundos": 7056}          # acaba a las 16:37:57
+        luego = datetime(2026, 12, 14, 21, 0, tzinfo=timezone.utc)
+        self.assertTrue(twitch.terminado(vod, {"en_directo": False}, ahora=luego))
+        self.assertFalse(twitch.terminado(vod, {"en_directo": True, "directo_desde": "2026-12-14T14:40:00Z"}, ahora=luego))
+        self.assertTrue(twitch.terminado(vod, {"en_directo": True, "directo_desde": "2026-12-14T20:00:00Z"}, ahora=luego))
+        # Acabó hace 5 min: se espera por si era un corte y el directo sigue en el mismo VOD
+        pronto = datetime(2026, 12, 14, 16, 43, tzinfo=timezone.utc)
+        self.assertFalse(twitch.terminado(vod, {"en_directo": False}, ahora=pronto))
+        self.assertTrue(twitch.terminado(vod, {"en_directo": False}, ahora=pronto + timedelta(minutes=12)))
 
     def test_urls_por_gql(self):
         self.rutas["gql.twitch.tv"] = resp(200, {"data": {"videoPlaybackAccessToken": {"value": "{\"a\":1}", "signature": "f"}}})
@@ -259,6 +265,86 @@ class TestSeleccion(unittest.TestCase):
         self.assertEqual(seleccion.tramos(4000, 30), [(0, 1800), (1740, 3600), (3540, 4000)])
 
 
+    def test_partida_por_segundos(self):
+        linea = "0" * 100 + "1" * 60 + "00" + "1" * 30 + "m" + "1" * 40 + "?" * 20 + "0" * 50
+        self.assertEqual(seleccion.tramo_de_partida(linea, 110, 150), (110, 150))       # hueco de 2 s vale
+        self.assertEqual(seleccion.tramo_de_partida(linea, 150, 200), (150, 192))       # corta antes del menú
+        self.assertEqual(seleccion.tramo_de_partida(linea, 90, 120), (100, 125))        # empieza en la partida
+        self.assertIsNone(seleccion.tramo_de_partida(linea, 260, 300))                  # solo cinemática
+        self.assertIsNone(seleccion.tramo_de_partida("1" * 20 + "000" + "1" * 20, 5, 40))  # hueco de 3 s no
+        a = analisis_falso()
+        a["linea_hud"] = linea + "1" * 300
+        m = momento(90, 120)
+        self.assertIsNone(seleccion.validar(m, a, GTA, CONF))
+        self.assertEqual((m["inicio"], m["fin"]), (100, 125))
+        self.assertIn("partida", seleccion.validar(momento(262, 300), a, GTA, CONF))
+
+    def test_sin_datos_de_hud_no_vale(self):
+        a = analisis_falso()
+        for v in a["ventanas"]:
+            if 80 <= v["t0"] < 140:
+                v["hud"] = None
+        self.assertIn("sin datos", seleccion.validar(momento(90, 130), a, GTA, CONF))
+
+    def test_contenido_cabe(self):
+        a = analisis_falso(900)
+        for v in a["ventanas"]:
+            v["textos"] = ["Una frase larguísima del juego que ocupa mucho espacio en la línea " * 3] * 3
+        lin = seleccion.Linea(a)
+        vod = {"titulo": "GTA 6 #23", "segundos": 900}
+        largo = seleccion.contenido(vod, "GTA 6", lin, 0, 900, [])
+        corto = seleccion.contenido(vod, "GTA 6", lin, 0, 900, [], maximo=6000)
+        self.assertGreater(len(largo), 6000)
+        self.assertLessEqual(len(corto), 6000)
+
+
+class TestVarios(ConRed):
+    def test_perfil_por_titulo(self):
+        self.assertEqual(perfiles.para_juego("Just Chatting", "GTA 6 Modo Historia #23")[0], "gta6")
+        self.assertEqual(perfiles.para_juego("", "gta 60 aniversario")[0], "")
+
+    def test_metadatos_sin_angulos(self):
+        meta = youtube.metadatos("Te quiero <3 | GTA 6", "Directo <3 > todo", ["a<b>", "GTA 6"])
+        self.assertNotIn("<", json.dumps(meta))
+        self.assertNotIn(">", json.dumps(meta))
+
+    def test_openrouter_sin_google(self):
+        ia._cache_modelos.clear()
+        self.rutas["openrouter.ai/api/v1/models"] = resp(200, {"data": [
+            {"id": "google/gemma-4-27b-it:free", "context_length": 131072},
+            {"id": "qwen/qwen3-235b-a22b:free", "context_length": 131072},
+            {"id": "deepseek/deepseek-chat-v3.1:free", "context_length": 64000},
+            {"id": "openrouter/free", "context_length": 200000},
+            {"id": "mistralai/mistral-small:free", "context_length": 16000}]})
+        p = next(x for x in CONF["ia"]["proveedores"] if x["nombre"] == "openrouter")
+        ids = ia.modelos_gratis(p)
+        self.assertEqual(ids, ["deepseek/deepseek-chat-v3.1:free", "qwen/qwen3-235b-a22b:free"])
+        self.rutas["openrouter.ai/api/v1/chat"] = resp(200, {"model": "google/gemma-4-27b-it:free", "choices": [
+            {"message": {"content": "{\"momentos\": []}"}}]})
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "k"}):
+            with self.assertRaises(ia.FalloIA):
+                ia._llamar(p, "s", "c")
+        ia._cache_modelos.clear()
+
+    def test_lista_hls(self):
+        from shorts import hls
+        texto = ("#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10.000,\n0.ts\n#EXTINF:10.000,\n1-muted.ts\n"
+                 "#EXTINF:4.500,\n2.ts\n#EXT-X-ENDLIST\n")
+        lista = hls.Lista("https://cdn.example/abc/chunked/index-dvr.m3u8", texto)
+        self.assertTrue(lista.terminada)
+        self.assertEqual(lista.duracion, 24.5)
+        self.assertEqual(lista.segmentos[1][2], "https://cdn.example/abc/chunked/1-muted.ts")
+        ruta = os.path.join(tempfile.mkdtemp(), "t.m3u8")
+        self.assertEqual(lista.escribir(12, 15, ruta), 10.0)
+        with open(ruta, encoding="utf-8") as f:
+            sub = f.read()
+        self.assertIn("1-muted.ts", sub)
+        self.assertNotIn("/0.ts", sub)
+        self.assertNotIn("/2.ts", sub)
+        self.assertIn("#EXT-X-ENDLIST", sub)
+        shutil.rmtree(os.path.dirname(ruta), ignore_errors=True)
+
+
 # --- Detectores --------------------------------------------------------------------------
 
 class TestDetectores(unittest.TestCase):
@@ -272,6 +358,30 @@ class TestDetectores(unittest.TestCase):
         x0, x1, y0, y1 = int(cfg["izq"] * 1280), int(cfg["der"] * 1280), int(cfg["arriba"] * 720), int(cfg["abajo"] * 720)
         cv2.rectangle(img, (x0, y0), (x1, y1), 200, 2)
         self.assertTrue(senales.hay_minimapa(img, cfg))
+
+    def test_lineas_de_texto(self):
+        import cv2
+        import numpy as np
+        from shorts import senales
+        img = np.zeros((126, 819), np.uint8)
+        cv2.putText(img, "Te conviene acercarte a la maleta.", (150, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.6, 255, 1,
+                    cv2.LINE_AA)
+        self.assertIsNotNone(senales.lineas_de_texto((img > 128).astype(np.uint8)))
+        lado = np.zeros((126, 819), np.uint8)                       # botón del menú, a la derecha
+        cv2.putText(lado, "ESTUDIO FOTOGRAFICO", (560, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.6, 255, 1, cv2.LINE_AA)
+        self.assertIsNone(senales.lineas_de_texto((lado > 128).astype(np.uint8)))
+        rng = np.random.default_rng(1)
+        ruido = cv2.dilate((rng.random((126, 819)) > 0.93).astype(np.uint8), np.ones((3, 3), np.uint8))
+        self.assertIsNone(senales.lineas_de_texto(ruido))
+        mancha = np.zeros((126, 819), np.uint8)
+        mancha[10:100, 100:700] = 1
+        self.assertIsNone(senales.lineas_de_texto(mancha))
+
+    def test_linea_hud(self):
+        from shorts import senales
+        fotos = [{"t": 0.0, "hud": True}, {"t": 2.0, "hud": True}, {"t": 4.0, "hud": False},
+                 {"t": 9.0, "hud": True, "menu": {"capitulo": 4}}, {"t": 10.0, "hud": True}]
+        self.assertEqual(senales.linea_hud(fotos, 14), "1111000??m111?")
 
     def test_tsv_filtra_basura(self):
         from shorts import senales
@@ -354,7 +464,13 @@ class TestFlujo(ConRed):
             {"inicio": "06:40", "fin": "07:20", "titulo": "Un golpe que sale regular", "nota": 7},
             {"inicio": "03:25", "fin": "04:00", "titulo": "Esto es una cinemática pura", "nota": 9}])
         self.rutas["oauth2.googleapis.com"] = resp(200, {"access_token": "tok"})
-        self.rutas["youtube/v3/channels"] = resp(200, {"items": [{"id": CONF["youtube_canal"], "snippet": {"title": "Directo con Juan"}}]})
+        self.rutas["youtube/v3/channels"] = resp(200, {"items": [{
+            "id": CONF["youtube_canal"], "snippet": {"title": "Directo con Juan"},
+            "contentDetails": {"relatedPlaylists": {"uploads": "UU" + CONF["youtube_canal"][2:]}}}]})
+        self.ya_en_youtube = []
+        self.rutas["youtube/v3/playlistItems"] = lambda u, c, d, m: resp(200, {"items": [
+            {"snippet": {"title": t, "publishedAt": est.iso(est.ahora() - timedelta(hours=1)),
+                         "resourceId": {"videoId": vid}}} for t, vid in self.ya_en_youtube]})
         self.subidas = []
 
         def inicio_subida(url, cab, datos, metodo):
@@ -441,9 +557,38 @@ class TestFlujo(ConRed):
     def test_canal_equivocado_no_sube(self):
         self.rutas["youtube/v3/channels"] = resp(200, {"items": [{"id": "UCotro", "snippet": {"title": "Otro"}}]})
         with mock.patch.dict(os.environ, {"PUBLICAR": "si"}):
-            with self.assertRaises(youtube.FalloYouTube):
-                self.ronda()
+            v = self.ronda()
         self.assertEqual(self.subidas, [])
+        self.assertEqual(v["estado"], "pendiente_subida")             # se reintenta y se avisa
+        self.assertIn("canal", v["error"])
+        self.assertTrue(v.get("avisado_youtube"))
+
+    def test_ya_subido_no_repite(self):
+        # Una ejecución anterior subió el primero y murió antes de guardar el estado
+        self.ya_en_youtube = [("La huida por los tejados se complica | GTA 6", "vidAnterior")]
+        with mock.patch.dict(os.environ, {"PUBLICAR": "si"}):
+            v = self.ronda()
+        self.assertEqual(v["estado"], "hecho")
+        self.assertEqual(len(self.subidas), 1)
+        self.assertEqual(v["momentos"][0]["youtube"], "vidAnterior")
+
+    def test_ultimo_intento_avisa_y_cierra(self):
+        self.rutas["upload.example/s"] = resp(500, {"error": {"errors": [{"reason": "backendError"}]}})
+        e = est.cargar(self.ruta)
+        v0 = est.entrada(e, copy.deepcopy(VOD))
+        v0["intentos"] = CONF["max_intentos"] - 1
+        est.guardar(e, self.ruta)
+        avisos = []
+        with mock.patch.dict(os.environ, {"PUBLICAR": "si"}), \
+                mock.patch.object(principal.telegram, "avisar", lambda txt: avisos.append(txt)):
+            v = self.ronda()
+        self.assertEqual(v["estado"], "error")
+        self.assertTrue(any("sin subir" in a for a in avisos))
+
+    def test_todo_descartado_sin_reserva(self):
+        self.desnudos["ok"] = False
+        v = self.ronda()
+        self.assertEqual(v["estado"], "sin_momentos")
 
 
 if __name__ == "__main__":

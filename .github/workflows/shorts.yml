@@ -19,8 +19,9 @@ on:
   schedule:
     - cron: "11,41 * * * *"   # respaldo por si cron-job.org falla
 
+# Solo «procesar» escribe (la rama «estado»); el resto, lectura.
 permissions:
-  contents: write
+  contents: read
 
 # Las rondas no se solapan (una puede tardar más de una hora). Prueba y diagnóstico van aparte.
 concurrency:
@@ -49,6 +50,8 @@ jobs:
     if: needs.mirar.outputs.vod != ''
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    permissions:
+      contents: write
     env:
       VOD: ${{ needs.mirar.outputs.vod }}
       PYTHONUNBUFFERED: "1"

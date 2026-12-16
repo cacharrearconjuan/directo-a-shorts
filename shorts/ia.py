@@ -65,9 +65,53 @@ def extraer_json(txt):
     return None
 
 
+MODELOS_OPENROUTER = "https://openrouter.ai/api/v1/models"
+_cache_modelos = {}
+
+
+def _autor(modelo):
+    return str(modelo or "").split("/", 1)[0].strip().lower()
+
+
+def modelos_gratis(p, n=3):
+    """Para «modelo»: «auto» en OpenRouter: hasta n modelos gratis (`:free`) de texto, sin los
+    autores de `excluir_autores` (en este proyecto, nada de Google) y por orden de
+    `preferir_autores`. Se pide la lista una vez por ejecución (no hace falta clave)."""
+    clave = (tuple(p.get("excluir_autores") or ()), tuple(p.get("preferir_autores") or ()))
+    if clave in _cache_modelos:
+        return _cache_modelos[clave]
+    r = red.pedir(p.get("url_modelos") or MODELOS_OPENROUTER, timeout=30)
+    try:
+        datos = r.json().get("data") if r.ok else None
+    except (ValueError, AttributeError):
+        datos = None
+    if not isinstance(datos, list):
+        raise FalloIA(f"no se pudo leer la lista de modelos ({r.error or r.status})")
+    excluir = {x.lower() for x in p.get("excluir_autores") or []}
+    preferir = [x.lower() for x in p.get("preferir_autores") or []]
+    valen = []
+    for m in datos:
+        mid = str((m or {}).get("id") or "")
+        if not mid.endswith(":free") or "/" not in mid or _autor(mid) in excluir | {"openrouter"}:
+            continue
+        salida = ((m.get("architecture") or {}).get("output_modalities")) or ["text"]
+        if "text" not in salida or int(m.get("context_length") or 0) < 32000:
+            continue
+        orden = preferir.index(_autor(mid)) if _autor(mid) in preferir else len(preferir)
+        valen.append((orden, -int(m.get("context_length") or 0), mid))
+    ids = [mid for _, _, mid in sorted(valen)[:n]]
+    if not ids:
+        raise FalloIA("no hay modelos gratis que valgan")
+    _cache_modelos[clave] = ids
+    return ids
+
+
 def _llamar(p, sistema, contenido):
     datos = {"model": p["modelo"], "temperature": 0.3, "max_tokens": p.get("max_tokens", 4000),
              "messages": [{"role": "system", "content": sistema}, {"role": "user", "content": contenido}]}
+    if p["modelo"] == "auto":
+        ids = modelos_gratis(p)
+        datos["model"], datos["models"] = ids[0], ids
     datos.update(p.get("parametros") or {})
     t0 = time.time()
     timeout = p.get("timeout", 120)
@@ -87,9 +131,12 @@ def _llamar(p, sistema, contenido):
     if not r.ok:
         raise FalloIA(f"HTTP {r.status}")
     try:
-        msg = r.json()["choices"][0]["message"]
+        j = r.json()
+        msg = j["choices"][0]["message"]
     except (ValueError, KeyError, IndexError, TypeError):
         raise FalloIA("respuesta con formato raro")
+    if _autor(j.get("model")) in {x.lower() for x in p.get("excluir_autores") or []}:
+        raise FalloIA(f"respondió un modelo excluido ({j.get('model')})")
     out = extraer_json(msg.get("content") or "")
     if out is None:
         for k in ("reasoning_content", "reasoning"):
@@ -99,7 +146,8 @@ def _llamar(p, sistema, contenido):
                     break
     if out is None:
         raise FalloIA("respuesta sin JSON")
-    print(f"[ia] {p.get('nombre')} respondió en {seg} s")
+    print(f"[ia] {p.get('nombre')}{' (' + str(j.get('model')) + ')' if p['modelo'] == 'auto' else ''} "
+          f"respondió en {seg} s")
     return out
 
 
@@ -130,9 +178,16 @@ def pedir(conf, sistema, contenido, ctx, validar=None):
         except FalloIA as e:
             motivos.append(f"{nombre}: {e}")
             print(f"[ia] {nombre}: {e}")
-            # Sin conexión o clave rechazada: no insistir con ese proveedor en esta ejecución
-            if str(e).startswith(("sin conexión", "clave rechazada")):
+            red_caida = str(e).startswith(("sin conexión", "tiempo agotado", "se cortó"))
+            fallos = ctx.setdefault("fallos_red", {})
+            fallos[nombre] = fallos.get(nombre, 0) + 1 if red_caida else 0
+            # No insistir en esta ejecución con un proveedor sin conexión o con la clave mal. La
+            # pasarela (LXC de super-ia apagada) se da por caída al primer fallo de red, para no
+            # esperar su tiempo máximo en cada tramo; los demás, al segundo seguido.
+            clave_mal = str(e).startswith("clave rechazada")
+            if clave_mal or (red_caida and (p.get("pasarela") or fallos[nombre] >= 2)) \
+                    or str(e).startswith("no hay modelos gratis"):
                 ctx["caidos"].add(nombre)
-                if p.get("pasarela"):
+                if p.get("pasarela") and (red_caida or clave_mal):      # misma LXC y misma clave
                     ctx["caidos"].update(x.get("nombre") for x in lista if x.get("pasarela"))
     raise FalloIA("; ".join(motivos))
