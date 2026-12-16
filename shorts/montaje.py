@@ -188,7 +188,10 @@ def revisar_desnudos(video, cada=0.5, umbral=0.5, umbral_fuerte=0.75, umbral_tap
                            f"{f'; aparece en {len(segundos)} fotogramas' if len(segundos) > 1 else ''}")
         if tapados >= max(3, fraccion_tapado * len(fotos)):
             return False, f"mucha piel a la vista ({tapados} de {len(fotos)} fotogramas)"
-        extra = f"; ignoro un aviso suelto ({expuestos[0][2]} {expuestos[0][0]:.2f})" if expuestos else ""
+        extra = ""
+        if expuestos:
+            score, seg, clase, _ = max(expuestos)
+            extra = f"; ignoro un aviso suelto ({clase} {score:.2f} en el segundo {seg:.1f})"
         return True, f"filtro de desnudos: ok ({len(fotos)} fotogramas{extra})"
     except Exception as e:  # cualquier fallo = sin comprobar = no se publica
         return None, f"el filtro de desnudos falló ({type(e).__name__}: {str(e)[:80]})"
