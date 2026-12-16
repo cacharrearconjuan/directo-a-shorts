@@ -29,7 +29,8 @@ guardar() {
   git config user.name "shorts-bot"
   git config user.email "shorts-bot@users.noreply.github.com"
   git add -A estado.json
-  [ -d analisis ] && git add -A analisis
+  # El análisis (con los subtítulos del juego) va a la caché de Actions, no a esta rama pública.
+  git rm -r -q --cached --ignore-unmatch analisis >/dev/null
   if git rev-parse -q --verify HEAD >/dev/null; then
     git diff --cached --quiet && exit 0
     git commit -q --amend -m "estado"

@@ -1,6 +1,7 @@
 """Orquestación: mirar si hay un directo nuevo, procesarlo (análisis → IA → montaje →
 filtro → subida), pruebas sin publicar y diagnóstico.
 """
+import collections
 import json
 import os
 import shutil
@@ -277,8 +278,27 @@ def prueba(conf, vod_id, trabajo, subir_privado=False):
     ruta = os.path.join(trabajo, "estado_prueba", "estado.json")
     shutil.rmtree(os.path.dirname(ruta), ignore_errors=True)
     v = procesar(conf, ruta, vod_id, trabajo, modo="prueba", subir_privado=subir_privado)
+    analisis = est.cargar_analisis(ruta, vod_id)
+    if analisis:
+        resumen_analisis(analisis)
     print(json.dumps({k: v.get(k) for k in ("estado", "momentos", "error", "yt_directo")}, ensure_ascii=False, indent=1))
     return v
+
+
+def resumen_analisis(analisis, muestras=24):
+    """Cifras del análisis y unas pocas líneas de muestra de lo que lee la IA (la línea de
+    tiempo entera va en el artefacto, no en el registro, que en un repo público lo ve cualquiera)."""
+    vs = analisis["ventanas"]
+    tipos = collections.Counter(seleccion.tipo_ventana(v) for v in vs)
+    print(f"\n[resumen] {analisis['fotogramas']} fotogramas · {len(vs)} ventanas de {analisis['paso']} s · "
+          + " · ".join(f"{k}: {n}" for k, n in sorted(tipos.items()))
+          + f" · {len(analisis['subtitulos'])} subtítulos · {len(analisis.get('misiones') or [])} vistas de menú")
+    for m in analisis.get("misiones") or []:
+        print(f"[resumen] menú en {seleccion.hms(m['t'])}: capítulo {m.get('capitulo')} — {m.get('mision')}")
+    linea = seleccion.Linea(analisis).texto(0, analisis["duracion"] + 1).splitlines()
+    paso = max(1, len(linea) // muestras)
+    for x in linea[::paso][:muestras]:
+        print(f"[muestra] {x[:150]}")
 
 
 def _probar(nombre, f):

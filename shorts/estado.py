@@ -1,8 +1,9 @@
 """Estado entre ejecuciones (rama huérfana «estado», como en los radares).
 
-estado.json guarda qué directos se han procesado y qué Shorts salieron. El análisis de
-cada directo se guarda aparte (analisis/<vod>.json.gz) para no repetirlo si falla la IA
-o la subida. Todo es público: nada de secretos ni URLs con tokens.
+estado.json guarda qué directos se han procesado y qué Shorts salieron. Es público: nada de
+secretos ni URLs con tokens. El análisis de cada directo (con los subtítulos del juego) no va
+ahí: en GitHub se guarda en la caché de Actions (SHORTS_CACHE), que no es pública, para no
+repetirlo si falla la IA o la subida.
 """
 import gzip
 import json
@@ -50,6 +51,9 @@ def guardar(e, ruta):
 
 
 def ruta_analisis(ruta_estado, vod_id):
+    cache = os.environ.get("SHORTS_CACHE", "").strip()
+    if cache:
+        return os.path.join(os.path.abspath(cache), f"analisis-{vod_id}.json.gz")
     return os.path.join(os.path.dirname(os.path.abspath(ruta_estado)), "analisis", f"{vod_id}.json.gz")
 
 

@@ -52,8 +52,15 @@ jobs:
     env:
       VOD: ${{ needs.mirar.outputs.vod }}
       PYTHONUNBUFFERED: "1"
+      SHORTS_CACHE: _cache
     steps:
       - uses: actions/checkout@v4
+      - name: Análisis guardado de otra vez (caché de Actions, no pública)
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: _cache
+          key: analisis-${{ needs.mirar.outputs.vod }}
       - name: Traer el estado
         env:
           GH_TOKEN: ${{ github.token }}
@@ -91,6 +98,12 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PUBLICAR: ${{ vars.PUBLICAR }}
         run: python -m shorts procesar --vod "$VOD" --estado _estado/estado.json --trabajo trabajo
+      - name: Guardar el análisis en la caché
+        if: always() && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: _cache
+          key: analisis-${{ needs.mirar.outputs.vod }}
       - name: Guardar el estado
         if: always()
         env:
