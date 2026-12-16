@@ -27,11 +27,10 @@ foreach ($f in $json) {
 }
 # Si no, pide los dos datos hasta que tengan buena pinta (pegados al revés o cortados dan «invalid_client»)
 while (-not $clientId) {
-  $clientId = ((Read-Host 'Pega el ID de cliente (acaba en .apps.googleusercontent.com)') -replace '\s', '')
-  if ($clientId -match '^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$') { break }
-  $clientId = $null
-  if ($clientId -like 'GOCSPX-*') { Write-Host 'Eso es el SECRETO, no el ID. Pega primero el ID de cliente.' -ForegroundColor Red }
-  else { Write-Host "Eso no es un ID de cliente (tiene $($clientId.Length) caracteres). Cópialo con el botón de copiar de Google Cloud." -ForegroundColor Red }
+  $leido = ((Read-Host 'Pega el ID de cliente (acaba en .apps.googleusercontent.com)') -replace '\s', '')
+  if ($leido -match '^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$') { $clientId = $leido; break }
+  if ($leido -like 'GOCSPX-*') { Write-Host 'Eso es el SECRETO, no el ID. Pega primero el ID de cliente.' -ForegroundColor Red }
+  else { Write-Host "Eso no es un ID de cliente (tiene $($leido.Length) caracteres). Cópialo con el botón de copiar de Google Cloud." -ForegroundColor Red }
 }
 while (-not $clientSecret) {
   $clientSecret = ((Read-Host 'Pega el secreto del cliente (empieza por GOCSPX-)') -replace '\s', '')
