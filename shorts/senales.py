@@ -26,6 +26,9 @@ PASO = 20            # segundos por ventana
 ANCHO, ALTO = 1280, 720
 TROZO = 1200         # segundos por cada ffmpeg (si se corta, se reintenta solo ese trozo)
 VIGILANTE = 180      # segundos sin datos = ffmpeg colgado
+OCR_TIEMPO = 30      # segundos como mucho por cada lectura de tesseract
+OCR_FALLOS_MAX = 8   # lecturas fallidas a partir de las que se deja de leer texto (el resto sigue)
+AVISO_CADA = 120     # segundos entre avisos de progreso en el registro
 RE_PTS = re.compile(rb"Parsed_showinfo.*?pts_time:\s*(-?[0-9.]+)")
 
 
@@ -68,15 +71,66 @@ def recorte(img, caja):
     return img[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)]
 
 
+def lineas_de_texto(m, min_letras=6, centrado=0.22):
+    """Busca en la máscara (0/1) líneas de letras centradas, como las de los subtítulos.
+
+    Devuelve el recorte de la máscara con esas líneas (sin manchas grandes de cielo, luces o
+    interfaz), listo para el OCR, o None. Así tesseract solo lee lo que parece texto: con
+    ruido tarda muchísimo y no saca nada útil."""
+    n, lab, st, cen = cv2.connectedComponentsWithStats(m, 8)
+    if n <= 1:
+        return None
+    st, cen = st[1:], cen[1:]
+    x, y, w, h, a = st[:, 0], st[:, 1], st[:, 2], st[:, 3], st[:, 4]
+    relleno = a / np.maximum(w * h, 1)
+    letra = (h >= 7) & (h <= 26) & (w >= 2) & (w <= 30) & (a >= 12) & (relleno >= 0.12) & (relleno <= 0.95)
+    idx = np.nonzero(letra)[0]
+    if len(idx) < min_letras:
+        return None
+    hm = float(np.median(h[idx]))
+    orden = idx[np.argsort(cen[idx, 1])]
+    grupos, actual = [], [orden[0]]
+    for k in orden[1:]:
+        if cen[k, 1] - cen[actual[-1], 1] <= 0.45 * hm:
+            actual.append(k)
+        else:
+            grupos.append(actual)
+            actual = [k]
+    grupos.append(actual)
+    ancho = m.shape[1]
+    buenas = []
+    for g in grupos:
+        g = np.array(g)
+        if len(g) < min_letras:
+            continue
+        x0, x1 = x[g].min(), (x[g] + w[g]).max()
+        densidad = len(g) / max((x1 - x0) / hm, 1)
+        if abs((x0 + x1) / 2 - ancho / 2) > centrado * ancho or densidad < 0.45:
+            continue
+        buenas.append(g)
+    if not buenas:
+        return None
+    todos = np.concatenate(buenas)
+    x0 = max(0, int(x[todos].min()) - int(hm))
+    x1 = min(ancho, int((x[todos] + w[todos]).max()) + int(hm))
+    y0 = max(0, int(y[todos].min()) - int(hm * 0.6))
+    y1 = min(m.shape[0], int((y[todos] + h[todos]).max()) + int(hm * 0.6))
+    quitar = np.zeros(n, bool)
+    quitar[1:] = (h > 2.2 * hm) | (w > 4 * hm)      # manchas que no son letras
+    limpia = m.copy()
+    limpia[quitar[lab]] = 0
+    return limpia[y0:y1, x0:x1] * 255
+
+
 def mascara_subtitulos(bgr, caja):
-    """Píxeles blancos de la franja de subtítulos, o None si no puede haber texto legible."""
+    """Recorte con las líneas de subtítulos (texto blanco centrado), o None si no hay."""
     c = recorte(bgr, caja)
     hsv = cv2.cvtColor(c, cv2.COLOR_BGR2HSV)
     m = ((hsv[..., 2] > 185) & (hsv[..., 1] < 60)).astype(np.uint8)
     frac = float(m.mean())
-    if frac < 0.002 or frac > 0.15:
+    if frac < 0.002 or frac > 0.6:
         return None
-    return m * 255
+    return lineas_de_texto(m)
 
 
 def _tesseract(img, psm=6, tsv=True):
@@ -84,7 +138,9 @@ def _tesseract(img, psm=6, tsv=True):
     if not ok:
         return ""
     cmd = ["tesseract", "stdin", "stdout", "-l", "spa", "--psm", str(psm)] + (["tsv"] if tsv else [])
-    p = subprocess.run(cmd, input=buf.tobytes(), capture_output=True, timeout=60)
+    # Un hilo por tesseract: van varios a la vez y, con OpenMP, se pisan entre ellos.
+    p = subprocess.run(cmd, input=buf.tobytes(), capture_output=True, timeout=OCR_TIEMPO,
+                       env=dict(os.environ, OMP_THREAD_LIMIT="1"))
     return p.stdout.decode("utf-8", "replace")
 
 
@@ -378,6 +434,11 @@ def ventanas(fotos, audio, eventos, duracion, paso=PASO):
     return out
 
 
+def _cronometrado(f, *args):
+    t = time.time()
+    return f(*args), time.time() - t
+
+
 def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=None):
     """Análisis completo. Devuelve un dict serializable (se guarda para no repetirlo)."""
     t_ini = time.time()
@@ -385,21 +446,31 @@ def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=No
     hilo = threading.Thread(target=lambda: audio.update(volumen(audio_url, duracion, registro)), daemon=True)
     hilo.start()
     fotos, pendientes = [], collections.deque()
-    procesos = procesos or max(1, (os.cpu_count() or 2) - 1)
+    # Hilos, no procesos: el trabajo pesado lo hace cada tesseract en su propio proceso, y así
+    # no se clona el programa con ffmpeg y sus hilos en marcha.
+    procesos = procesos or max(2, os.cpu_count() or 2)
     menu, mini, caja = perfil.get("menu"), perfil.get("minimapa"), perfil["subtitulos"]
+    ocr = {"n": 0, "seg": 0.0, "fallos": 0, "activo": True}
 
     def recoger(limite):
         while len(pendientes) > limite:
             i, clave, fut = pendientes.popleft()
             try:
-                r = fut.result(timeout=300)
+                r, seg = fut.result(timeout=OCR_TIEMPO * 4)
             except Exception as e:  # un OCR que falla no tumba el análisis
+                ocr["fallos"] += 1
                 registro(f"[analisis] OCR falló en {fotos[i]['t']:.0f} s: {type(e).__name__}")
+                if ocr["activo"] and ocr["fallos"] >= OCR_FALLOS_MAX:
+                    ocr["activo"] = False
+                    registro(f"[analisis] {ocr['fallos']} lecturas fallidas: sigo sin leer texto")
                 continue
+            ocr["n"] += 1
+            ocr["seg"] += seg
             if r:
                 fotos[i][clave] = r
 
-    with cf.ProcessPoolExecutor(max_workers=procesos) as ex:
+    aviso = time.time()
+    with cf.ThreadPoolExecutor(max_workers=procesos) as ex:
         previa = None
         for t, bgr in fotogramas(video_url, duracion, registro):
             gris = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
@@ -411,16 +482,23 @@ def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=No
                 f["hud"] = bool(hay_minimapa(gris, mini))
             i = len(fotos)
             fotos.append(f)
-            # Menú de pausa: fondo desenfocado. Las cinemáticas oscuras también salen poco nítidas,
-            # así que se leen los subtítulos igual y, si resulta ser el menú, se descartan al final.
-            if menu and nitidez(gris) < menu["nitidez_max"]:
-                pendientes.append((i, "menu", ex.submit(ocr_menu, recorte(bgr, menu["panel"]).copy(), menu["patron"])))
-            m = mascara_subtitulos(bgr, caja)
-            if m is not None:
-                pendientes.append((i, "sub", ex.submit(ocr_subtitulos, m)))
+            if ocr["activo"]:
+                # Menú de pausa: fondo desenfocado. Las cinemáticas oscuras también salen poco
+                # nítidas, así que se leen los subtítulos igual y, si es el menú, se descartan al final.
+                if menu and nitidez(gris) < menu["nitidez_max"]:
+                    pendientes.append((i, "menu", ex.submit(_cronometrado, ocr_menu,
+                                                            recorte(bgr, menu["panel"]).copy(), menu["patron"])))
+                m = mascara_subtitulos(bgr, caja)
+                if m is not None:
+                    pendientes.append((i, "sub", ex.submit(_cronometrado, ocr_subtitulos, m)))
             recoger(64)
-            if len(fotos) % 500 == 0:
-                registro(f"[analisis] {t / 60:.0f} de {duracion / 60:.0f} min ({len(fotos)} fotogramas)")
+            if time.time() - aviso >= AVISO_CADA:
+                aviso = time.time()
+                pasado = aviso - t_ini
+                media = ocr["seg"] / ocr["n"] if ocr["n"] else 0.0
+                registro(f"[analisis] {t / 60:.0f} de {duracion / 60:.0f} min · {len(fotos)} fotogramas · "
+                         f"{t / max(pasado, 1):.1f}× tiempo real · OCR {ocr['n']} ({media:.2f} s de media, "
+                         f"{len(pendientes)} en cola) · audio {len(audio)} s")
         recoger(0)
     hilo.join(timeout=1800)
     for f in fotos:
@@ -430,9 +508,9 @@ def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=No
     res = {"duracion": duracion, "paso": PASO, "fotogramas": len(fotos), "segundos_audio": len(audio),
            "misiones": misiones(fotos), "subtitulos": eventos,
            "ventanas": ventanas(fotos, audio, eventos, duracion),
-           "hud": bool(mini), "tardo": int(time.time() - t_ini)}
+           "hud": bool(mini), "tardo": int(time.time() - t_ini), "ocr": {k: ocr[k] for k in ("n", "fallos")}}
     registro(f"[analisis] hecho en {res['tardo'] // 60} min: {len(fotos)} fotogramas, {len(eventos)} subtítulos, "
-             f"{len(res['misiones'])} vistas de menú, {len(audio)} s de audio")
+             f"{len(res['misiones'])} vistas de menú, {len(audio)} s de audio, {ocr['n']} lecturas de texto")
     if len(fotos) < duracion / 30:
         raise FalloAnalisis(f"muy pocos fotogramas ({len(fotos)}) para {duracion / 60:.0f} min")
     return res

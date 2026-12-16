@@ -303,9 +303,12 @@ def diagnostico(conf):
     def hls():
         u = twitch.urls_hls(info["vods"][0]["id"])
         p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                            "stream=width,height,avg_frame_rate", "-of", "csv=p=0", u["video"]],
+                            "stream=width,height", "-of", "csv=p=0", u["video"]],
                            capture_output=True, text=True, timeout=120)
-        return f"vídeo {p.stdout.strip() or '?'}; audio {'aparte' if u['audio'] != u['video'] else 'junto'}"
+        lineas = [x.strip() for x in p.stdout.splitlines() if x.strip()]
+        if not lineas:
+            raise RuntimeError(f"ffprobe no lee el vídeo: {p.stderr.strip()[-200:]}")
+        return f"vídeo {lineas[0].replace(',', 'x')}; audio {'aparte' if u['audio'] != u['video'] else 'junto'}"
     ok &= _probar("Twitch (lectura del VOD)", hls)
 
     def herramientas():
@@ -321,6 +324,7 @@ def diagnostico(conf):
         return f"{ff}; tesseract con spa; {nude}"
     ok &= _probar("Herramientas", herramientas)
 
+    alguna_ia = False
     for p in conf["ia"]["proveedores"]:
         nombre = p["nombre"]
         if p not in ia.proveedores(conf):
@@ -333,8 +337,12 @@ def diagnostico(conf):
                 raise RuntimeError(f"respuesta rara: {str(out)[:80]}")
             return "responde"
         res = _probar(f"IA {nombre}", llamar)
+        alguna_ia |= res
         if p.get("pasarela") and not res:
             print("   (si la LXC de super-ia está apagada es normal: se usan las siguientes)")
+    if not alguna_ia:
+        print("❌ IA: ninguna responde; sin IA no se pueden elegir momentos")
+        ok = False
 
     if youtube.credenciales():
         def yt():
@@ -344,9 +352,12 @@ def diagnostico(conf):
                 raise RuntimeError(f"el token es de «{nombre}» ({cid}), no de {conf['youtube_canal']}")
             return f"token del canal «{nombre}»"
         ok &= _probar("YouTube (token)", yt)
-    else:
-        print("➖ YouTube: faltan los secretos YT_CLIENT_ID, YT_CLIENT_SECRET y YT_REFRESH_TOKEN")
+    elif publicar_activo():
+        print("❌ YouTube: PUBLICAR=si pero faltan los secretos YT_CLIENT_ID, YT_CLIENT_SECRET y YT_REFRESH_TOKEN")
         ok = False
+    else:
+        print("➖ YouTube: faltan los secretos YT_CLIENT_ID, YT_CLIENT_SECRET y YT_REFRESH_TOKEN "
+              "(hacen falta para publicar)")
     ok &= _probar("YouTube (RSS del canal)", lambda: f"{len(youtube.videos_del_canal(conf['youtube_canal']))} vídeos")
     print(f"Publicar: {'SÍ (variable PUBLICAR=si)' if publicar_activo() else 'no (solo artefactos para revisar)'}")
     print(f"Telegram: {'avisos activos' if telegram.activo() else 'sin configurar (opcional)'}")
