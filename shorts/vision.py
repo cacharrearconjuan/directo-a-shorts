@@ -12,6 +12,7 @@ import base64
 import os
 import subprocess
 import tempfile
+import time
 
 import cv2
 import numpy as np
@@ -151,6 +152,10 @@ def mirar(imagenes, conf, registro=print, caidos=None):
         if lista:
             datos["models"] = lista
         r = red.pedir(url, datos=datos, cabeceras={"Authorization": "Bearer " + clave}, timeout=120, metodo="POST")
+        if r.status == 429:                         # tope por minuto de la clave: esperar y otra vez
+            registro(f"[vision] {nombre}: cupo por minuto lleno; espero 40 s")
+            time.sleep(40)
+            r = red.pedir(url, datos=datos, cabeceras={"Authorization": "Bearer " + clave}, timeout=120, metodo="POST")
         out, quien = None, ""
         try:
             j = r.json() if r.ok else None
@@ -173,7 +178,8 @@ def mirar(imagenes, conf, registro=print, caidos=None):
         if r.status == 422 and "vision" in r.texto:
             motivo = "la pasarela no tiene ningún modelo con visión activado (no_vision_model)"
         registro(f"[vision] {nombre} ({modelo}) no sirvió: {motivo}")
-        caidos.add(nombre + "/" + modelo)
+        if r.status != 429:                         # con el cupo lleno, se vuelve a probar en el siguiente clip
+            caidos.add(nombre + "/" + modelo)
     return None
 
 
