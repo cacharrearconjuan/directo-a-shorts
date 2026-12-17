@@ -20,6 +20,10 @@ on:
         description: "Prueba: subirlos a YouTube en PÚBLICO (solo si lo pide Juan)"
         type: boolean
         default: false
+      sin_casa:
+        description: "Prueba: hacer como si la LXC de super-ia estuviera apagada"
+        type: boolean
+        default: false
       momento:
         description: "Prueba sin IA: montar 40 s desde este minuto (p. ej. 0:51:20)"
         required: false
@@ -139,6 +143,7 @@ jobs:
       VOD: ${{ inputs.vod }}
       PRIVADO: ${{ inputs.privado }}
       PUBLICO: ${{ inputs.publico }}
+      SHORTS_SIN_CASA: ${{ inputs.sin_casa }}
       MOMENTO: ${{ inputs.momento }}
       SOLO: ${{ inputs.solo }}
       PYTHONUNBUFFERED: "1"

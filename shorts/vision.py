@@ -136,7 +136,7 @@ def _intentos(conf):
     excluir = {x.lower() for x in (conf.get("vision") or {}).get("excluir_autores", ["google"])}
     out = []
     for p in conf["ia"]["proveedores"]:
-        if p.get("pasarela") and p.get("vision") and ia._url(p) and ia._clave(p):
+        if p.get("pasarela") and p.get("vision") and ia._url(p) and ia._clave(p) and p in ia.proveedores(conf):
             out.append((p["nombre"], ia._url(p), ia._clave(p), p["vision"], None))
     groq = os.environ.get("GROQ_API_KEY", "").strip()
     if groq:

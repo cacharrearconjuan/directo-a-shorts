@@ -45,6 +45,8 @@ def proveedores(conf):
     todos = conf["ia"]["proveedores"]
     if forzado:
         todos = [p for p in todos if p.get("nombre") == forzado]
+    if os.environ.get("SHORTS_SIN_CASA", "").strip().lower() in ("1", "si", "true"):
+        todos = [p for p in todos if not p.get("pasarela")]      # como si la LXC estuviera apagada
     listos = [p for p in todos if _url(p) and _clave(p)]
     nombres = {p.get("nombre") for p in listos}
     return [p for p in listos if not (p.get("omitir_si") and p["omitir_si"] in nombres)]
