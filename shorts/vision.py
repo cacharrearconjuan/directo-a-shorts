@@ -154,15 +154,48 @@ def _intentos(conf):
     return out, excluir
 
 
-def mirar(imagenes, conf, registro=print, caidos=None):
+def fotogramas_tramo(url_video, t, duracion=60, n=4, ancho=640):
+    """n fotogramas repartidos en [t, t+duracion), con una sola lectura del vídeo."""
+    tmp = tempfile.mkdtemp(prefix="tramo_")
+    try:
+        lista = os.path.join(tmp, "l.m3u8")
+        base = hls.cargar(url_video).escribir(max(0.0, t), t + duracion + 2, lista)
+        paso = duracion / n
+        subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *hls.ENTRADA,
+                        "-i", lista, "-ss", f"{max(0.0, t - base) + paso / 2:.2f}", "-t", f"{duracion:.1f}",
+                        "-vf", f"fps=1/{paso:g},scale={ancho}:-2", "-q:v", "3", os.path.join(tmp, "f%02d.jpg")],
+                       capture_output=True, timeout=180)
+        fotos = sorted(x for x in os.listdir(tmp) if x.endswith(".jpg"))
+        return [cv2.imread(os.path.join(tmp, x)) for x in fotos][:n]
+    except (hls.FalloHLS, OSError, subprocess.SubprocessError):
+        return []
+    finally:
+        import shutil  # noqa: WPS433
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+EXPLORAR = ("Es una imagen con 4 fotogramas seguidos (izquierda a derecha, arriba abajo) de un minuto de una "
+            "partida de GTA 6. Responde en castellano de España. «descripcion»: qué pasa en concreto, en una o "
+            "dos frases: dónde están, quién o qué aparece y qué hace. Fíjate sobre todo en lo que haría único "
+            "este minuto: animales, vehículos raros (avión, helicóptero, barco, moto de agua…), lugares "
+            "llamativos, accidentes absurdos, algo gracioso o fuera de lo normal. Solo lo que se ve con claridad. "
+            "«accion»: 0-10. «especial»: 0-10, cuánto se distingue este minuto del resto de una partida normal "
+            "(0 = conducir o andar como siempre). Responde solo JSON: "
+            "{\"descripcion\": \"...\", \"accion\": 0, \"especial\": 0}")
+
+
+def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=None):
     """{"descripcion": str, "accion": 0-10 o None, "modelo": str} de lo que se ve, o None si no hay
     ningún modelo con visión que responda. `caidos` (set) recuerda los que fallaron en esta ejecución."""
     img = mosaico(imagenes)
     if img is None:
         return None
     # Una sola imagen: hay modelos con visión que solo admiten una por petición.
-    contenido = [{"type": "text", "text": PREGUNTA}, {"type": "image_url", "image_url": {"url": _jpg(img)}}]
+    contenido = [{"type": "text", "text": pregunta or PREGUNTA},
+                 {"type": "image_url", "image_url": {"url": _jpg(img)}}]
     intentos, excluir = _intentos(conf)
+    if preferir:
+        intentos.sort(key=lambda x: x[0] != preferir)
     caidos = caidos if caidos is not None else set()
     intentos = [x for x in intentos if x[0] + "/" + x[3] not in caidos]
     if not intentos:
@@ -193,8 +226,13 @@ def mirar(imagenes, conf, registro=print, caidos=None):
                 accion = max(0, min(10, int(round(float((out or {}).get("accion"))))))
             except (TypeError, ValueError):
                 accion = None
-            registro(f"[vision] {nombre} ({quien or modelo}): {d} · acción {accion}")
-            return {"descripcion": d, "accion": accion, "modelo": f"{nombre}/{quien or modelo}"}
+            try:
+                especial = max(0, min(10, int(round(float((out or {}).get("especial"))))))
+            except (TypeError, ValueError):
+                especial = None
+            if not pregunta:
+                registro(f"[vision] {nombre} ({quien or modelo}): {d} · acción {accion}")
+            return {"descripcion": d, "accion": accion, "especial": especial, "modelo": f"{nombre}/{quien or modelo}"}
         motivo = f"HTTP {r.status}" if r.status else (r.error or "sin respuesta")[:80]
         if r.status and not r.ok:
             motivo += ": " + " ".join(r.texto.split())[:160]

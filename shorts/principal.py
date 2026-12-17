@@ -351,6 +351,37 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
 
 # --- prueba y diagnóstico ---------------------------------------------------------------
 
+def explorar(conf, vod_id, trabajo, paso=60, desde=300):
+    """«Ver» el directo minuto a minuto: 4 fotogramas por minuto que mira un modelo con visión (Z.ai
+    primero, para no gastar el cupo de super-ia de los radares), más el tipo de imagen y una frase de
+    los subtítulos. Sirve para proponer ideas de Shorts a mano. Deja el resultado en el registro."""
+    from . import senales, vision
+    vod, _ = _buscar_vod(conf, vod_id)
+    clave, perfil = perfiles.para_juego(vod["juego"], vod["titulo"])
+    urls = twitch.urls_hls(vod_id)
+    print(f"[explorar] {vod['id']} «{vod['titulo']}»")
+    analisis = senales.analizar(urls["video"], urls["audio"], vod["segundos"], perfil, print)
+    linea = analisis.get("linea_hud") or ""
+    for f in analisis.get("fallos") or []:
+        print(f"[explorar] pantalla roja en {seleccion.hms(f)}")
+    caidos, filas = set(), []
+    for t in range(desde, int(analisis["duracion"]) - 30, paso):
+        trozo = linea[t:t + paso]
+        tipo = "P" if trozo.count("1") > 0.6 * len(trozo) else "C" if trozo.count("0") > 0.6 * len(trozo) else "PC"
+        subs = seleccion.subtitulos_para(analisis, t, t + paso)
+        frase = subs[0]["texto"][:70] if subs else ""
+        fotos = vision.fotogramas_tramo(urls["video"], t, paso)
+        v = vision.mirar(fotos, conf, lambda *_: None, caidos, pregunta=vision.EXPLORAR, preferir="zai") if fotos else None
+        d = (v["descripcion"] + (f" [{v['modelo']}]" if t == desde else "")) if v else "(sin visión)"
+        e, a = (v or {}).get("especial"), (v or {}).get("accion")
+        filas.append((t, tipo, e, a, d, frase))
+        print(f"[explorar] {seleccion.hms(t)} {tipo:2} especial {e if e is not None else '-'} acción "
+              f"{a if a is not None else '-'} | {d}" + (f" | «{frase}»" if frase else ""))
+    print("[explorar] lo más especial:")
+    for t, tipo, e, a, d, frase in sorted(filas, key=lambda x: -(x[2] or 0))[:15]:
+        print(f"[explorar] ★ {seleccion.hms(t)} {tipo} especial {e} acción {a} | {d}")
+
+
 def prueba(conf, vod_id, trabajo, subir_privado=False, momento="", solo="", subir_publico=False):
     """Como una ronda, con un estado de usar y tirar. Con `momento` («1:23:00») no se llama a la IA:
     se monta un Short de 40 s desde ahí, para probar el montaje y el filtro sin IA configurada."""
@@ -360,6 +391,8 @@ def prueba(conf, vod_id, trabajo, subir_privado=False, momento="", solo="", subi
         if not terminados:
             raise SystemExit("No hay ningún VOD terminado en Twitch")
         vod_id = terminados[0]["id"]
+    if solo == "explorar":
+        return explorar(conf, vod_id, trabajo)
     ruta = os.path.join(trabajo, "estado_prueba", "estado.json")
     shutil.rmtree(os.path.dirname(ruta), ignore_errors=True)
     if momento:
