@@ -118,6 +118,21 @@ def _pisa(m, otros, separacion):
     return any(not (m["fin"] + separacion <= o["inicio"] or o["fin"] + separacion <= m["inicio"]) for o in otros)
 
 
+def _fotogramas(vod_id):
+    """Función t -> fotograma del directo (para mirar la imagen antes de poner título)."""
+    urls = {}
+
+    def foto(t):
+        try:
+            from . import vision  # noqa: WPS433
+            if "video" not in urls:
+                urls.update(twitch.urls_hls(vod_id))
+            return vision.fotograma(urls["video"], t)
+        except Exception:  # sin red, sin cv2…: se titula sin imagen
+            return None
+    return foto
+
+
 def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=False, registro=print):
     """modo «ronda»: estado real y, con PUBLICAR=si, sube a YouTube.
     modo «prueba»: estado de usar y tirar; los Shorts se quedan como artefacto (o en privado)."""
@@ -155,8 +170,10 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
     if v.get("momentos") is None:
         try:
             ultimo_intento = v["intentos"] >= conf.get("max_intentos", 8)
+            fotograma = _fotogramas(vod_id)
             elegidos, reserva, informe = seleccion.elegir_momentos(
-                vod, analisis, perfil, etiqueta, conf, {}, registro, cobertura=0.01 if ultimo_intento else None)
+                vod, analisis, perfil, etiqueta, conf, {}, registro, cobertura=0.01 if ultimo_intento else None,
+                fotograma=fotograma)
         except ia.FalloIA as ex:
             if v["intentos"] >= conf.get("max_intentos", 8):
                 est.marcar(v, "error", error=f"IA: {ex}"[:300])
@@ -222,9 +239,10 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         if m.get("youtube") or m.get("descartado"):
             continue
         archivo = os.path.join(trabajo, "salida", f"short_{vod_id}_{i}.mp4")
-        subs = seleccion.subtitulos_para(analisis, m["inicio"], m["fin"])
+        trozos = m.get("trozos") or [[m["inicio"], m["fin"]]]
         try:
-            montaje.montar(urls["video"], m["inicio"], m["fin"] - m["inicio"], m["titulo"], subs, archivo, registro)
+            montaje.montar_trozos(urls["video"], trozos, m["titulo"],
+                                  lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro)
         except montaje.FalloMontaje as ex:
             m["error"] = f"montaje: {ex}"[:200]
             continue

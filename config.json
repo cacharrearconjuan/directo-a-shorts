@@ -11,6 +11,14 @@
   "separacion": 150,
   "ignorar_inicio_s": 300,
   "max_consultas_fallo": 4,
+  "racha": {
+    "hueco_s": 420,
+    "antes_s": 11,
+    "despues_s": 2.5,
+    "min_trozos": 2,
+    "max_trozos": 5,
+    "partida_min": 0.6
+  },
   "hud_minimo": 0.9,
   "hueco_partida": 2,
   "tramo_minutos": 15,

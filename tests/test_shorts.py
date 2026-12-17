@@ -295,6 +295,23 @@ class TestSeleccion(unittest.TestCase):
             v["fallo"] = v["t0"] <= 400 < v["t1"]
         self.assertIn("[HAS FALLADO]", seleccion.Linea(a).texto(380, 420))
 
+    def test_racha_de_fallos(self):
+        a = analisis_falso(7000)
+        # muere en 5878 (tras jugar), 6210 (con 4 s de pantalla de carga antes), 6282 y 6396
+        linea = list("1" * 7000)
+        for x in range(6199, 6203):
+            linea[x] = "m"
+        a["linea_hud"] = "".join(linea)
+        g = seleccion.grupos_de_fallos([2856, 3102, 5878, 6210, 6282, 6396], 300, 420)
+        self.assertEqual(g, [[2856, 3102], [5878, 6210, 6282, 6396]])
+        r = seleccion.racha(g[1], a, CONF)
+        self.assertEqual(len(r["trozos"]), 4)
+        self.assertEqual(r["trozos"][0], [5867, 5880.5])
+        self.assertEqual(r["trozos"][1][0], 6203)           # se salta la pantalla de carga
+        self.assertLessEqual(sum(b - x for x, b in r["trozos"]), 60)
+        self.assertIsNone(seleccion.racha([5878], a, CONF))  # un fallo solo no es racha
+        self.assertFalse(seleccion.titular(r, a, CONF, {}, None))  # sin imagen no se toca
+
     def test_sin_datos_de_hud_no_vale(self):
         a = analisis_falso()
         for v in a["ventanas"]:

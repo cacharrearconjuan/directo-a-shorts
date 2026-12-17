@@ -121,6 +121,44 @@ def montar(entrada, inicio, duracion, titulo, subtitulos, salida, registro=print
     raise FalloMontaje(ultimo)
 
 
+def montar_trozos(entrada, trozos, titulo, subtitulos_de, salida, registro=print):
+    """Varios trozos del directo seguidos en un solo Short (una racha de intentos). Cada trozo se
+    monta igual que un Short normal y luego se pegan sin volver a codificar (mismos parámetros).
+    `subtitulos_de(a, b)` da los subtítulos de cada trozo en tiempos relativos."""
+    if len(trozos) == 1:
+        a, b = trozos[0]
+        return montar(entrada, a, b - a, titulo, subtitulos_de(a, b), salida, registro)
+    carpeta = os.path.dirname(os.path.abspath(salida))
+    base = os.path.splitext(os.path.basename(salida))[0]
+    partes = []
+    try:
+        lista = hls.cargar(entrada)
+        for k, (a, b) in enumerate(trozos):
+            parte = os.path.join(carpeta, f"{base}.parte{k}.mp4")
+            montar(lista, a, b - a, titulo, subtitulos_de(a, b), parte, registro)
+            partes.append(parte)
+        ruta_concat = os.path.join(carpeta, base + ".concat.txt")
+        with open(ruta_concat, "w", encoding="utf-8") as f:
+            f.writelines(f"file '{os.path.basename(x)}'\n" for x in partes)
+        p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat",
+                            "-safe", "0", "-i", ruta_concat, "-c", "copy", "-movflags", "+faststart", salida],
+                           capture_output=True, text=True, timeout=600, cwd=carpeta)
+        partes.append(ruta_concat)
+        if p.returncode or not os.path.exists(salida):
+            raise FalloMontaje("no se pudieron pegar los trozos: " + ((p.stderr or "").strip()[-200:] or "sin detalle"))
+        registro(f"[montaje] {os.path.basename(salida)}: {len(trozos)} trozos pegados "
+                 f"({os.path.getsize(salida) / 1e6:.1f} MB)")
+        return salida
+    except hls.FalloHLS as e:
+        raise FalloMontaje(str(e)[:200])
+    finally:
+        for x in partes:
+            try:
+                os.remove(x)
+            except OSError:
+                pass
+
+
 # --- Filtro de desnudos (NudeNet, gratis y local) ----------------------------------------
 
 EXPUESTO = {"FEMALE_GENITALIA_EXPOSED", "MALE_GENITALIA_EXPOSED", "FEMALE_BREAST_EXPOSED",
