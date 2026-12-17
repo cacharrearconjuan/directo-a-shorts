@@ -20,6 +20,10 @@ on:
         description: "Prueba sin IA: montar 40 s desde este minuto (p. ej. 0:51:20)"
         required: false
         default: ""
+      solo:
+        description: "Prueba: solo este tipo de Short (racha = intentos fallidos seguidos)"
+        required: false
+        default: ""
   schedule:
     - cron: "11,41 * * * *"   # respaldo por si cron-job.org falla
 
@@ -131,6 +135,7 @@ jobs:
       VOD: ${{ inputs.vod }}
       PRIVADO: ${{ inputs.privado }}
       MOMENTO: ${{ inputs.momento }}
+      SOLO: ${{ inputs.solo }}
       PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
@@ -154,7 +159,7 @@ jobs:
         run: |
           EXTRA=""
           if [ "$PRIVADO" = "true" ]; then EXTRA="--privado"; fi
-          python -m shorts prueba --vod "$VOD" --momento "$MOMENTO" --trabajo trabajo $EXTRA
+          python -m shorts prueba --vod "$VOD" --momento "$MOMENTO" --solo "$SOLO" --trabajo trabajo $EXTRA
       - name: Shorts y línea de tiempo (artefacto, 14 días)
         if: always()
         uses: actions/upload-artifact@v4

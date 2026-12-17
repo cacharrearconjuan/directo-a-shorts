@@ -20,6 +20,7 @@ def main(argv=None):
     ap.add_argument("--trabajo", default="trabajo")
     ap.add_argument("--privado", action="store_true", help="prueba: subir en privado a YouTube")
     ap.add_argument("--momento", default="", help="prueba: montar 40 s desde aquí (1:23:00) sin IA")
+    ap.add_argument("--solo", default="", help="prueba: solo ese tipo de Short (racha)")
     ap.add_argument("--config", default=None)
     a = ap.parse_args(argv)
     conf = principal.cargar_conf(a.config)
@@ -32,7 +33,8 @@ def main(argv=None):
             sys.exit("falta --vod")
         principal.procesar(conf, a.estado, a.vod, a.trabajo)
     elif a.orden == "prueba":
-        principal.prueba(conf, a.vod.strip(), a.trabajo, subir_privado=a.privado, momento=a.momento.strip())
+        principal.prueba(conf, a.vod.strip(), a.trabajo, subir_privado=a.privado, momento=a.momento.strip(),
+                         solo=a.solo.strip())
     elif a.orden == "diagnostico":
         if not principal.diagnostico(conf):
             sys.exit(1)

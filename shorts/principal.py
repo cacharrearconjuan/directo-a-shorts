@@ -133,7 +133,7 @@ def _fotogramas(vod_id):
     return foto
 
 
-def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=False, registro=print):
+def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=False, registro=print, solo=""):
     """modo «ronda»: estado real y, con PUBLICAR=si, sube a YouTube.
     modo «prueba»: estado de usar y tirar; los Shorts se quedan como artefacto (o en privado)."""
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
@@ -194,6 +194,15 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         guardar()
         registro("[procesar] la IA no vio ningún momento que valga la pena")
         return v
+
+    if solo:                                        # prueba: solo un tipo de Short (p. ej. la racha)
+        v["momentos"] = [m for m in v["momentos"] + (v.get("reserva") or []) if m.get("tipo") == solo][:1]
+        v["reserva"] = []
+        registro(f"[procesar] solo «{solo}»: " + (", ".join(f"«{m['titulo']}»" for m in v["momentos"]) or "ninguno"))
+        if not v["momentos"]:
+            est.marcar(v, "sin_momentos")
+            guardar()
+            return v
 
     # 3. El mismo directo en YouTube (para enlazarlo en la descripción)
     if not v.get("yt_directo"):
@@ -339,7 +348,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
 
 # --- prueba y diagnóstico ---------------------------------------------------------------
 
-def prueba(conf, vod_id, trabajo, subir_privado=False, momento=""):
+def prueba(conf, vod_id, trabajo, subir_privado=False, momento="", solo=""):
     """Como una ronda, con un estado de usar y tirar. Con `momento` («1:23:00») no se llama a la IA:
     se monta un Short de 40 s desde ahí, para probar el montaje y el filtro sin IA configurada."""
     if not vod_id:
@@ -363,7 +372,7 @@ def prueba(conf, vod_id, trabajo, subir_privado=False, momento=""):
         v0["reserva"] = []
         est.guardar(e, ruta)
         print(f"[prueba] sin IA: monto 40 s desde {seleccion.hms(t)}")
-    v = procesar(conf, ruta, vod_id, trabajo, modo="prueba", subir_privado=subir_privado)
+    v = procesar(conf, ruta, vod_id, trabajo, modo="prueba", subir_privado=subir_privado, solo=solo)
     analisis = est.cargar_analisis(ruta, vod_id)
     if analisis:
         resumen_analisis(analisis, conf, v)
