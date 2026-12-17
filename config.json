@@ -42,7 +42,8 @@
         "modelo": "freellm",
         "timeout": 150,
         "max_tokens": 4000,
-        "separacion": 10
+        "separacion": 10,
+        "vision": "freellm"
       },
       {
         "nombre": "groq-directo",
@@ -95,5 +96,12 @@
         ]
       }
     ]
+  },
+  "vision": {
+    "excluir_autores": [
+      "google"
+    ],
+    "accion_minima": 4,
+    "max_revisiones": 6
   }
 }

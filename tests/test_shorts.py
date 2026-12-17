@@ -295,6 +295,40 @@ class TestSeleccion(unittest.TestCase):
             v["fallo"] = v["t0"] <= 400 < v["t1"]
         self.assertIn("[HAS FALLADO]", seleccion.Linea(a).texto(380, 420))
 
+    def test_vision_por_super_ia(self):
+        import json as _json
+        import numpy as np
+        from shorts import red, vision
+        pedidos = []
+
+        def falso(url, cab, datos, metodo):
+            pedidos.append((url, datos))
+            if "groq" in url or "openrouter" in url:
+                return red.Resp(status=200, cuerpo=b'{"data": []}')
+            if "super" in url:
+                resp = {"model": "freellm", "choices": [{"message": {"content":
+                        '{"descripcion": "Un tigre ataca al personaje en una casa", "accion": 9}'}}]}
+                return red.Resp(status=200, cuerpo=_json.dumps(resp).encode())
+            return red.Resp(status=404)
+        viejo, red.FALSO = red.FALSO, falso
+        env = dict(os.environ)
+        os.environ.update(SUPER_IA_URL="https://super.example/v1", SUPER_IA_KEY="x")
+        os.environ.pop("GROQ_API_KEY", None)
+        os.environ.pop("OPENROUTER_API_KEY", None)
+        try:
+            v = vision.mirar([np.zeros((90, 160, 3), np.uint8)], CONF, lambda *_: None)
+        finally:
+            red.FALSO = viejo
+            os.environ.clear()
+            os.environ.update(env)
+        self.assertEqual(v["accion"], 9)
+        self.assertIn("tigre", v["descripcion"])
+        url, datos = pedidos[0]
+        datos = _json.loads(datos) if isinstance(datos, (bytes, str)) else datos
+        self.assertIn("super.example", url)
+        self.assertEqual(datos["model"], "freellm")
+        self.assertEqual(datos["messages"][0]["content"][1]["type"], "image_url")
+
     def test_racha_de_fallos(self):
         a = analisis_falso(7000)
         # muere en 5878 (tras jugar), 6210 (con 4 s de pantalla de carga antes), 6282 y 6396

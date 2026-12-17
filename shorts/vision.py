@@ -3,7 +3,9 @@
 La IA que elige los momentos solo lee subtítulos y números: si un personaje dice «tú te peleas
 con tigres», no sabe si sale un tigre. Aquí se sacan fotogramas del clip y:
 - se lee el cartel de la pantalla roja («ELIMINADO» = te matan; «HAS FALLADO» = misión fallida);
-- se le pide a un modelo con visión (Groq u OpenRouter gratis, nunca Google) que diga qué se ve.
+- se le pide a un modelo con visión que diga qué se ve y si hay acción. Primero super-ia (FreeLLMAPI
+  manda las peticiones con imagen solo a sus modelos con visión: Llama 4 de NVIDIA, GLM-4.6V Flash de
+  Z.ai, Nemotron VL de OpenRouter…), y si no, Groq u OpenRouter directos. Nunca Google.
 Si no hay modelo con visión, no pasa nada: el título se hace solo con lo que hay, sin inventar.
 """
 import base64
@@ -105,46 +107,77 @@ def _modelos_openrouter(excluir):
     return _modelos["openrouter"]
 
 
-PREGUNTA = ("Son fotogramas de una partida de un videojuego, en orden. Di en castellano de España, en una o "
-            "dos frases cortas, qué se ve: quién o qué aparece (personas, animales, vehículos) y qué está "
-            "pasando. Solo lo que se ve con claridad; si no se distingue algo, no lo nombres. Responde en "
-            "JSON: {\"descripcion\": \"...\"}")
+PREGUNTA = ("Son fotogramas de un clip de una partida de un videojuego, en orden. Responde en castellano de "
+            "España. «descripcion»: una o dos frases cortas con lo que se ve: quién o qué aparece (personas, "
+            "animales, vehículos) y qué está pasando; solo lo que se distingue con claridad, sin suponer. "
+            "«accion»: de 0 a 10, cuánta acción hay (0 = caminar, hablar o un menú; 5 = conducir con prisa o "
+            "esconderse; 10 = tiroteo, ataque, choque o persecución). Responde solo JSON: "
+            "{\"descripcion\": \"...\", \"accion\": 0}")
 
 
-def describir(imagenes, conf, registro=print):
-    """Descripción corta de lo que se ve en `imagenes` (BGR), o "" si no hay modelo con visión."""
-    urls = [u for u in (_jpg(i) for i in imagenes if i is not None) if u][:5]
-    if not urls:
-        return ""
-    contenido = [{"type": "text", "text": PREGUNTA}] + [{"type": "image_url", "image_url": {"url": u}} for u in urls]
+def _intentos(conf):
+    """(nombre, url, clave, modelo, lista_de_modelos) en orden: super-ia, Groq, OpenRouter."""
     excluir = {x.lower() for x in (conf.get("vision") or {}).get("excluir_autores", ["google"])}
-    intentos = []
+    out = []
+    for p in conf["ia"]["proveedores"]:
+        if p.get("pasarela") and p.get("vision") and ia._url(p) and ia._clave(p):
+            out.append((p["nombre"], ia._url(p), ia._clave(p), p["vision"], None))
     groq = os.environ.get("GROQ_API_KEY", "").strip()
     if groq:
-        intentos += [(GROQ_CHAT, groq, m, None) for m in _modelos_groq(groq)[:2]]
+        out += [("groq", GROQ_CHAT, groq, m, None) for m in _modelos_groq(groq)[:2]]
     orouter = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if orouter:
         ids = _modelos_openrouter(excluir)
         if ids:
-            intentos.append((OPENROUTER_CHAT, orouter, ids[0], ids))
+            out.append(("openrouter", OPENROUTER_CHAT, orouter, ids[0], ids))
+    return out, excluir
+
+
+def mirar(imagenes, conf, registro=print, caidos=None):
+    """{"descripcion": str, "accion": 0-10 o None, "modelo": str} de lo que se ve, o None si no hay
+    ningún modelo con visión que responda. `caidos` (set) recuerda los que fallaron en esta ejecución."""
+    urls = [u for u in (_jpg(i) for i in imagenes if i is not None) if u][:5]
+    if not urls:
+        return None
+    contenido = [{"type": "text", "text": PREGUNTA}] + [{"type": "image_url", "image_url": {"url": u}} for u in urls]
+    intentos, excluir = _intentos(conf)
+    caidos = caidos if caidos is not None else set()
+    intentos = [x for x in intentos if x[0] + "/" + x[3] not in caidos]
     if not intentos:
         registro("[vision] no hay ningún modelo con visión disponible; el título se hace sin mirar la imagen")
-    for url, clave, modelo, lista in intentos:
-        datos = {"model": modelo, "temperature": 0.2, "max_tokens": 300,
+    for nombre, url, clave, modelo, lista in intentos:
+        datos = {"model": modelo, "temperature": 0.2, "max_tokens": 400,
                  "messages": [{"role": "user", "content": contenido}]}
         if lista:
             datos["models"] = lista
-        r = red.pedir(url, datos=datos, cabeceras={"Authorization": "Bearer " + clave}, timeout=90, metodo="POST")
+        r = red.pedir(url, datos=datos, cabeceras={"Authorization": "Bearer " + clave}, timeout=120, metodo="POST")
+        out, quien = None, ""
         try:
             j = r.json() if r.ok else None
-            if j and ia._autor(j.get("model")) in excluir:
+            quien = str((j or {}).get("model") or r.cabecera("x-routed-via") or "")
+            if j and any(x in quien.lower() for x in excluir | ({"gemini", "gemma"} if "google" in excluir else set())):
                 raise ValueError("modelo excluido")
-            out = ia.extraer_json(j["choices"][0]["message"]["content"]) if j else None
-        except (ValueError, KeyError, IndexError, TypeError):
+            msg = j["choices"][0]["message"] if j else {}
+            out = ia.extraer_json(msg.get("content") or "") or ia.extraer_json(msg.get("reasoning_content") or "")
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             out = None
         d = " ".join(str((out or {}).get("descripcion") or "").split())[:300]
         if d:
-            registro(f"[vision] {modelo}: {d}")
-            return d
-        registro(f"[vision] {modelo} no sirvió (HTTP {r.status})")
-    return ""
+            try:
+                accion = max(0, min(10, int(round(float((out or {}).get("accion"))))))
+            except (TypeError, ValueError):
+                accion = None
+            registro(f"[vision] {nombre} ({quien or modelo}): {d} · acción {accion}")
+            return {"descripcion": d, "accion": accion, "modelo": f"{nombre}/{quien or modelo}"}
+        motivo = f"HTTP {r.status}" if r.status else (r.error or "sin respuesta")[:80]
+        if r.status == 422 and "vision" in r.texto:
+            motivo = "la pasarela no tiene ningún modelo con visión activado (no_vision_model)"
+        registro(f"[vision] {nombre} ({modelo}) no sirvió: {motivo}")
+        caidos.add(nombre + "/" + modelo)
+    return None
+
+
+def describir(imagenes, conf, registro=print):
+    """Compatibilidad: solo la descripción ("" si no hay modelo con visión)."""
+    v = mirar(imagenes, conf, registro)
+    return v["descripcion"] if v else ""

@@ -453,7 +453,9 @@ def titular(m, analisis, conf, ctx, fotograma, registro=print, etiqueta=""):
     if not fotos:                                   # clip sin fallo: principio, mitad y final
         d = m["fin"] - m["inicio"]
         fotos = [fotograma(m["inicio"] + d * x) for x in (0.15, 0.5, 0.85)]
-    vista = vision.describir(fotos, conf, registro)
+    v = vision.mirar(fotos, conf, registro, ctx.setdefault("vision_caidos", set()))
+    vista = v["descripcion"] if v else ""
+    m["accion"] = v["accion"] if v else None
     trozos = m.get("trozos") or [[m["inicio"], m["fin"]]]
     frases = []
     for a, b in trozos:
@@ -486,6 +488,33 @@ def titular(m, analisis, conf, ctx, fotograma, registro=print, etiqueta=""):
                            else "Iba bien… hasta que dejó de ir bien 💀")
     registro(f"[titulo] {hms(m['inicio'])}: «{m['titulo']}» (carteles: {', '.join(carteles) or 'ninguno'})")
     return True
+
+
+def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print, etiqueta=""):
+    """Como `elegir`, pero cada clip se mira antes de quedárselo (lo que haría una persona): se
+    corrige el título con lo que se ve y, si el modelo con visión dice que no hay acción, se cambia
+    por el siguiente. Las rachas no se descartan por esto (el fallo ya es la acción)."""
+    n, separacion = conf.get("shorts_por_directo", 2), conf.get("separacion", 150)
+    cv = conf.get("vision") or {}
+    elegidos, resto, revisados = [], [], 0
+    for c in sorted(candidatos, key=lambda c: -c["puntos"]):
+        libre = all(c["fin"] + separacion <= e["inicio"] or e["fin"] + separacion <= c["inicio"] for e in elegidos)
+        if len(elegidos) >= n or not libre:
+            resto.append(c)
+            continue
+        if revisados < cv.get("max_revisiones", 6):
+            revisados += 1
+            try:
+                titular(c, analisis, conf, ctx, fotograma, registro, etiqueta)
+            except Exception as e:  # sin revisión, se queda como estaba
+                registro(f"[titulo] no se pudo revisar ({type(e).__name__}: {str(e)[:100]})")
+            if c.get("accion") is not None and c["accion"] < cv.get("accion_minima", 4) and c.get("tipo") != "racha":
+                registro(f"[vision] {hms(c['inicio'])} fuera: casi no hay acción ({c['accion']}/10)")
+                continue
+        if not c.get("titulo"):
+            c["titulo"] = f"{len(c.get('trozos') or [1])} intentos… y ninguno sale bien 💀"
+        elegidos.append(c)
+    return sorted(elegidos, key=lambda c: c["inicio"]), resto
 
 
 def elegir_momentos(vod, analisis, perfil, etiqueta, conf, ctx, registro=print, cobertura=None, fotograma=None):
@@ -549,15 +578,7 @@ def elegir_momentos(vod, analisis, perfil, etiqueta, conf, ctx, registro=print, 
         if d.get("motivo"):
             dm = d["descartado"]
             registro(f"[descarte] {hms(dm.get('inicio', 0))} «{str(dm.get('titulo'))[:60]}»: {d['motivo']}")
-    elegidos, resto = elegir(unicos, conf.get("shorts_por_directo", 2), conf.get("separacion", 150))
-    for m in elegidos:
-        if True:                                    # todos: el título se revisa mirando la imagen
-            try:
-                titular(m, analisis, conf, ctx, fotograma, registro, etiqueta)
-            except Exception as e:  # sin título mejor, se queda el que había
-                registro(f"[titulo] no se pudo revisar ({type(e).__name__}: {str(e)[:100]})")
-                if not m.get("titulo"):
-                    m["titulo"] = f"{len(m.get('trozos') or [1])} intentos… y ninguno sale bien 💀"
+    elegidos, resto = revisar_y_elegir(unicos, analisis, conf, ctx, fotograma, registro, etiqueta)
     registro(f"[seleccion] {len(unicos)} candidatos válidos; elegidos: "
              + "; ".join(f"{hms(c['inicio'])} «{c['titulo']}» ({c['puntos']})" for c in elegidos))
     return elegidos, resto[:6], informe

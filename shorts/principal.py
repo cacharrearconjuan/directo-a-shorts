@@ -299,7 +299,8 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         m.pop("error", None)
         m["publica"] = cuando or est.iso(est.ahora())
         subidos += 1
-        registro(f"[youtube] subido https://youtu.be/{m['youtube']} (sale {m['publica']})")
+        registro(f"[youtube] subido https://youtu.be/{m['youtube']} "
+                 + ("(privado: solo lo ves tú)" if privado else f"(público desde {m['publica']})"))
         guardar()
 
     # 5. Cierre
@@ -475,6 +476,18 @@ def diagnostico(conf):
         alguna_ia |= res
         if p.get("pasarela") and not res:
             print("   (si la LXC de super-ia está apagada es normal: se usan las siguientes)")
+    def vista():
+        import cv2
+        import numpy as np
+        from . import vision
+        img = np.full((360, 640, 3), (40, 120, 30), np.uint8)       # césped verde
+        cv2.circle(img, (320, 180), 90, (0, 0, 230), -1)              # pelota roja
+        cv2.putText(img, "GOL", (250, 330), cv2.FONT_HERSHEY_DUPLEX, 2, (255, 255, 255), 4)
+        v = vision.mirar([img], conf, print)
+        if not v:
+            raise RuntimeError("ningún modelo con visión respondió (los títulos se harán sin mirar la imagen)")
+        return f"{v['modelo']} ve: «{v['descripcion'][:120]}»"
+    _probar("IA con visión (mirar los clips)", vista)
     if not ia.proveedores(conf):
         print("❌ IA: no hay ninguna configurada (faltan SUPER_IA_URL y SUPER_IA_KEY, o GROQ_API_KEY)")
         ok = False
