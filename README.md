@@ -57,6 +57,7 @@ GitHub → este repo → **Settings → Secrets and variables → Actions → Ne
 | `SUPER_IA_KEY` | La clave de los bots (`GH_ACTIONS_KEY` del `.env` de la LXC 118) | Sí |
 | `GROQ_API_KEY` | Clave gratis de console.groq.com (respaldo si la LXC está apagada) | Muy recomendable |
 | `OPENROUTER_API_KEY` | Clave gratis de openrouter.ai (otro respaldo; usa modelos gratis que no sean de Google) | Opcional |
+| `ZAI_API_KEY` | Clave gratis de z.ai (la misma que tiene FreeLLMAPI): GLM-4.6V Flash mira los clips cuando la LXC de super-ia está apagada | Recomendada |
 | `YT_CLIENT_ID`, `YT_CLIENT_SECRET` | Del cliente OAuth de Google Cloud (paso 2) | Sí |
 | `YT_REFRESH_TOKEN` | Lo da «Autorizar YouTube.bat» (paso 3) | Sí |
 | `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID` | Aviso cuando hay Shorts nuevos | Opcional |

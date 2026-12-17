@@ -5,7 +5,8 @@ con tigres», no sabe si sale un tigre. Aquí se sacan fotogramas del clip y:
 - se lee el cartel de la pantalla roja («ELIMINADO» = te matan; «HAS FALLADO» = misión fallida);
 - se le pide a un modelo con visión que diga qué se ve y si hay acción. Primero super-ia (FreeLLMAPI
   manda las peticiones con imagen solo a sus modelos con visión: Llama 4 de NVIDIA, GLM-4.6V Flash de
-  Z.ai, Nemotron VL de OpenRouter…), y si no, Groq u OpenRouter directos. Nunca Google.
+  Z.ai, Nemotron VL de OpenRouter…), y si no (LXC apagada), GLM-4.6V Flash de Z.ai con su clave
+  (ZAI_API_KEY), Groq u OpenRouter directos. Nunca Google.
 Si no hay modelo con visión, no pasa nada: el título se hace solo con lo que hay, sin inventar.
 """
 import base64
@@ -22,6 +23,7 @@ from . import hls, ia, red
 GROQ_MODELOS = "https://api.groq.com/openai/v1/models"
 GROQ_CHAT = "https://api.groq.com/openai/v1/chat/completions"
 OPENROUTER_CHAT = "https://openrouter.ai/api/v1/chat/completions"
+ZAI_CHAT = "https://api.z.ai/api/paas/v4/chat/completions"
 _modelos = {}
 
 
@@ -138,6 +140,9 @@ def _intentos(conf):
     for p in conf["ia"]["proveedores"]:
         if p.get("pasarela") and p.get("vision") and ia._url(p) and ia._clave(p) and p in ia.proveedores(conf):
             out.append((p["nombre"], ia._url(p), ia._clave(p), p["vision"], None))
+    zai = os.environ.get("ZAI_API_KEY", "").strip()
+    if zai:                                         # GLM-4.6V Flash: gratis y ve imágenes (sin la LXC)
+        out.append(("zai", ZAI_CHAT, zai, (conf.get("vision") or {}).get("modelo_zai", "glm-4.6v-flash"), None))
     groq = os.environ.get("GROQ_API_KEY", "").strip()
     if groq:
         out += [("groq", GROQ_CHAT, groq, m, None) for m in _modelos_groq(groq)[:2]]
