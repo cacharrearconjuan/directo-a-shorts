@@ -169,8 +169,8 @@ python3 -m unittest discover -s tests -t .
 
 ## Ideas por Telegram (modo por defecto)
 
-Al acabar cada directo no se sube nada solo: la IA elige hasta 7 momentos, los mira con visión y
-manda las ideas numeradas al canal de avisos, con el minuto, lo que se ve y el enlace a Twitch.
+Al acabar cada directo no se sube nada solo: la IA elige hasta 5 momentos (de 30 a 90 s, que se entiendan de principio a fin), los mira con
+visión y manda las ideas numeradas, con un vídeo de cada una, al canal de avisos, con el minuto, lo que se ve y el enlace a Twitch.
 Se contesta en el mismo canal:
 
 | Orden | Qué hace |
@@ -179,6 +179,7 @@ Se contesta en el mismo canal:
 | `/no 2 4 motivo` | descarta; el motivo se le pasa a la IA en los directos siguientes |
 | `/titulo 3 Nuevo título` | cambia el título antes de subir |
 | `/forzar 3` | sube una idea que frenó el filtro de desnudos (después de verla) |
+| `/directo 20` | saca ideas del directo #20 (si Twitch aún lo guarda) y las manda con sus vídeos |
 | `/ideas` · `/ayuda` | vuelve a mandar la lista · ayuda |
 
 Las órdenes se leen al final de cada ronda (y con «Run workflow › ordenes»). Hace falta un bot

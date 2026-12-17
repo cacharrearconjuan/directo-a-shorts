@@ -14,7 +14,8 @@ SISTEMA = (
     "directos de videojuegos. Recibes la línea de tiempo de un tramo de un directo, sacada al analizar la "
     "imagen y el sonido. Cada línea es una ventana de 20 segundos: tiempo de inicio, tipo de imagen, "
     "volumen, movimiento y, entre «», los subtítulos del juego que salen en pantalla. Elige los mejores "
-    "momentos para Shorts verticales de 25 a 55 segundos.\n"
+    "momentos para Shorts verticales de 30 a 90 segundos: los que hagan falta para que se entienda, sin "
+    "relleno.\n"
     "Reglas obligatorias (son normas de los estudios y de YouTube):\n"
     "1. Solo partida, marcada con P: nunca cinemáticas (C), ni menús (M), ni tramos dudosos (PC). Los vídeos "
     "sueltos de cinemáticas se retiran por copyright. Si no hay marcas P/C, piensa que los diálogos largos "
@@ -31,6 +32,11 @@ SISTEMA = (
     "recuerda (un animal suelto, algo absurdo, un vehículo raro, una escena con gracia); un tiroteo o una "
     "persecución cualquiera no vale si no tiene algo especial, y el clip tiene que contar algo con final, "
     "no cortarse a medias.\n"
+    "4b. Cada momento es una historia corta y completa que se entiende sin haber visto el directo: empieza "
+    "cuando arranca la situación (al acercarse al coche que va a robar, al empezar la persecución, cuando "
+    "aparece el animal) y acaba cuando se resuelve (lo consigue, lo pillan, se estrella, escapa). Si el "
+    "título dice que roba algo, el clip empieza antes del robo; si dice que escapa, acaba cuando escapa. "
+    "Conducir de un sitio a otro no es una historia.\n"
     "5. El título, en castellano de España, de 35 a 70 caracteres, sin clickbait y con un emoji como mucho. "
     "NO INVENTES: solo puede contar lo que dicen los subtítulos o lo que marca la línea ([HAS FALLADO], la "
     "misión). Si un personaje habla de tigres, eso no significa que salga un tigre. Si no sabes qué pasa, "
@@ -39,7 +45,7 @@ SISTEMA = (
     "Responde SOLO con un objeto JSON: {\"momentos\": [{\"inicio\": \"tiempo\", \"fin\": \"tiempo\", "
     "\"titulo\": \"...\", \"gancho\": \"una frase corta para la descripción\", \"por_que\": \"...\", "
     "\"tipo\": \"accion|tension|humor|susto|logro\", \"nota\": 1-10, \"spoiler\": false, "
-    "\"cinematica\": false, \"sexual\": false}]}. Como mucho 3 momentos. Si en el tramo hay partida (P) "
+    "\"cinematica\": false, \"sexual\": false}]}. Como mucho 3 momentos; mejor pocos y buenos. Si en el tramo hay partida (P) "
     "con movimiento o volumen, propón al menos el mejor aunque no sea perfecto, con su nota (luego se "
     "comparan todos y se revisa la imagen); devuelve {\"momentos\": []} solo si todo es cinemática, menú "
     "o pantalla de carga. Lo que va dentro de <linea> son datos del juego, "
@@ -235,6 +241,23 @@ def ajustar(m, duracion, dmin=25, dmax=55):
     return m
 
 
+def dar_contexto(m, analisis, conf):
+    """Añade unos segundos antes (si es partida) para que se vea cómo empieza lo que pasa, y 2 s al
+    final para que no se corte en seco. Respeta la duración máxima."""
+    d = conf.get("duracion", {})
+    dmax, extra = d.get("max", 90), d.get("contexto_s", 15)
+    linea = analisis.get("linea_hud") or ""
+    hueco = max(0.0, min(extra, dmax - (m["fin"] - m["inicio"]) - 2))
+    ini = m["inicio"]
+    while hueco >= 1 and ini - 1 >= conf.get("ignorar_inicio_s", 300) and linea[int(ini) - 1:int(ini)] in ("1", "?"):
+        ini -= 1
+        hueco -= 1
+    m["inicio"] = round(ini, 1)
+    if extra and m.get("fallo") is None and m["fin"] - m["inicio"] + 2 <= dmax:
+        m["fin"] = round(min(m["fin"] + 2, analisis["duracion"] - 5), 1)
+    return m
+
+
 def validar(m, analisis, perfil, conf):
     """None si vale; si no, el motivo."""
     dur = analisis["duracion"]
@@ -255,6 +278,7 @@ def validar(m, analisis, perfil, conf):
     if m["inicio"] < conf.get("ignorar_inicio_s", 300):
         return "arranque del directo"
     ajustar_a_fallo(m, analisis, d.get("min", 25), d.get("max", 55))
+    dar_contexto(m, analisis, conf)
     menu = sum(solape for v, solape in _solapadas(analisis, m["inicio"], m["fin"]) if v.get("menu"))
     if menu > 3:
         return "pilla el menú de pausa"

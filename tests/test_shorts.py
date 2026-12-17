@@ -141,6 +141,7 @@ class TestYouTube(ConRed):
 CONF = principal.cargar_conf()
 CONF["ignorar_inicio_s"] = 0      # los análisis de prueba son cortos
 CONF["modo_shorts"] = "auto"     # estas pruebas son del modo que sube solo
+CONF["duracion"] = {"min": 25, "max": 55, "contexto_s": 0}   # las pruebas viejas, con los límites de antes
 
 
 def respuesta_ia(momentos):
@@ -732,3 +733,15 @@ class TestOrdenes(unittest.TestCase):
         self.assertEqual([i["n"] for i in self.o.en_cola(e)[1]], [1, 2])
         self.assertIn("DESCARTADO", self.o.texto_gustos(e))
         self.assertIn("twitch.tv/videos/9?t=0h06m40s", self.o.mensaje_ideas("9", "GTA", e["vods"]["9"]["ideas"]))
+
+
+class TestContexto(unittest.TestCase):
+    def test_da_contexto_antes(self):
+        a = analisis_falso(900)
+        a["linea_hud"] = "0" * 390 + "1" * 510
+        conf = dict(CONF, duracion={"min": 30, "max": 90, "contexto_s": 15}, ignorar_inicio_s=300)
+        m = seleccion.dar_contexto({"inicio": 400.0, "fin": 440.0}, a, conf)
+        self.assertEqual(m["inicio"], 390.0)          # solo hasta donde hay partida
+        self.assertEqual(m["fin"], 442.0)
+        m = seleccion.dar_contexto({"inicio": 500.0, "fin": 588.0}, a, conf)
+        self.assertEqual(m["inicio"], 500.0)          # ya está en el máximo: no crece

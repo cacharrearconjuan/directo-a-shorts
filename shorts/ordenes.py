@@ -9,6 +9,7 @@ y lee lo que se publica allí):
   /titulo 3 Nuevo título                       cambia el título antes de subir
   /forzar 3                                    sube aunque el filtro de desnudos haya avisado
   /ideas                                       vuelve a mandar la lista
+  /directo 20                                  saca ideas del directo #20 (si Twitch aún lo guarda)
   /ayuda
 
 Lo que acepta y lo que descarta queda en estado.json («gustos») y se le pasa a la IA en los
@@ -30,7 +31,8 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "/no 2 4 motivo — descarta; el motivo me sirve para aprender lo que te gusta\n"
          "/titulo 3 Nuevo título — cambia el título antes de subir\n"
          "/forzar 3 — súbela aunque el filtro de desnudos haya avisado (después de verla)\n"
-         "/ideas — vuelve a mandar la lista")
+         "/ideas — vuelve a mandar la lista\n"
+         "/directo 20 — saca 5 ideas del directo #20 (Twitch los guarda 7 días)")
 
 
 def _sin_tildes(t):
@@ -137,6 +139,11 @@ def interpretar(texto):
         return "forzar", numeros(resto)[0]
     if orden in ("ideas", "lista"):
         return "ideas", None
+    if orden == "directo":
+        m2 = re.search(r"\d+", resto)
+        if not m2:
+            raise FechaMal("ejemplo: /directo 20")
+        return "directo", int(m2.group(0))
     if orden in ("ayuda", "help", "start"):
         return "ayuda", None
     return None
@@ -169,6 +176,37 @@ def mandar(texto):
             print(f"[telegram] no se pudo mandar ({r.error or r.status}: {r.texto[:150]})")
             ok = False
     return ok
+
+
+def mandar_video(ruta, texto):
+    """Manda una versión ligera del Short (para verlo en el móvil antes de decidir)."""
+    import subprocess
+    import tempfile
+    chat, token = os.environ.get("TELEGRAM_CHAT_ID", ""), token_ordenes() or os.environ.get("TELEGRAM_TOKEN", "")
+    if not (chat and token and os.path.exists(ruta)):
+        return False
+    ligero = os.path.join(tempfile.mkdtemp(prefix="tg_"), "previa.mp4")
+    try:
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", ruta, "-vf", "scale=540:-2",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "30", "-c:a", "aac", "-b:a", "96k",
+                        "-movflags", "+faststart", ligero], capture_output=True, timeout=600, check=True)
+        p = subprocess.run(["curl", "-sS", "-m", "300", "-o", "/dev/null", "-w", "%{http_code}",
+                            "--form-string", f"chat_id={chat}", "--form-string", f"caption={texto[:1000]}",
+                            "--form-string", "supports_streaming=true", "-F", f"video=@{ligero};type=video/mp4",
+                            f"https://api.telegram.org/bot{token}/sendVideo"],
+                           capture_output=True, text=True, timeout=330)
+        ok = p.stdout.strip() == "200"
+        if not ok:
+            print(f"[telegram] el vídeo no se pudo mandar (HTTP {p.stdout.strip() or '?'})")
+        return ok
+    except (OSError, subprocess.SubprocessError) as ex:
+        print(f"[telegram] el vídeo no se pudo preparar ({type(ex).__name__})")
+        return False
+    finally:
+        try:
+            os.remove(ligero)
+        except OSError:
+            pass
 
 
 def mensajes_nuevos(offset):
@@ -259,6 +297,10 @@ def atender(e, textos, ahora=None):
         orden, datos = r
         if orden == "ayuda":
             respuestas.append(AYUDA)
+            continue
+        if orden == "directo":
+            e["pedido_directo"] = datos
+            respuestas.append(f"⏳ Me pongo con el directo #{datos}: te mando las ideas con sus vídeos en unos 20-40 min.")
             continue
         if not ideas:
             respuestas.append("No hay ideas pendientes: llegarán cuando acabe el próximo directo.")

@@ -4,11 +4,12 @@
   "youtube_handle": "@DirectoconJuan",
   "shorts_por_directo": 2,
   "modo_shorts": "ideas",
-  "ideas_por_directo": 7,
+  "ideas_por_directo": 5,
   "escalonar_horas": 4,
   "duracion": {
-    "min": 25,
-    "max": 55
+    "min": 30,
+    "max": 90,
+    "contexto_s": 15
   },
   "separacion": 150,
   "ignorar_inicio_s": 300,

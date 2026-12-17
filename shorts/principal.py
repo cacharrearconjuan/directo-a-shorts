@@ -127,9 +127,25 @@ def leer_ordenes(conf, ruta_estado):
     est.guardar(e, ruta_estado)
     for r in respuestas:
         ordenes.mandar(r)
+    pedido = e.pop("pedido_directo", None)
+    procesar_vod = ""
+    if pedido:
+        info = twitch.canal(conf["twitch"], n=10)
+        encontrados = [x for x in info["vods"] if re.search(rf"#\s*{pedido}\b", x["titulo"])]
+        if encontrados:
+            procesar_vod = encontrados[0]["id"]
+            v = e["vods"].get(procesar_vod)
+            if v:
+                for k in ("momentos", "reserva", "ideas", "siguiente", "error"):
+                    v.pop(k, None)
+                v.update(estado="pendiente", intentos=0)
+        else:
+            ordenes.mandar(f"⚠️ No encuentro el directo #{pedido} en Twitch (guarda los de los últimos 7 días).")
+    est.guardar(e, ruta_estado)
     vod_id, cola = ordenes.en_cola(e)
     salida_github("montar", "si" if cola else "no")
     salida_github("vod", vod_id or "")
+    salida_github("procesar", procesar_vod)
 
 
 def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
@@ -324,6 +340,23 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         guardar()
         registro(f"[ideas] {len(v['ideas'])} ideas para Telegram")
         ordenes.mandar(ordenes.mensaje_ideas(vod_id, vod["titulo"], v["ideas"]))
+        urls = twitch.urls_hls(vod_id)
+        for idea in v["ideas"]:
+            archivo = os.path.join(trabajo, "salida", f"idea_{vod_id}_{idea['n']}.mp4")
+            try:
+                montaje.montar_trozos(urls["video"], idea["trozos"], idea["titulo"],
+                                      lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro)
+            except montaje.FalloMontaje as ex:
+                registro(f"[ideas] {idea['n']}: no se pudo montar ({ex})")
+                continue
+            ok, detalle = montaje.revisar_desnudos(archivo, registro=registro)
+            aviso = "" if ok else f"\n⚠️ Filtro de desnudos: {detalle}. Si está bien: /forzar {idea['n']}"
+            if ok is False:
+                idea["estado"] = "frenada"
+            dur = sum(b - a for a, b in idea["trozos"])
+            ordenes.mandar_video(archivo, f"{idea['n']}. {idea['titulo']} ({dur:.0f} s){aviso}\n"
+                                          f"/subir {idea['n']} hoy 19:00 · /no {idea['n']} motivo")
+        guardar()
         return v
 
     if solo:                                        # prueba: solo un tipo de Short (p. ej. la racha)
@@ -558,8 +591,8 @@ def prueba(conf, vod_id, trabajo, subir_privado=False, momento="", solo="", subi
                 raise SystemExit(f"fecha no válida: {cuando!r} (usa 2026-12-18T18:00:00Z, en UTC)")
             a, _, b = rango.strip().partition("-")
             ini, fin = seleccion.leer_tiempo(a.strip()), seleccion.leer_tiempo(b.strip())
-            if ini is None or fin is None or not 10 <= fin - ini <= 59 or not titulo.strip():
-                raise SystemExit(f"Short a mano no válido: {trozo!r} (usa 0:06:10-0:06:55|Título)")
+            if ini is None or fin is None or not 10 <= fin - ini <= 120 or not titulo.strip():
+                raise SystemExit(f"Short a mano no válido: {trozo!r} (usa 0:06:10-0:06:55|Título; 10-120 s)")
             v0["momentos"].append({"inicio": ini, "fin": fin, "titulo": titulo.strip(), "gancho": "",
                                    "por_que": "elegido a mano", "tipo": "manual", "nota": 10, "spoiler": False,
                                    "cinematica": False, "sexual": False,
