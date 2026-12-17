@@ -108,7 +108,22 @@ def _modelos_openrouter(excluir):
     return _modelos["openrouter"]
 
 
-PREGUNTA = ("Son fotogramas de un clip de una partida de un videojuego, en orden. Responde en castellano de "
+def mosaico(imagenes, ancho=480):
+    """Hasta 4 fotogramas en una sola imagen (2×2, en orden de lectura)."""
+    fotos = [cv2.resize(i, (ancho, ancho * 9 // 16), interpolation=cv2.INTER_AREA)
+             for i in imagenes if i is not None][:4]
+    if not fotos:
+        return None
+    if len(fotos) == 1:
+        return fotos[0]
+    while len(fotos) % 2:
+        fotos.append(np.zeros_like(fotos[0]))
+    filas = [np.hstack(fotos[k:k + 2]) for k in range(0, len(fotos), 2)]
+    return np.vstack(filas)
+
+
+PREGUNTA = ("Es una imagen con uno o varios fotogramas de un clip de una partida de un videojuego (si son "
+            "varios, en orden: izquierda a derecha y de arriba abajo). Responde en castellano de "
             "España. «descripcion»: una o dos frases cortas con lo que se ve: quién o qué aparece (personas, "
             "animales, vehículos) y qué está pasando; solo lo que se distingue con claridad, sin suponer. "
             "«accion»: de 0 a 10, cuánta acción hay (0 = caminar, hablar o un menú; 5 = conducir con prisa o "
@@ -137,10 +152,11 @@ def _intentos(conf):
 def mirar(imagenes, conf, registro=print, caidos=None):
     """{"descripcion": str, "accion": 0-10 o None, "modelo": str} de lo que se ve, o None si no hay
     ningún modelo con visión que responda. `caidos` (set) recuerda los que fallaron en esta ejecución."""
-    urls = [u for u in (_jpg(i) for i in imagenes if i is not None) if u][:5]
-    if not urls:
+    img = mosaico(imagenes)
+    if img is None:
         return None
-    contenido = [{"type": "text", "text": PREGUNTA}] + [{"type": "image_url", "image_url": {"url": u}} for u in urls]
+    # Una sola imagen: hay modelos con visión que solo admiten una por petición.
+    contenido = [{"type": "text", "text": PREGUNTA}, {"type": "image_url", "image_url": {"url": _jpg(img)}}]
     intentos, excluir = _intentos(conf)
     caidos = caidos if caidos is not None else set()
     intentos = [x for x in intentos if x[0] + "/" + x[3] not in caidos]
@@ -175,6 +191,8 @@ def mirar(imagenes, conf, registro=print, caidos=None):
             registro(f"[vision] {nombre} ({quien or modelo}): {d} · acción {accion}")
             return {"descripcion": d, "accion": accion, "modelo": f"{nombre}/{quien or modelo}"}
         motivo = f"HTTP {r.status}" if r.status else (r.error or "sin respuesta")[:80]
+        if r.status and not r.ok:
+            motivo += ": " + " ".join(r.texto.split())[:160]
         if r.status == 422 and "vision" in r.texto:
             motivo = "la pasarela no tiene ningún modelo con visión activado (no_vision_model)"
         registro(f"[vision] {nombre} ({modelo}) no sirvió: {motivo}")

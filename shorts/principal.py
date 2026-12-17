@@ -483,7 +483,7 @@ def diagnostico(conf):
         img = np.full((360, 640, 3), (40, 120, 30), np.uint8)       # césped verde
         cv2.circle(img, (320, 180), 90, (0, 0, 230), -1)              # pelota roja
         cv2.putText(img, "GOL", (250, 330), cv2.FONT_HERSHEY_DUPLEX, 2, (255, 255, 255), 4)
-        v = vision.mirar([img], conf, print)
+        v = vision.mirar([img, img[:, ::-1], img, img[:, ::-1]], conf, print)    # como en un clip: 4 fotogramas
         if not v:
             raise RuntimeError("ningún modelo con visión respondió (los títulos se harán sin mirar la imagen)")
         return f"{v['modelo']} ve: «{v['descripcion'][:120]}»"
