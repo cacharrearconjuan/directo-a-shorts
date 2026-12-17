@@ -102,6 +102,9 @@
       "google"
     ],
     "accion_minima": 4,
-    "max_revisiones": 6
+    "max_revisiones": 6,
+    "modelos_zai": [
+      "glm-4.6v-flash"
+    ]
   }
 }
