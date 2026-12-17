@@ -142,7 +142,8 @@ def _intentos(conf):
             out.append((p["nombre"], ia._url(p), ia._clave(p), p["vision"], None))
     zai = os.environ.get("ZAI_API_KEY", "").strip()
     if zai:                                         # GLM-4.6V Flash: gratis y ve imágenes (sin la LXC)
-        out.append(("zai", ZAI_CHAT, zai, (conf.get("vision") or {}).get("modelo_zai", "glm-4.6v-flash"), None))
+        for m in (conf.get("vision") or {}).get("modelos_zai", ["glm-4.6v-flash", "glm-4.1v-thinking-flash", "glm-4v-flash"]):
+            out.append(("zai", ZAI_CHAT, zai, m, None))
     groq = os.environ.get("GROQ_API_KEY", "").strip()
     if groq:
         out += [("groq", GROQ_CHAT, groq, m, None) for m in _modelos_groq(groq)[:2]]
@@ -206,7 +207,8 @@ def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=N
         if lista:
             datos["models"] = lista
         r = red.pedir(url, datos=datos, cabeceras={"Authorization": "Bearer " + clave}, timeout=120, metodo="POST")
-        if r.status == 429:                         # tope por minuto de la clave: esperar y otra vez
+        # 429 con código 1305 en Z.ai = ese modelo gratis está saturado: se pasa al siguiente sin esperar
+        if r.status == 429 and not (nombre == "zai" and "1305" in r.texto):   # tope por minuto: esperar
             registro(f"[vision] {nombre}: cupo por minuto lleno; espero 40 s")
             time.sleep(40)
             r = red.pedir(url, datos=datos, cabeceras={"Authorization": "Bearer " + clave}, timeout=120, metodo="POST")
