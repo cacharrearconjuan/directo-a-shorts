@@ -10,6 +10,7 @@ con tigres», no sabe si sale un tigre. Aquí se sacan fotogramas del clip y:
 Si no hay modelo con visión, no pasa nada: el título se hace solo con lo que hay, sin inventar.
 """
 import base64
+import re
 import os
 import subprocess
 import tempfile
@@ -219,7 +220,10 @@ def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=N
             if j and any(x in quien.lower() for x in excluir | ({"gemini", "gemma"} if "google" in excluir else set())):
                 raise ValueError("modelo excluido")
             msg = j["choices"][0]["message"] if j else {}
-            out = ia.extraer_json(msg.get("content") or "") or ia.extraer_json(msg.get("reasoning_content") or "")
+            texto = str(msg.get("content") or "")
+            out = ia.extraer_json(texto) or ia.extraer_json(msg.get("reasoning_content") or "")
+            if out is None and len(texto.strip()) > 20:   # respondió en prosa: vale como descripción
+                out = {"descripcion": re.sub(r"<think>.*?</think>", "", texto, flags=re.S).strip()}
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             out = None
         d = " ".join(str((out or {}).get("descripcion") or "").split())[:300]
@@ -236,12 +240,12 @@ def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=N
                 registro(f"[vision] {nombre} ({quien or modelo}): {d} · acción {accion}")
             return {"descripcion": d, "accion": accion, "especial": especial, "modelo": f"{nombre}/{quien or modelo}"}
         motivo = f"HTTP {r.status}" if r.status else (r.error or "sin respuesta")[:80]
-        if r.status and not r.ok:
+        if r.status:
             motivo += ": " + " ".join(r.texto.split())[:160]
         if r.status == 422 and "vision" in r.texto:
             motivo = "la pasarela no tiene ningún modelo con visión activado (no_vision_model)"
         registro(f"[vision] {nombre} ({modelo}) no sirvió: {motivo}")
-        if r.status != 429:                         # con el cupo lleno, se vuelve a probar en el siguiente clip
+        if r.status != 429 and not r.ok:           # cupo lleno o respuesta rara: se vuelve a probar en el siguiente
             caidos.add(nombre + "/" + modelo)
     return None
 
