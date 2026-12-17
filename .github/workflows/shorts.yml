@@ -197,6 +197,7 @@ jobs:
         run: bash herramientas/instalar.sh
       - name: Diagnóstico
         env:
+          SHORTS_SIN_CASA: ${{ inputs.sin_casa }}
           SUPER_IA_URL: ${{ secrets.SUPER_IA_URL }}
           SUPER_IA_KEY: ${{ secrets.SUPER_IA_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
