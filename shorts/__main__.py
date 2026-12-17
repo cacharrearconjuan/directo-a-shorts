@@ -5,6 +5,8 @@
   procesar     analiza, elige, monta y (con PUBLICAR=si) sube a YouTube
   prueba       lo mismo sin tocar el estado ni publicar (o en privado con --privado)
   diagnostico  comprueba Twitch, herramientas, IA y YouTube
+  ordenes      lee las órdenes de Telegram (/subir, /no, /titulo…) y contesta
+  ordenes-montar  monta y sube las ideas pedidas con /subir
 """
 import argparse
 import sys
@@ -14,7 +16,8 @@ from . import principal
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="shorts")
-    ap.add_argument("orden", choices=["mirar", "marcar", "procesar", "prueba", "diagnostico"])
+    ap.add_argument("orden", choices=["mirar", "marcar", "procesar", "prueba", "diagnostico", "ordenes",
+                                      "ordenes-montar"])
     ap.add_argument("--vod", default="", help="id del VOD de Twitch")
     ap.add_argument("--estado", default="_estado/estado.json")
     ap.add_argument("--trabajo", default="trabajo")
@@ -26,7 +29,11 @@ def main(argv=None):
     a = ap.parse_args(argv)
     conf = principal.cargar_conf(a.config)
     if a.orden == "mirar":
-        principal.mirar(conf, a.estado)
+        principal.mirar(conf, a.estado, forzar=a.vod.strip())
+    elif a.orden == "ordenes":
+        principal.leer_ordenes(conf, a.estado)
+    elif a.orden == "ordenes-montar":
+        principal.montar_ordenes(conf, a.estado, a.trabajo)
     elif a.orden == "marcar":
         principal.marcar(conf, a.estado, a.vod)
     elif a.orden == "procesar":

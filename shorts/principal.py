@@ -10,7 +10,7 @@ import subprocess
 from datetime import timedelta
 
 from . import estado as est
-from . import ia, montaje, perfiles, seleccion, telegram, twitch, youtube
+from . import ia, ordenes, montaje, perfiles, seleccion, telegram, twitch, youtube
 
 # «senales» (OpenCV y numpy) se importa solo al analizar: «mirar» y «marcar» corren sin dependencias.
 
@@ -40,8 +40,18 @@ def _desde(e, conf):
 
 # --- mirar: ¿hay un directo terminado sin procesar? (rápido, sin dependencias) -------------
 
-def mirar(conf, ruta_estado):
+def mirar(conf, ruta_estado, forzar=""):
     e = est.cargar(ruta_estado)
+    if forzar:                                      # «modo: ideas» a mano para un VOD concreto
+        v = e["vods"].get(str(forzar))
+        if v:
+            for k in ("momentos", "reserva", "ideas", "siguiente", "error"):
+                v.pop(k, None)
+            v.update(estado="pendiente", intentos=0)
+            est.guardar(e, ruta_estado)
+        print(f"[mirar] a mano: {forzar}")
+        salida_github("vod", str(forzar))
+        return {"id": str(forzar)}
     info = twitch.canal(conf["twitch"], n=10)
     desde, elegido = _desde(e, conf), None
     antiguo = est.ahora() - timedelta(days=conf.get("max_dias_vod", 5))
@@ -94,6 +104,109 @@ def marcar(conf, ruta_estado, vod_id):
     return v["estado"] != "error"
 
 
+# --- órdenes por Telegram --------------------------------------------------------------
+
+def leer_ordenes(conf, ruta_estado):
+    """Lee lo que Juan ha escrito en el canal, lo aplica y contesta. Deja «montar=si» si hay
+    ideas que montar y subir (eso necesita ffmpeg y va en otro paso)."""
+    e = est.cargar(ruta_estado)
+    tg = e.setdefault("telegram", {})
+    if not (os.environ.get("TELEGRAM_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")):
+        print("[ordenes] sin Telegram configurado")
+        salida_github("montar", "no")
+        return
+    try:
+        textos, siguiente = ordenes.mensajes_nuevos(int(tg.get("offset") or 0))
+    except RuntimeError as ex:
+        print(f"[ordenes] {ex}")
+        salida_github("montar", "no")
+        return
+    print(f"[ordenes] {len(textos)} órdenes nuevas")
+    respuestas = ordenes.atender(e, textos)
+    tg["offset"] = siguiente
+    est.guardar(e, ruta_estado)
+    for r in respuestas:
+        ordenes.mandar(r)
+    vod_id, cola = ordenes.en_cola(e)
+    salida_github("montar", "si" if cola else "no")
+    salida_github("vod", vod_id or "")
+
+
+def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
+    """Monta, revisa y sube (o programa) las ideas que Juan ha pedido con /subir."""
+    from . import vision
+    e = est.cargar(ruta_estado)
+    vod_id, cola = ordenes.en_cola(e)
+    if not cola:
+        return
+    os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
+    vod, _ = _buscar_vod(conf, vod_id)
+    v = e["vods"][vod_id]
+    clave, perfil = perfiles.para_juego(vod["juego"], vod["titulo"])
+    etiqueta = perfiles.etiqueta_juego(vod["juego"], perfil)
+    tags = perfiles.hashtags(vod["juego"], perfil)
+    analisis = est.cargar_analisis(ruta_estado, vod_id) or {}
+    try:
+        acceso = youtube.token_acceso()
+        youtube.comprobar_canal(acceso, conf["youtube_canal"])
+        ya_subidos = youtube.subidas_recientes(acceso, solo_publicos=True)
+    except youtube.FalloYouTube as ex:
+        ordenes.mandar(f"⚠️ YouTube no me deja subir ahora: {ex}. Lo reintento en la próxima ronda.")
+        return
+    if not v.get("yt_directo"):
+        v["yt_directo"] = youtube.buscar_directo(vod["titulo"], vod["creado"],
+                                                 youtube.videos_del_canal(conf["youtube_canal"]))
+    urls = twitch.urls_hls(vod_id)
+    for idea in cola:
+        archivo = os.path.join(trabajo, "salida", f"idea_{vod_id}_{idea['n']}.mp4")
+        try:
+            montaje.montar_trozos(urls["video"], idea["trozos"], idea["titulo"],
+                                  lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro)
+        except montaje.FalloMontaje as ex:
+            idea["error"] = f"montaje: {ex}"[:200]
+            ordenes.mandar(f"⚠️ No pude montar la {idea['n']} ({ex}). Lo reintento en la próxima ronda.")
+            continue
+        try:                                        # lo que se ve de verdad en el Short montado
+            fotos = vision.fotogramas_video(archivo)
+            vista = vision.mirar(fotos, conf, lambda *_: None, pregunta=vision.COMPROBAR) if fotos else None
+            idea["se_ve"] = vista["descripcion"] if vista else ""
+        except Exception:  # la comprobación no frena la subida
+            idea["se_ve"] = ""
+        ok, detalle = montaje.revisar_desnudos(archivo, registro=registro)
+        idea["filtro"] = detalle
+        if ok is False and not idea.get("revisado_a_mano"):
+            idea["estado"] = "frenada"
+            ordenes.mandar(f"⚠️ La {idea['n']} «{idea['titulo']}» la ha frenado el filtro de desnudos: {detalle}.\n"
+                           f"Mírala: {ordenes.enlace_twitch(vod_id, idea['inicio'])}\n"
+                           f"Si está bien, escribe /forzar {idea['n']}")
+            est.guardar(e, ruta_estado)
+            continue
+        if ok is None:
+            idea["error"] = detalle
+            ordenes.mandar(f"⚠️ La {idea['n']}: no pude pasar el filtro de desnudos ({detalle}); lo reintento.")
+            continue
+        m = dict(idea, por_que="elegido por Juan")
+        meta = youtube.metadatos(_titulo_youtube(m, etiqueta), _descripcion(m, vod, v, conf, etiqueta, tags),
+                                 [etiqueta, vod["juego"], "Directo con Juan", "gameplay en español"],
+                                 privacidad="public", publicar_en=idea.get("publicar_en"))
+        try:
+            vid = ya_subidos.get(meta["snippet"]["title"]) or youtube.subir(youtube.token_acceso(), archivo, meta)
+        except youtube.FalloYouTube as ex:
+            idea["error"] = f"subida: {ex}"[:200]
+            ordenes.mandar(f"⚠️ No pude subir la {idea['n']} ({ex}). Lo reintento en la próxima ronda.")
+            continue
+        idea.update(youtube=vid, estado="programada" if idea.get("publicar_en") else "subida")
+        idea.pop("error", None)
+        ordenes.apuntar_subida(e, idea)
+        est.guardar(e, ruta_estado)
+        cuando = ordenes.bonito(idea.get("publicar_en"))
+        ordenes.mandar(f"{'📅' if idea.get('publicar_en') else '✅'} {idea['n']}. «{idea['titulo']}»\n"
+                       f"https://youtu.be/{vid}\n"
+                       + (f"Sale el {cuando} (hora de España)." if idea.get("publicar_en") else "Ya es público.")
+                       + (f"\n👁 {idea['se_ve'][:200]}" if idea.get("se_ve") else ""))
+    est.guardar(e, ruta_estado)
+
+
 # --- procesar --------------------------------------------------------------------------
 
 def _descripcion(m, vod, v, conf, etiqueta, tags):
@@ -140,6 +253,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
     modo «prueba»: estado de usar y tirar; los Shorts se quedan como artefacto (o en privado)."""
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
     e = est.cargar(ruta_estado)
+    modo_ideas = modo == "ronda" and conf.get("modo_shorts", "ideas") == "ideas"
     vod, _ = _buscar_vod(conf, vod_id)
     clave, perfil = perfiles.para_juego(vod["juego"], vod["titulo"])
     etiqueta = perfiles.etiqueta_juego(vod["juego"], perfil)
@@ -173,9 +287,13 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         try:
             ultimo_intento = v["intentos"] >= conf.get("max_intentos", 8)
             fotograma = _fotogramas(vod_id)
+            conf_sel = conf
+            if modo_ideas:
+                conf_sel = dict(conf, shorts_por_directo=conf.get("ideas_por_directo", 7))
+                conf_sel["vision"] = dict(conf.get("vision") or {}, max_revisiones=conf.get("ideas_por_directo", 7) + 5)
             elegidos, reserva, informe = seleccion.elegir_momentos(
-                vod, analisis, perfil, etiqueta, conf, {}, registro, cobertura=0.01 if ultimo_intento else None,
-                fotograma=fotograma)
+                vod, analisis, perfil, etiqueta, conf_sel, {}, registro, cobertura=0.01 if ultimo_intento else None,
+                fotograma=fotograma, gustos=ordenes.texto_gustos(e))
         except ia.FalloIA as ex:
             if v["intentos"] >= conf.get("max_intentos", 8):
                 est.marcar(v, "error", error=f"IA: {ex}"[:300])
@@ -195,6 +313,17 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         est.marcar(v, "sin_momentos")
         guardar()
         registro("[procesar] la IA no vio ningún momento que valga la pena")
+        return v
+
+    if modo_ideas:
+        # Ideas para Juan por Telegram: él decide cuáles se suben y cuándo (/subir, /no…)
+        v["ideas"] = ordenes.crear_ideas(v["momentos"], conf.get("ideas_por_directo", 7))
+        e["ideas_vod"] = vod_id
+        est.marcar(v, "ideas")
+        v.pop("siguiente", None)
+        guardar()
+        registro(f"[ideas] {len(v['ideas'])} ideas para Telegram")
+        ordenes.mandar(ordenes.mensaje_ideas(vod_id, vod["titulo"], v["ideas"]))
         return v
 
     if solo:                                        # prueba: solo un tipo de Short (p. ej. la racha)
@@ -598,4 +727,14 @@ def diagnostico(conf):
     ok &= _probar("YouTube (RSS del canal)", lambda: f"{len(youtube.videos_del_canal(conf['youtube_canal']))} vídeos")
     print(f"Publicar: {'SÍ (variable PUBLICAR=si)' if publicar_activo() else 'no (solo artefactos para revisar)'}")
     print(f"Telegram: {'avisos activos' if telegram.activo() else 'sin configurar (opcional)'}")
+    if telegram.activo():
+        def bot():
+            r = ordenes._api("getMe")
+            yo = (r.json().get("result") or {}) if r.ok else {}
+            w = ordenes._api("getWebhookInfo")
+            gancho = ((w.json().get("result") or {}).get("url") if w.ok else "") or ""
+            if gancho:
+                raise RuntimeError(f"el bot @{yo.get('username')} tiene un webhook puesto: así no puede leer órdenes")
+            return f"bot @{yo.get('username')} listo para leer órdenes del canal (/subir, /no…)"
+        _probar("Telegram (órdenes)", bot)
     return ok

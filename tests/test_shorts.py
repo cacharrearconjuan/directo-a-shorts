@@ -140,6 +140,7 @@ class TestYouTube(ConRed):
 
 CONF = principal.cargar_conf()
 CONF["ignorar_inicio_s"] = 0      # los análisis de prueba son cortos
+CONF["modo_shorts"] = "auto"     # estas pruebas son del modo que sube solo
 
 
 def respuesta_ia(momentos):
@@ -685,3 +686,49 @@ class TestFlujo(ConRed):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOrdenes(unittest.TestCase):
+    def setUp(self):
+        from datetime import datetime, timezone
+        from shorts import ordenes
+        self.o = ordenes
+        self.ahora = datetime(2026, 12, 17, 13, 0, tzinfo=timezone.utc)      # jueves, 14:00 en Madrid
+
+    def test_fechas(self):
+        c = lambda t: self.o.leer_cuando(t, self.ahora)  # noqa: E731
+        self.assertEqual(c("hoy 19:00"), "2026-12-17T18:00:00Z")
+        self.assertEqual(c("mañana"), "2026-12-18T18:00:00Z")                 # 19:00 por defecto
+        self.assertEqual(c("sábado 21:30"), "2026-12-19T20:30:00Z")
+        self.assertEqual(c("sabado 19h"), "2026-12-19T18:00:00Z")
+        self.assertEqual(c("jueves 10:00"), "2026-12-24T09:00:00Z")           # hoy ya pasó: el próximo
+        self.assertEqual(c("24/12 12:00"), "2026-12-24T11:00:00Z")
+        self.assertIsNone(c("ya"))
+        with self.assertRaises(self.o.FechaMal):
+            c("hoy 10:00")
+
+    def test_interpretar(self):
+        orden, pedidos = self.o.interpretar("/subir 1 hoy 19:00, 3 5 sábado 19:00, 2 ya")
+        self.assertEqual(orden, "subir")
+        self.assertEqual(pedidos, [([1], "hoy 19:00"), ([3, 5], "sábado 19:00"), ([2], "ya")])
+        self.assertEqual(self.o.interpretar("/no 2 4 tiroteo sin gracia"), ("no", ([2, 4], "tiroteo sin gracia")))
+        self.assertEqual(self.o.interpretar("/titulo 3 La osa ataca 🐻"), ("titulo", (3, "La osa ataca 🐻")))
+        self.assertIsNone(self.o.interpretar("hola"))
+
+    def test_atender(self):
+        e = {"vods": {"9": {"titulo": "GTA", "ideas": self.o.crear_ideas(
+            [{"inicio": 400 + 100 * k, "fin": 450 + 100 * k, "titulo": f"Idea {k}"} for k in range(4)])}},
+             "ideas_vod": "9"}
+        r = self.o.atender(e, ["/subir 1 hoy 19:00, 2 ya", "/no 3 persecución sin más", "/titulo 4 Nuevo",
+                               "/subir 9 mañana"], self.ahora)
+        ideas = {i["n"]: i for i in e["vods"]["9"]["ideas"]}
+        self.assertEqual(ideas[1]["estado"], "en_cola")
+        self.assertEqual(ideas[1]["publicar_en"], "2026-12-17T18:00:00Z")
+        self.assertIsNone(ideas[2]["publicar_en"])
+        self.assertEqual(ideas[3]["estado"], "descartada")
+        self.assertEqual(ideas[4]["titulo"], "Nuevo")
+        self.assertIn("persecución sin más", e["gustos"]["no"][0])
+        self.assertTrue(any("No hay idea 9" in x for x in r))
+        self.assertEqual([i["n"] for i in self.o.en_cola(e)[1]], [1, 2])
+        self.assertIn("DESCARTADO", self.o.texto_gustos(e))
+        self.assertIn("twitch.tv/videos/9?t=0h06m40s", self.o.mensaje_ideas("9", "GTA", e["vods"]["9"]["ideas"]))

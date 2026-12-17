@@ -27,7 +27,10 @@ SISTEMA = (
     "termina 3 segundos después del fallo. Fallar no es un spoiler. Si hay varios fallos seguidos en el "
     "mismo sitio, al jugador le está costando: elige el más vistoso. Después, persecuciones, tiroteos, "
     "huidas, atracos y sustos, mejor con subidón de volumen (↑) y mucho movimiento. Evita los primeros 5 "
-    "minutos del directo y los tramos de solo caminar o hablar.\n"
+    "minutos del directo y los tramos de solo caminar o hablar. Lo que más gusta es lo concreto y que se "
+    "recuerda (un animal suelto, algo absurdo, un vehículo raro, una escena con gracia); un tiroteo o una "
+    "persecución cualquiera no vale si no tiene algo especial, y el clip tiene que contar algo con final, "
+    "no cortarse a medias.\n"
     "5. El título, en castellano de España, de 35 a 70 caracteres, sin clickbait y con un emoji como mucho. "
     "NO INVENTES: solo puede contar lo que dicen los subtítulos o lo que marca la línea ([HAS FALLADO], la "
     "misión). Si un personaje habla de tigres, eso no significa que salga un tigre. Si no sabes qué pasa, "
@@ -519,10 +522,13 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
     return sorted(elegidos, key=lambda c: c["inicio"]), resto
 
 
-def elegir_momentos(vod, analisis, perfil, etiqueta, conf, ctx, registro=print, cobertura=None, fotograma=None):
+def elegir_momentos(vod, analisis, perfil, etiqueta, conf, ctx, registro=print, cobertura=None, fotograma=None,
+                    gustos=""):
     """Devuelve (elegidos, reserva, informe). Lanza ia.FalloIA si respondieron menos tramos de los
     pedidos (`cobertura`, 0-1): si no, la parte sin respuesta del directo quedaría fuera sin más."""
     linea = Linea(analisis)
+    sistema = SISTEMA + (("\n7. Lo que le gusta a Juan (aprendido de lo que elige y descarta):\n" + gustos)
+                         if gustos else "")
     vistos, candidatos, informe, respondidos = [], [], [], 0
     misiones = analisis.get("misiones") or []
     lista_tramos = tramos(analisis["duracion"], conf.get("tramo_minutos", 15))
@@ -531,7 +537,7 @@ def elegir_momentos(vod, analisis, perfil, etiqueta, conf, ctx, registro=print, 
                   for x in misiones if x["t"] < t0]
         texto = contenido(vod, etiqueta, linea, t0, t1, vistos, conf.get("max_caracteres_tramo", 12000), nota)
         try:
-            out = ia.pedir(conf, SISTEMA, texto, ctx, validar=comprobar_idioma)
+            out = ia.pedir(conf, sistema, texto, ctx, validar=comprobar_idioma)
         except ia.FalloIA as e:
             registro(f"[ia] tramo {hms(t0)}-{hms(t1)} sin respuesta: {e}")
             informe.append({"tramo": [t0, t1], "error": str(e)[:300]})

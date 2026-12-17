@@ -6,10 +6,10 @@ on:
       modo:
         description: "Qué hacer"
         type: choice
-        options: [ronda, prueba, diagnostico]
+        options: [ronda, ordenes, ideas, prueba, diagnostico]
         default: ronda
       vod:
-        description: "Prueba: id del VOD de Twitch (vacío = el último terminado)"
+        description: "Prueba o ideas: id del VOD de Twitch (en prueba, vacío = el último terminado)"
         required: false
         default: ""
       privado:
@@ -46,7 +46,7 @@ concurrency:
 
 jobs:
   mirar:
-    if: github.event_name == 'schedule' || inputs.modo == 'ronda'
+    if: github.event_name == 'schedule' || inputs.modo == 'ronda' || inputs.modo == 'ideas'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -59,7 +59,9 @@ jobs:
         run: bash herramientas/estado.sh traer
       - name: ¿Hay un directo nuevo?
         id: mirar
-        run: python3 -m shorts mirar --estado _estado/estado.json
+        env:
+          FORZAR: ${{ inputs.modo == 'ideas' && inputs.vod || '' }}
+        run: python3 -m shorts mirar --estado _estado/estado.json --vod "$FORZAR"
 
   procesar:
     needs: mirar
@@ -132,6 +134,74 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: shorts-${{ needs.mirar.outputs.vod }}-${{ github.run_id }}
+          path: trabajo/salida/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # Órdenes de Juan por Telegram (/subir, /no, /titulo…), después de cada ronda.
+  ordenes:
+    needs: [mirar, procesar]
+    if: always() && (github.event_name == 'schedule' || inputs.modo == 'ronda' || inputs.modo == 'ordenes' || inputs.modo == 'ideas')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      PYTHONUNBUFFERED: "1"
+      SHORTS_CACHE: _cache
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Traer el estado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash herramientas/estado.sh traer
+      - name: Leer las órdenes de Telegram
+        id: leer
+        run: python3 -m shorts ordenes --estado _estado/estado.json
+      - name: Guardar el estado (órdenes leídas)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash herramientas/estado.sh guardar
+      - name: Análisis del directo (para los subtítulos)
+        if: steps.leer.outputs.montar == 'si'
+        uses: actions/cache/restore@v4
+        with:
+          path: _cache
+          key: analisis-${{ steps.leer.outputs.vod }}
+      - uses: actions/setup-python@v5
+        if: steps.leer.outputs.montar == 'si'
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Instalar ffmpeg, tesseract y librerías
+        if: steps.leer.outputs.montar == 'si'
+        timeout-minutes: 20
+        run: bash herramientas/instalar.sh
+      - name: Montar y subir lo pedido
+        if: steps.leer.outputs.montar == 'si'
+        timeout-minutes: 90
+        env:
+          SUPER_IA_URL: ${{ secrets.SUPER_IA_URL }}
+          SUPER_IA_KEY: ${{ secrets.SUPER_IA_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: python -m shorts ordenes-montar --estado _estado/estado.json --trabajo trabajo
+      - name: Guardar el estado
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash herramientas/estado.sh guardar
+      - name: Shorts subidos (artefacto, 14 días)
+        if: always() && steps.leer.outputs.montar == 'si'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ordenes-${{ github.run_id }}
           path: trabajo/salida/
           retention-days: 14
           if-no-files-found: ignore

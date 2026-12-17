@@ -3,6 +3,8 @@
   "youtube_canal": "UCK4h49E7Bol5DD-szyOgFgQ",
   "youtube_handle": "@DirectoconJuan",
   "shorts_por_directo": 2,
+  "modo_shorts": "ideas",
+  "ideas_por_directo": 7,
   "escalonar_horas": 4,
   "duracion": {
     "min": 25,
