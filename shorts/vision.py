@@ -81,7 +81,9 @@ def _modelos_groq(clave):
         except (ValueError, AttributeError):
             pass
         # Los de Meta Llama 4 ven imágenes; cualquiera con «vision» en el nombre, también.
-        valen = [m for m in ids if ("llama-4" in m or "vision" in m) and "guard" not in m]
+        valen = [m for m in ids if any(x in m for x in ("llama-4", "vision", "-vl", "vl-", "scout", "maverick"))
+                 and "guard" not in m]
+        print(f"[vision] Groq tiene {len(ids)} modelos; con imagen: {', '.join(valen) or 'ninguno'}")
         _modelos["groq"] = sorted(valen, key=lambda m: ("scout" not in m, m))
     return _modelos["groq"]
 
@@ -99,6 +101,7 @@ def _modelos_openrouter(excluir):
         except (ValueError, AttributeError):
             pass
         _modelos["openrouter"] = ids[:3]
+        print(f"[vision] OpenRouter gratis con imagen: {', '.join(ids[:3]) or 'ninguno'}")
     return _modelos["openrouter"]
 
 
@@ -124,6 +127,8 @@ def describir(imagenes, conf, registro=print):
         ids = _modelos_openrouter(excluir)
         if ids:
             intentos.append((OPENROUTER_CHAT, orouter, ids[0], ids))
+    if not intentos:
+        registro("[vision] no hay ningún modelo con visión disponible; el título se hace sin mirar la imagen")
     for url, clave, modelo, lista in intentos:
         datos = {"model": modelo, "temperature": 0.2, "max_tokens": 300,
                  "messages": [{"role": "user", "content": contenido}]}

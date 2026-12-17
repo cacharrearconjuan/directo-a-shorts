@@ -442,7 +442,7 @@ def titular(m, analisis, conf, ctx, fotograma, registro=print, etiqueta=""):
     """Mira la imagen y pone (o corrige) el título de un clip que acaba en fallo o de una racha."""
     from . import vision  # noqa: WPS433 (cv2/tesseract solo en el runner)
     fallos_clip = m.get("fallos") or ([m["fallo"]] if m.get("fallo") is not None else [])
-    if not fallos_clip or fotograma is None:
+    if fotograma is None:
         return False
     carteles, fotos = [], []
     for f in fallos_clip:
@@ -450,6 +450,9 @@ def titular(m, analisis, conf, ctx, fotograma, registro=print, etiqueta=""):
         fotos.append(fotograma(f - 1.5))
     if len(fotos) == 1:
         fotos.insert(0, fotograma(max(m["inicio"], fallos_clip[0] - 8)))
+    if not fotos:                                   # clip sin fallo: principio, mitad y final
+        d = m["fin"] - m["inicio"]
+        fotos = [fotograma(m["inicio"] + d * x) for x in (0.15, 0.5, 0.85)]
     vista = vision.describir(fotos, conf, registro)
     trozos = m.get("trozos") or [[m["inicio"], m["fin"]]]
     frases = []
@@ -459,7 +462,9 @@ def titular(m, analisis, conf, ctx, fotograma, registro=print, etiqueta=""):
                 frases.append(s["texto"])
     datos = [f"Juego: {etiqueta}" if etiqueta else "",
              (f"Es una racha: {len(trozos)} intentos seguidos que acaban igual." if len(trozos) > 1 else ""),
-             "Carteles: " + ", ".join(carteles),
+             "Carteles: " + (", ".join(carteles) or "ninguno (no hay fallo en este clip)"),
+             ("Título que propuso quien eligió el clip (sin ver la imagen; corrígelo si no encaja): "
+              + m["titulo"]) if m.get("titulo") else "",
              "Imagen: " + (vista or "(no hay descripción de la imagen)"),
              "Subtítulos: " + (" / ".join(frases)[:1200] or "(ninguno)")]
     m["cartel"], m["vista"] = carteles, vista
@@ -471,12 +476,12 @@ def titular(m, analisis, conf, ctx, fotograma, registro=print, etiqueta=""):
         m["titulo"], m["gancho"] = titulo, " ".join(str(out.get("gancho") or "").split())[:200]
     except ia.FalloIA as e:
         registro(f"[titulo] sin IA para el título ({e}); pongo uno genérico")
-        if not m.get("titulo") or len(trozos) > 1:
+        if (not m.get("titulo") or len(trozos) > 1) and carteles:
             muertes = sum(1 for c in carteles if c == "ELIMINADO")
             m["titulo"] = (f"Me matan {len(trozos)} veces seguidas 💀" if muertes == len(trozos) and len(trozos) > 1
                            else f"{len(trozos)} intentos… y ninguno sale bien 💀" if len(trozos) > 1
                            else "Iba bien… hasta que dejó de ir bien 💀")
-    registro(f"[titulo] {hms(m['inicio'])}: «{m['titulo']}» (carteles: {', '.join(carteles)})")
+    registro(f"[titulo] {hms(m['inicio'])}: «{m['titulo']}» (carteles: {', '.join(carteles) or 'ninguno'})")
     return True
 
 
@@ -543,7 +548,7 @@ def elegir_momentos(vod, analisis, perfil, etiqueta, conf, ctx, registro=print, 
             registro(f"[descarte] {hms(dm.get('inicio', 0))} «{str(dm.get('titulo'))[:60]}»: {d['motivo']}")
     elegidos, resto = elegir(unicos, conf.get("shorts_por_directo", 2), conf.get("separacion", 150))
     for m in elegidos:
-        if m.get("fallo") is not None:
+        if True:                                    # todos: el título se revisa mirando la imagen
             try:
                 titular(m, analisis, conf, ctx, fotograma, registro, etiqueta)
             except Exception as e:  # sin título mejor, se queda el que había

@@ -128,7 +128,8 @@ def montar_trozos(entrada, trozos, titulo, subtitulos_de, salida, registro=print
     if len(trozos) == 1:
         a, b = trozos[0]
         return montar(entrada, a, b - a, titulo, subtitulos_de(a, b), salida, registro)
-    carpeta = os.path.dirname(os.path.abspath(salida))
+    salida = os.path.abspath(salida)
+    carpeta = os.path.dirname(salida)
     base = os.path.splitext(os.path.basename(salida))[0]
     partes = []
     try:
