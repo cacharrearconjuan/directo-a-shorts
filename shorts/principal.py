@@ -257,6 +257,15 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         except montaje.FalloMontaje as ex:
             m["error"] = f"montaje: {ex}"[:200]
             continue
+        if modo == "prueba":                        # lo que se ve de verdad en el Short ya montado
+            try:
+                from . import vision
+                fotos = vision.fotogramas_video(archivo)
+                v_ = vision.mirar(fotos, conf, lambda *_: None, pregunta=vision.COMPROBAR) if fotos else None
+                m["se_ve"] = v_["descripcion"] if v_ else ""
+                registro(f"[comprobar] «{m['titulo']}» → se ve: {m['se_ve'] or '(sin visión)'}")
+            except Exception as ex:  # la comprobación no frena el montaje
+                registro(f"[comprobar] no se pudo ({type(ex).__name__})")
         ok, detalle = montaje.revisar_desnudos(archivo, registro=registro)
         m["filtro"] = detalle
         registro(f"[filtro] {seleccion.hms(m['inicio'])}: {detalle}")
@@ -399,6 +408,25 @@ def prueba(conf, vod_id, trabajo, subir_privado=False, momento="", solo="", subi
         return explorar(conf, vod_id, trabajo, minutos=momento, paso=paso)
     ruta = os.path.join(trabajo, "estado_prueba", "estado.json")
     shutil.rmtree(os.path.dirname(ruta), ignore_errors=True)
+    if solo == "manual":
+        # Shorts elegidos a mano: «inicio-fin|título;inicio-fin|título…» (tiempos como 0:06:10)
+        vod, _ = _buscar_vod(conf, vod_id)
+        e = est.cargar(ruta)
+        v0 = est.entrada(e, vod)
+        v0["momentos"] = []
+        for trozo in [x for x in momento.split(";") if x.strip()]:
+            rango, _, titulo = trozo.partition("|")
+            a, _, b = rango.strip().partition("-")
+            ini, fin = seleccion.leer_tiempo(a.strip()), seleccion.leer_tiempo(b.strip())
+            if ini is None or fin is None or not 10 <= fin - ini <= 59 or not titulo.strip():
+                raise SystemExit(f"Short a mano no válido: {trozo!r} (usa 0:06:10-0:06:55|Título)")
+            v0["momentos"].append({"inicio": ini, "fin": fin, "titulo": titulo.strip(), "gancho": "",
+                                   "por_que": "elegido a mano", "tipo": "manual", "nota": 10, "spoiler": False,
+                                   "cinematica": False, "sexual": False})
+        v0["reserva"] = []
+        est.guardar(e, ruta)
+        print(f"[prueba] {len(v0['momentos'])} Shorts elegidos a mano")
+        solo, momento = "", ""
     if momento:
         t = seleccion.leer_tiempo(momento)
         if t is None:

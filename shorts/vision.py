@@ -176,6 +176,37 @@ def fotogramas_tramo(url_video, t, duracion=60, n=4, ancho=640):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def fotogramas_video(ruta, n=4):
+    """n fotogramas repartidos de la zona del juego de un Short ya montado (1080×608 en el centro)."""
+    from . import montaje
+    tmp = tempfile.mkdtemp(prefix="short_")
+    try:
+        p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
+                           capture_output=True, text=True, timeout=60)
+        dur = float(p.stdout.strip() or 0)
+        fotos = []
+        for k in range(n):
+            t = dur * (k + 0.5) / n
+            salida = os.path.join(tmp, f"{k}.jpg")
+            subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{t:.2f}", "-i", ruta,
+                            "-frames:v", "1", "-vf",
+                            f"crop={montaje.ANCHO}:{montaje.ALTO_JUEGO}:0:{montaje.Y_JUEGO},scale=640:-2", salida],
+                           capture_output=True, timeout=60)
+            fotos.append(cv2.imread(salida))
+        return [f for f in fotos if f is not None]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    finally:
+        import shutil  # noqa: WPS433
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+COMPROBAR = ("Es una imagen con 4 fotogramas en orden (izquierda a derecha, arriba abajo) de un Short de un "
+             "videojuego. Di en castellano de España, en dos frases, qué se ve en concreto: lugar, personajes, "
+             "animales o vehículos y qué hacen. Solo lo que se ve con claridad. Responde solo JSON: "
+             "{\"descripcion\": \"...\", \"accion\": 0}")
+
+
 EXPLORAR = ("Es una imagen con 4 fotogramas seguidos (izquierda a derecha, arriba abajo) de un minuto de una "
             "partida de GTA 6. Responde en castellano de España. «descripcion»: qué pasa en concreto, en una o "
             "dos frases: dónde están, quién o qué aparece y qué hace. Fíjate sobre todo en lo que haría único "
