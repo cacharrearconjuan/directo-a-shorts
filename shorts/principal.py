@@ -133,7 +133,8 @@ def _fotogramas(vod_id):
     return foto
 
 
-def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=False, registro=print, solo=""):
+def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=False, registro=print, solo="",
+             subir_publico=False):
     """modo «ronda»: estado real y, con PUBLICAR=si, sube a YouTube.
     modo «prueba»: estado de usar y tirar; los Shorts se quedan como artefacto (o en privado)."""
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
@@ -211,11 +212,12 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
 
     # 4. Montaje, filtro y subida
     publicar = modo == "ronda" and publicar_activo()
-    privado = modo == "prueba" and subir_privado
+    publico = modo == "prueba" and subir_publico            # prueba publicada a mano (lo pidió Juan)
+    privado = modo == "prueba" and subir_privado and not publico
     max_intentos = conf.get("max_intentos", 8)
     ultimo_intento = v["intentos"] >= max_intentos
     ya_subidos = {}
-    if publicar or privado:
+    if publicar or privado or publico:
         try:
             acceso = youtube.token_acceso()
             registro(f"[youtube] subo al canal «{youtube.comprobar_canal(acceso, conf['youtube_canal'])}»")
@@ -235,7 +237,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
                 guardar()
             return v
         try:
-            ya_subidos = youtube.subidas_recientes(acceso)
+            ya_subidos = youtube.subidas_recientes(acceso, solo_publicos=publico)
         except youtube.FalloYouTube as ex:
             registro(f"[youtube] no pude mirar las subidas recientes ({ex}); sigo")
     urls = twitch.urls_hls(vod_id)
@@ -268,7 +270,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
                     registro(f"[filtro] lo cambio por {seleccion.hms(r['inicio'])} «{r['titulo']}»")
                     break
             continue
-        if not (publicar or privado):
+        if not (publicar or privado or publico):
             continue
         if ok is None:
             m["error"] = "sin filtro de desnudos: no se publica"
@@ -349,7 +351,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
 
 # --- prueba y diagnóstico ---------------------------------------------------------------
 
-def prueba(conf, vod_id, trabajo, subir_privado=False, momento="", solo=""):
+def prueba(conf, vod_id, trabajo, subir_privado=False, momento="", solo="", subir_publico=False):
     """Como una ronda, con un estado de usar y tirar. Con `momento` («1:23:00») no se llama a la IA:
     se monta un Short de 40 s desde ahí, para probar el montaje y el filtro sin IA configurada."""
     if not vod_id:
@@ -373,7 +375,8 @@ def prueba(conf, vod_id, trabajo, subir_privado=False, momento="", solo=""):
         v0["reserva"] = []
         est.guardar(e, ruta)
         print(f"[prueba] sin IA: monto 40 s desde {seleccion.hms(t)}")
-    v = procesar(conf, ruta, vod_id, trabajo, modo="prueba", subir_privado=subir_privado, solo=solo)
+    v = procesar(conf, ruta, vod_id, trabajo, modo="prueba", subir_privado=subir_privado, solo=solo,
+                 subir_publico=subir_publico)
     analisis = est.cargar_analisis(ruta, vod_id)
     if analisis:
         resumen_analisis(analisis, conf, v)
@@ -422,6 +425,8 @@ def diagnostico(conf):
 
     def twitch_canal():
         info.update(twitch.canal(conf["twitch"], n=5))
+        for x in info["vods"]:
+            print(f"   VOD {x['id']} · {x.get('creado', '')[:10]} · {x['titulo'][:80]}")
         return f"{len(info['vods'])} VOD; en directo: {'sí' if info['en_directo'] else 'no'}"
     ok &= _probar("Twitch (lista de VOD)", twitch_canal)
 

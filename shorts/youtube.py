@@ -158,7 +158,7 @@ def metadatos(titulo, descripcion, etiquetas, privacidad="public", publicar_en=N
             "status": status}
 
 
-def subidas_recientes(acceso, dias=3):
+def subidas_recientes(acceso, dias=3, solo_publicos=False):
     """{título: id} de los vídeos que el canal subió en los últimos `dias` días (incluidos los
     privados y programados). Sirve para no subir dos veces el mismo Short si una ejecución se
     cortó después de subirlo. Gasta 2 unidades de cuota."""
@@ -170,7 +170,7 @@ def subidas_recientes(acceso, dias=3):
         lista = r.json()["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
     except (ValueError, KeyError, IndexError, TypeError):
         raise FalloYouTube("el canal no tiene lista de subidas")
-    r = red.pedir(f"{API}/playlistItems?part=snippet&maxResults=50&playlistId={lista}", cabeceras=cab, timeout=30)
+    r = red.pedir(f"{API}/playlistItems?part=snippet,status&maxResults=50&playlistId={lista}", cabeceras=cab, timeout=30)
     if not r.ok:
         raise FalloYouTube(f"no se pudieron leer las subidas ({_motivo(r)})")
     limite = datetime.now(timezone.utc) - timedelta(days=dias)
@@ -182,6 +182,8 @@ def subidas_recientes(acceso, dias=3):
         except ValueError:
             continue
         vid = (sn.get("resourceId") or {}).get("videoId")
+        if solo_publicos and (it.get("status") or {}).get("privacyStatus") == "private":
+            continue                                # se publica aparte una copia de uno privado
         if vid and cuando >= limite and sn.get("title"):
             out[" ".join(sn["title"].split())] = vid
     return out

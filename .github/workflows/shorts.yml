@@ -16,6 +16,10 @@ on:
         description: "Prueba: subirlos también a YouTube en PRIVADO"
         type: boolean
         default: false
+      publico:
+        description: "Prueba: subirlos a YouTube en PÚBLICO (solo si lo pide Juan)"
+        type: boolean
+        default: false
       momento:
         description: "Prueba sin IA: montar 40 s desde este minuto (p. ej. 0:51:20)"
         required: false
@@ -134,6 +138,7 @@ jobs:
     env:
       VOD: ${{ inputs.vod }}
       PRIVADO: ${{ inputs.privado }}
+      PUBLICO: ${{ inputs.publico }}
       MOMENTO: ${{ inputs.momento }}
       SOLO: ${{ inputs.solo }}
       PYTHONUNBUFFERED: "1"
@@ -159,6 +164,7 @@ jobs:
         run: |
           EXTRA=""
           if [ "$PRIVADO" = "true" ]; then EXTRA="--privado"; fi
+          if [ "$PUBLICO" = "true" ]; then EXTRA="--publico"; fi
           python -m shorts prueba --vod "$VOD" --momento "$MOMENTO" --solo "$SOLO" --trabajo trabajo $EXTRA
       - name: Shorts y línea de tiempo (artefacto, 14 días)
         if: always()
