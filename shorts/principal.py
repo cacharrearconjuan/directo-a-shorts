@@ -394,8 +394,9 @@ def prueba(conf, vod_id, trabajo, subir_privado=False, momento="", solo="", subi
         if not terminados:
             raise SystemExit("No hay ningún VOD terminado en Twitch")
         vod_id = terminados[0]["id"]
-    if solo == "explorar":
-        return explorar(conf, vod_id, trabajo, minutos=momento)
+    if solo.startswith("explorar"):                 # «explorar» o «explorar:20» (segundos por ventana)
+        paso = int(solo.split(":", 1)[1]) if ":" in solo else 60
+        return explorar(conf, vod_id, trabajo, minutos=momento, paso=paso)
     ruta = os.path.join(trabajo, "estado_prueba", "estado.json")
     shutil.rmtree(os.path.dirname(ruta), ignore_errors=True)
     if momento:

@@ -203,7 +203,7 @@ def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=N
     if not intentos:
         registro("[vision] no hay ningún modelo con visión disponible; el título se hace sin mirar la imagen")
     for nombre, url, clave, modelo, lista in intentos:
-        datos = {"model": modelo, "temperature": 0.2, "max_tokens": 400,
+        datos = {"model": modelo, "temperature": 0.2, "max_tokens": 1500,   # los que razonan necesitan margen
                  "messages": [{"role": "user", "content": contenido}]}
         if lista:
             datos["models"] = lista
