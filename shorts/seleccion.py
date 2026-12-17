@@ -465,7 +465,10 @@ def titular(m, analisis, conf, ctx, fotograma, registro=print, etiqueta=""):
              "Carteles: " + (", ".join(carteles) or "ninguno (no hay fallo en este clip)"),
              ("Título que propuso quien eligió el clip (sin ver la imagen; corrígelo si no encaja): "
               + m["titulo"]) if m.get("titulo") else "",
-             "Imagen: " + (vista or "(no hay descripción de la imagen)"),
+             "Imagen: " + (vista or "(no hay descripción de la imagen: NO sabes qué se ve. No afirmes acciones "
+                                    "concretas —tiroteo, persecución, explosión, un animal— salvo que los "
+                                    "subtítulos lo digan con esas palabras; habla de la misión, del reto o de "
+                                    "la tensión)"),
              "Subtítulos: " + (" / ".join(frases)[:1200] or "(ninguno)")]
     m["cartel"], m["vista"] = carteles, vista
     try:
