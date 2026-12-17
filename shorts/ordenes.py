@@ -32,7 +32,9 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "/titulo 3 Nuevo título — cambia el título antes de subir\n"
          "/forzar 3 — súbela aunque el filtro de desnudos haya avisado (después de verla)\n"
          "/ideas — vuelve a mandar la lista\n"
-         "/directo 20 — saca 5 ideas del directo #20 (Twitch los guarda 7 días)")
+         "/directo 20 — saca 5 ideas del directo que lleva «#20» en el título\n"
+         "/directo último · /directo 13/12 — el último directo, o el de ese día\n"
+         "(Twitch guarda los directos 7 días)")
 
 
 def _sin_tildes(t):
@@ -140,10 +142,9 @@ def interpretar(texto):
     if orden in ("ideas", "lista"):
         return "ideas", None
     if orden == "directo":
-        m2 = re.search(r"\d+", resto)
-        if not m2:
-            raise FechaMal("ejemplo: /directo 20")
-        return "directo", int(m2.group(0))
+        if not resto:
+            raise FechaMal("ejemplo: /directo 20 · /directo último · /directo 13/12")
+        return "directo", resto.strip()[:40]
     if orden in ("ayuda", "help", "start"):
         return "ayuda", None
     return None
@@ -300,7 +301,6 @@ def atender(e, textos, ahora=None):
             continue
         if orden == "directo":
             e["pedido_directo"] = datos
-            respuestas.append(f"⏳ Me pongo con el directo #{datos}: te mando las ideas con sus vídeos en unos 20-40 min.")
             continue
         if not ideas:
             respuestas.append("No hay ideas pendientes: llegarán cuando acabe el próximo directo.")
@@ -362,3 +362,35 @@ def en_cola(e):
 
 def apuntar_subida(e, idea):
     _apuntar(e, "si", idea["titulo"])
+
+
+def buscar_directo(pedido, vods):
+    """«20», «#20», «último», «13/12» o el id de Twitch → (vod, motivo si no se encuentra)."""
+    t = _sin_tildes(str(pedido)).strip().lstrip("#").strip()
+    vods = sorted(vods, key=lambda v: v.get("creado") or "", reverse=True)
+    if not vods:
+        return None, "Twitch no tiene directos guardados ahora mismo."
+    if re.fullmatch(r"\d{7,}", t):
+        return next((v for v in vods if v["id"] == t), None), "no hay ningún directo con ese id"
+    if t in ("ultimo", "el ultimo", "ultima", "ayer", "hoy"):
+        return vods[0], ""
+    f = re.fullmatch(r"(\d{1,2})/(\d{1,2})", t)
+    if f:
+        dia = f"-{int(f.group(2)):02d}-{int(f.group(1)):02d}"
+        del_dia = [v for v in vods if dia in (v.get("creado") or "")[:10]]
+        return (del_dia[0] if del_dia else None), "ese día no hay ningún directo guardado"
+    n = re.fullmatch(r"(\d{1,4})", t)
+    if n:
+        num = n.group(1)
+        for patron in (rf"#\s*{num}\b", rf"\b(?:parte|cap[ií]tulo|episodio|d[ií]a|ep\.?)\s*{num}\b", rf"\b{num}\b"):
+            hay = [v for v in vods if re.search(patron, v["titulo"], re.I)]
+            if hay:
+                return hay[0], ""
+        return None, f"ningún directo guardado lleva el número {num} en el título"
+    hay = [v for v in vods if t in _sin_tildes(v["titulo"])]
+    return (hay[0] if hay else None), "no encuentro ningún directo con ese texto en el título"
+
+
+def lista_directos(vods):
+    d = sorted(vods, key=lambda v: v.get("creado") or "", reverse=True)
+    return "\n".join(f"• {v['titulo'][:60]} ({(v.get('creado') or '')[8:10]}/{(v.get('creado') or '')[5:7]})" for v in d[:7])

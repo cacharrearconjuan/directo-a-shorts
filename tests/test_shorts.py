@@ -745,3 +745,19 @@ class TestContexto(unittest.TestCase):
         self.assertEqual(m["fin"], 442.0)
         m = seleccion.dar_contexto({"inicio": 500.0, "fin": 588.0}, a, conf)
         self.assertEqual(m["inicio"], 500.0)          # ya está en el máximo: no crece
+
+
+class TestBuscarDirecto(unittest.TestCase):
+    def test_buscar(self):
+        from shorts import ordenes
+        vods = [{"id": "111", "titulo": "GTA 6 Modo Historia #21 | CAPITULO 4", "creado": "2026-12-13T19:00:00Z"},
+                {"id": "2958426541", "titulo": "GTA 6 Modo Historia #22 | CAPITULO 4", "creado": "2026-12-14T15:00:00Z"},
+                {"id": "333", "titulo": "Resident Evil Requiem parte 9", "creado": "2026-12-15T19:00:00Z"}]
+        self.assertEqual(ordenes.buscar_directo("21", vods)[0]["id"], "111")
+        self.assertEqual(ordenes.buscar_directo("#22", vods)[0]["id"], "2958426541")
+        self.assertEqual(ordenes.buscar_directo("9", vods)[0]["id"], "333")        # «parte 9», sin «#»
+        self.assertEqual(ordenes.buscar_directo("último", vods)[0]["id"], "333")
+        self.assertEqual(ordenes.buscar_directo("14/12", vods)[0]["id"], "2958426541")
+        self.assertEqual(ordenes.buscar_directo("2958426541", vods)[0]["id"], "2958426541")
+        self.assertEqual(ordenes.buscar_directo("resident", vods)[0]["id"], "333")
+        self.assertIsNone(ordenes.buscar_directo("30", vods)[0])

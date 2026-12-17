@@ -131,16 +131,19 @@ def leer_ordenes(conf, ruta_estado):
     procesar_vod = ""
     if pedido:
         info = twitch.canal(conf["twitch"], n=10)
-        encontrados = [x for x in info["vods"] if re.search(rf"#\s*{pedido}\b", x["titulo"])]
-        if encontrados:
-            procesar_vod = encontrados[0]["id"]
+        vod, motivo = ordenes.buscar_directo(pedido, info["vods"])
+        if vod:
+            procesar_vod = vod["id"]
             v = e["vods"].get(procesar_vod)
             if v:
                 for k in ("momentos", "reserva", "ideas", "siguiente", "error"):
                     v.pop(k, None)
                 v.update(estado="pendiente", intentos=0)
+            ordenes.mandar(f"⏳ Me pongo con «{vod['titulo']}». Te mando 5 ideas con sus vídeos en unos 30-40 min.")
         else:
-            ordenes.mandar(f"⚠️ No encuentro el directo #{pedido} en Twitch (guarda los de los últimos 7 días).")
+            ordenes.mandar(f"⚠️ /directo {pedido}: {motivo}. Twitch guarda estos:\n"
+                           f"{ordenes.lista_directos(info['vods'])}\n"
+                           "Escribe /directo y el número que lleva tras «#», /directo último o /directo 13/12.")
     est.guardar(e, ruta_estado)
     vod_id, cola = ordenes.en_cola(e)
     salida_github("montar", "si" if cola else "no")
