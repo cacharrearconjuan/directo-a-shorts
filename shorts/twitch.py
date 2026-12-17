@@ -4,6 +4,7 @@ Se usa la API GQL pública de la web de Twitch, sin cuenta (es lo mismo que hace
 reproductor). Si un día cambia, `urls_hls` prueba con yt-dlp.
 """
 import json
+import time
 import re
 import shutil
 import subprocess
@@ -27,7 +28,19 @@ def _fecha(s):
         return None
 
 
-def gql(query, timeout=20):
+def gql(query, timeout=20, intentos=4):
+    """Consulta GQL; los «service error» de Twitch suelen ser pasajeros: se repite con espera."""
+    for i in range(intentos):
+        try:
+            return _gql(query, timeout)
+        except FalloTwitch as e:
+            if i == intentos - 1 or "PersistedQueryNotFound" in str(e):
+                raise
+            print(f"[twitch] {e}; reintento en {10 * (i + 1)} s")
+            time.sleep(10 * (i + 1))
+
+
+def _gql(query, timeout=20):
     r = red.pedir(GQL, cabeceras={"Client-Id": CLIENT_ID, "Content-Type": "text/plain;charset=UTF-8"},
                   datos=json.dumps({"query": query}).encode(), metodo="POST", timeout=timeout)
     if not r.ok:
