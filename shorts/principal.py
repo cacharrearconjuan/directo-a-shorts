@@ -4,6 +4,7 @@ filtro → subida), pruebas sin publicar y diagnóstico.
 import collections
 import json
 import os
+import re
 import shutil
 import subprocess
 from datetime import timedelta
@@ -269,6 +270,10 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         ok, detalle = montaje.revisar_desnudos(archivo, registro=registro)
         m["filtro"] = detalle
         registro(f"[filtro] {seleccion.hms(m['inicio'])}: {detalle}")
+        if ok is False and m.get("revisado_a_mano"):
+            # Juan lo ha visto y ha pedido subirlo: el aviso queda apuntado, pero no lo frena
+            registro(f"[filtro] {seleccion.hms(m['inicio'])}: revisado a mano y aprobado; sigue adelante")
+            ok = True
         if ok is False:
             m["descartado"] = detalle
             otros = [x for x in v["momentos"] if not x.get("descartado")]
@@ -284,8 +289,8 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         if ok is None:
             m["error"] = "sin filtro de desnudos: no se publica"
             continue
-        cuando = None
-        if publicar and subidos > 0:
+        cuando = m.get("publicar_en")              # fecha elegida a mano (Shorts manuales)
+        if publicar and subidos > 0 and not cuando:
             cuando = est.iso(est.ahora() + timedelta(hours=conf.get("escalonar_horas", 4) * subidos))
         meta = youtube.metadatos(_titulo_youtube(m, etiqueta), _descripcion(m, vod, v, conf, etiqueta, tags),
                                  [etiqueta, vod["juego"], "Directo con Juan", "gameplay en español"],
@@ -415,14 +420,22 @@ def prueba(conf, vod_id, trabajo, subir_privado=False, momento="", solo="", subi
         v0 = est.entrada(e, vod)
         v0["momentos"] = []
         for trozo in [x for x in momento.split(";") if x.strip()]:
-            rango, _, titulo = trozo.partition("|")
+            rango, _, resto = trozo.partition("|")
+            partes = [x.strip() for x in resto.split("|")]
+            titulo = partes[0]
+            cuando = partes[1] if len(partes) > 1 and partes[1] else None    # 2026-12-18T18:00:00Z
+            revisado = len(partes) > 2 and partes[2] == "revisado"
+            if cuando and not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", cuando):
+                raise SystemExit(f"fecha no válida: {cuando!r} (usa 2026-12-18T18:00:00Z, en UTC)")
             a, _, b = rango.strip().partition("-")
             ini, fin = seleccion.leer_tiempo(a.strip()), seleccion.leer_tiempo(b.strip())
             if ini is None or fin is None or not 10 <= fin - ini <= 59 or not titulo.strip():
                 raise SystemExit(f"Short a mano no válido: {trozo!r} (usa 0:06:10-0:06:55|Título)")
             v0["momentos"].append({"inicio": ini, "fin": fin, "titulo": titulo.strip(), "gancho": "",
                                    "por_que": "elegido a mano", "tipo": "manual", "nota": 10, "spoiler": False,
-                                   "cinematica": False, "sexual": False})
+                                   "cinematica": False, "sexual": False,
+                                   **({"publicar_en": cuando} if cuando else {}),
+                                   **({"revisado_a_mano": True} if revisado else {})})
         v0["reserva"] = []
         est.guardar(e, ruta)
         print(f"[prueba] {len(v0['momentos'])} Shorts elegidos a mano")
