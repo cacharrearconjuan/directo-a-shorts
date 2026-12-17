@@ -257,7 +257,7 @@ def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=N
                 out = {"descripcion": re.sub(r"<think>.*?</think>", "", texto, flags=re.S).strip()}
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             out = None
-        d = " ".join(str((out or {}).get("descripcion") or "").split())[:300]
+        d = " ".join(str((out or {}).get("descripcion") or "").split())[:700]
         if d:
             try:
                 accion = max(0, min(10, int(round(float((out or {}).get("accion"))))))
