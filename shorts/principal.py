@@ -729,12 +729,20 @@ def diagnostico(conf):
     print(f"Telegram: {'avisos activos' if telegram.activo() else 'sin configurar (opcional)'}")
     if telegram.activo():
         def bot():
+            if not ordenes.token_ordenes():
+                raise RuntimeError("falta TELEGRAM_ORDENES_TOKEN: hace falta un bot propio para leer las órdenes "
+                                   "(el de TELEGRAM_TOKEN es el de moderación y no se puede compartir)")
             r = ordenes._api("getMe")
             yo = (r.json().get("result") or {}) if r.ok else {}
+            if not yo:
+                raise RuntimeError(f"el token de órdenes no vale (HTTP {r.status})")
             w = ordenes._api("getWebhookInfo")
             gancho = ((w.json().get("result") or {}).get("url") if w.ok else "") or ""
             if gancho:
                 raise RuntimeError(f"el bot @{yo.get('username')} tiene un webhook puesto: así no puede leer órdenes")
+            c = ordenes._api("getChat", {"chat_id": os.environ.get("TELEGRAM_CHAT_ID", "")})
+            if not c.ok:
+                raise RuntimeError(f"@{yo.get('username')} no está en el canal de avisos (añádelo como administrador)")
             return f"bot @{yo.get('username')} listo para leer órdenes del canal (/subir, /no…)"
         _probar("Telegram (órdenes)", bot)
     return ok

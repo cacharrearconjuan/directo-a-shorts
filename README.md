@@ -166,3 +166,24 @@ empieza. El montaje corta después de abrirla, que es exacto. El diagnóstico lo
 ```
 python3 -m unittest discover -s tests -t .
 ```
+
+## Ideas por Telegram (modo por defecto)
+
+Al acabar cada directo no se sube nada solo: la IA elige hasta 7 momentos, los mira con visión y
+manda las ideas numeradas al canal de avisos, con el minuto, lo que se ve y el enlace a Twitch.
+Se contesta en el mismo canal:
+
+| Orden | Qué hace |
+|---|---|
+| `/subir 1 hoy 19:00, 3 sábado 19:00, 5 ya` | monta, revisa y sube o programa (hora de España; sin hora, a las 19:00) |
+| `/no 2 4 motivo` | descarta; el motivo se le pasa a la IA en los directos siguientes |
+| `/titulo 3 Nuevo título` | cambia el título antes de subir |
+| `/forzar 3` | sube una idea que frenó el filtro de desnudos (después de verla) |
+| `/ideas` · `/ayuda` | vuelve a mandar la lista · ayuda |
+
+Las órdenes se leen al final de cada ronda (y con «Run workflow › ordenes»). Hace falta un bot
+**propio** para leerlas (`TELEGRAM_ORDENES_TOKEN`), administrador del canal: el de
+`TELEGRAM_TOKEN` es el bot de moderación de la comunidad, que ya lee sus mensajes desde Render, y
+dos programas leyendo con el mismo token se quitan los mensajes. Para volver a subir solo, sin
+preguntar: `"modo_shorts": "auto"` en `config.json`. Twitch guarda los directos 7 días: después ya
+no se pueden montar.

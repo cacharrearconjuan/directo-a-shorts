@@ -144,8 +144,15 @@ def interpretar(texto):
 
 # --- Telegram -----------------------------------------------------------------------------
 
-def _api(metodo, datos=None, timeout=30):
-    token = os.environ.get("TELEGRAM_TOKEN", "")
+def token_ordenes():
+    """Bot propio para las órdenes. NO se usa TELEGRAM_TOKEN para leer: es @yt_video_alerts_bot, el
+    de moderación de la comunidad, que está siempre leyendo (getUpdates) desde Render; si otro
+    programa leyera con el mismo token, se quitarían los mensajes el uno al otro."""
+    return os.environ.get("TELEGRAM_ORDENES_TOKEN", "").strip()
+
+
+def _api(metodo, datos=None, timeout=30, token=None):
+    token = token or token_ordenes() or os.environ.get("TELEGRAM_TOKEN", "")
     return red.pedir(f"https://api.telegram.org/bot{token}/{metodo}", datos=datos or {}, metodo="POST",
                      timeout=timeout)
 
@@ -166,7 +173,10 @@ def mandar(texto):
 
 def mensajes_nuevos(offset):
     """(mensajes del chat configurado, offset siguiente). Solo texto que empieza por «/»."""
-    r = _api("getUpdates", {"offset": offset, "timeout": 0, "allowed_updates": ["channel_post", "message"]})
+    if not token_ordenes():
+        raise RuntimeError("falta TELEGRAM_ORDENES_TOKEN (un bot propio para las órdenes)")
+    r = _api("getUpdates", {"offset": offset, "timeout": 0, "allowed_updates": ["channel_post", "message"]},
+             token=token_ordenes())
     try:
         j = r.json() if r.ok else {}
     except ValueError:
