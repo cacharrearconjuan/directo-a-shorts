@@ -121,9 +121,18 @@ def montar(entrada, inicio, duracion, titulo, subtitulos, salida, registro=print
     raise FalloMontaje(ultimo)
 
 
+def duracion_video(ruta):
+    p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
+                       capture_output=True, text=True, timeout=60)
+    try:
+        return float(p.stdout.strip())
+    except ValueError:
+        return None
+
+
 def montar_trozos(entrada, trozos, titulo, subtitulos_de, salida, registro=print):
     """Varios trozos del directo seguidos en un solo Short (una racha de intentos). Cada trozo se
-    monta igual que un Short normal y luego se pegan sin volver a codificar (mismos parámetros).
+    monta igual que un Short normal y luego se pegan (con los tiempos de cada trozo a cero).
     `subtitulos_de(a, b)` da los subtítulos de cada trozo en tiempos relativos."""
     if len(trozos) == 1:
         a, b = trozos[0]
@@ -138,17 +147,26 @@ def montar_trozos(entrada, trozos, titulo, subtitulos_de, salida, registro=print
             parte = os.path.join(carpeta, f"{base}.parte{k}.mp4")
             montar(lista, a, b - a, titulo, subtitulos_de(a, b), parte, registro)
             partes.append(parte)
-        ruta_concat = os.path.join(carpeta, base + ".concat.txt")
-        with open(ruta_concat, "w", encoding="utf-8") as f:
-            f.writelines(f"file '{os.path.basename(x)}'\n" for x in partes)
-        p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat",
-                            "-safe", "0", "-i", ruta_concat, "-c", "copy", "-movflags", "+faststart", salida],
-                           capture_output=True, text=True, timeout=600, cwd=carpeta)
-        partes.append(ruta_concat)
+        # Se vuelven a codificar al pegar, con los tiempos de cada trozo puestos a cero: con «-c copy»
+        # los trozos de Twitch arrastran su tiempo de origen y el vídeo pegado sale con huecos.
+        entradas, filtro = [], ""
+        for k, x in enumerate(partes):
+            entradas += ["-i", x]
+            filtro += f"[{k}:v]setpts=PTS-STARTPTS[v{k}];[{k}:a]asetpts=PTS-STARTPTS[a{k}];"
+        filtro += "".join(f"[v{k}][a{k}]" for k in range(len(partes))) + f"concat=n={len(partes)}:v=1:a=1[v][a]"
+        p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *entradas,
+                            "-filter_complex", filtro, "-map", "[v]", "-map", "[a]",
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+                            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", salida],
+                           capture_output=True, text=True, timeout=1200)
         if p.returncode or not os.path.exists(salida):
             raise FalloMontaje("no se pudieron pegar los trozos: " + ((p.stderr or "").strip()[-200:] or "sin detalle"))
+        esperado = sum(y - x for x, y in trozos)
+        real = duracion_video(salida)
+        if real and abs(real - esperado) > 2:
+            raise FalloMontaje(f"el vídeo pegado dura {real:.1f} s y debería durar {esperado:.1f} s")
         registro(f"[montaje] {os.path.basename(salida)}: {len(trozos)} trozos pegados "
-                 f"({os.path.getsize(salida) / 1e6:.1f} MB)")
+                 f"({real or 0:.1f} s, {os.path.getsize(salida) / 1e6:.1f} MB)")
         return salida
     except hls.FalloHLS as e:
         raise FalloMontaje(str(e)[:200])
