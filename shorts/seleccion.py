@@ -22,11 +22,16 @@ SISTEMA = (
     "2. Nada de spoilers: ni finales, ni muertes de personajes importantes, ni giros o revelaciones de la "
     "trama, ni en el momento ni en el título.\n"
     "3. Nada de desnudos, sexo, clubes de striptease, drogas ni violencia gratuita contra civiles.\n"
-    "4. Busca lo que engancha y tiene que ver con la historia: persecuciones, tiroteos, huidas, atracos, "
-    "golpes de una misión, sustos, fallos graciosos. Mejor si hay subidón de volumen (↑) y mucho "
-    "movimiento. Usa los subtítulos y la misión para entender qué está pasando.\n"
-    "5. El título, en castellano de España, de 35 a 70 caracteres: que enganche sin destripar nada, sin "
-    "clickbait falso y con un emoji como mucho. Puede nombrar el capítulo o la misión.\n"
+    "4. Lo mejor son los momentos que acaban en [HAS FALLADO]: la pantalla roja de misión fallida (te mata "
+    "un animal, te pillan, te estrellas…). Los 30-40 segundos de antes son la acción que engancha; el clip "
+    "termina 3 segundos después del fallo. Fallar no es un spoiler. Si hay varios fallos seguidos en el "
+    "mismo sitio, al jugador le está costando: elige el más vistoso. Después, persecuciones, tiroteos, "
+    "huidas, atracos y sustos, mejor con subidón de volumen (↑) y mucho movimiento. Evita los primeros 5 "
+    "minutos del directo y los tramos de solo caminar o hablar.\n"
+    "5. El título, en castellano de España, de 35 a 70 caracteres, sin clickbait y con un emoji como mucho. "
+    "NO INVENTES: solo puede contar lo que dicen los subtítulos o lo que marca la línea ([HAS FALLADO], la "
+    "misión). Si un personaje habla de tigres, eso no significa que salga un tigre. Si no sabes qué pasa, "
+    "que el título hable del reto, de la tensión o de la misión sin concretar.\n"
     "6. Usa solo tiempos que salgan en la línea de tiempo, en el mismo formato.\n"
     "Responde SOLO con un objeto JSON: {\"momentos\": [{\"inicio\": \"tiempo\", \"fin\": \"tiempo\", "
     "\"titulo\": \"...\", \"gancho\": \"una frase corta para la descripción\", \"por_que\": \"...\", "
@@ -114,6 +119,8 @@ class Linea:
             partes = [hms(v["t0"], self.largo), tipo,
                       f"v{vol if vol is not None else '-'}{'↑' if (v.get('subidon') or 0) >= 8 else ''}",
                       f"m{acc if acc is not None else '-'}"]
+            if v.get("fallo"):
+                partes.append("[HAS FALLADO]")
             if k in self.menus:
                 m = self.menus[k]
                 cap = f"capítulo {m['capitulo']}" if m.get("capitulo") else ""
@@ -135,24 +142,27 @@ def tramos(duracion, minutos=30, solape=60):
     return out
 
 
-def contenido(vod, etiqueta, linea, t0, t1, vistos, maximo=None):
+def contenido(vod, etiqueta, linea, t0, t1, vistos, maximo=None, nota=""):
     """Texto de un tramo para la IA. Con `maximo` (caracteres), recorta los subtítulos si no cabe:
     Groq gratis admite unos 8000 tokens por minuto contando la respuesta."""
     for textos_max, largo_max in ((2, 100), (1, 70), (0, 0)):
-        txt = _contenido(vod, etiqueta, linea, t0, t1, vistos, textos_max, largo_max)
+        txt = _contenido(vod, etiqueta, linea, t0, t1, vistos, textos_max, largo_max, nota)
         if not maximo or len(txt) <= maximo:
             break
     return txt
 
 
-def _contenido(vod, etiqueta, linea, t0, t1, vistos, textos_max=2, largo_max=100):
+def _contenido(vod, etiqueta, linea, t0, t1, vistos, textos_max=2, largo_max=100, nota=""):
     cab = [f"Juego: {etiqueta or vod.get('juego') or 'desconocido'}",
            f"Directo: «{_sin_cierres(vod.get('titulo'))}» ({hms(vod.get('segundos', 0))})",
            f"Tramo: de {hms(t0, linea.largo)} a {hms(t1, linea.largo)}",
            "Leyenda: P = partida (se ve el HUD/minimapa) · C = cinemática (sin HUD) · PC = dudoso · M = menú de "
-           "pausa · ? = no se sabe · vN = volumen 0-9 (↑ = subidón brusco) · mN = movimiento en pantalla 0-9"]
+           "pausa · ? = no se sabe · vN = volumen 0-9 (↑ = subidón brusco) · mN = movimiento en pantalla 0-9 · "
+           "[HAS FALLADO] = sale la pantalla roja de misión fallida en esa ventana"]
     if vistos:
         cab.append("Misiones vistas en el menú hasta aquí: " + "; ".join(vistos[-4:]))
+    if nota:
+        cab.append(nota)
     return "\n".join(cab) + "\n<linea>\n" + linea.texto(t0, t1, textos_max, largo_max) + "\n</linea>"
 
 
@@ -237,6 +247,9 @@ def validar(m, analisis, perfil, conf):
         return "sin título"
     if idioma.es_ingles(m["titulo"]):
         return "título en inglés"
+    if m["inicio"] < conf.get("ignorar_inicio_s", 300):
+        return "arranque del directo"
+    ajustar_a_fallo(m, analisis, d.get("min", 25), d.get("max", 55))
     menu = sum(solape for v, solape in _solapadas(analisis, m["inicio"], m["fin"]) if v.get("menu"))
     if menu > 3:
         return "pilla el menú de pausa"
@@ -251,7 +264,7 @@ def validar(m, analisis, perfil, conf):
             return "no hay partida seguida suficiente (cinemática, menú o sin datos)"
         m["inicio"], m["fin"] = tramo
         trozo = linea[int(m["inicio"]):int(m["fin"])]
-        m["hud"] = round(trozo.count("1") / max(1, len(trozo)), 2)
+        m["hud"] = round((trozo.count("1") + trozo.count("f")) / max(1, len(trozo)), 2)
         return None
     huds, peso, sin_dato = 0.0, 0.0, 0.0
     for v, solape in _solapadas(analisis, m["inicio"], m["fin"]):
@@ -268,6 +281,18 @@ def validar(m, analisis, perfil, conf):
     return None
 
 
+def ajustar_a_fallo(m, analisis, dmin=25, dmax=55, antes=5, despues=25, cola=4):
+    """Si hay un «HAS FALLADO» dentro del clip o poco después, el clip acaba 4 s después del fallo
+    (se ve el final de la acción y la pantalla roja) y empieza hasta 55 s antes."""
+    for f in analisis.get("fallos") or []:
+        if m["inicio"] - antes <= f <= m["fin"] + despues:
+            fin = f + cola
+            ini = min(m["inicio"], fin - dmin)
+            m["inicio"], m["fin"], m["fallo"] = round(max(5.0, fin - dmax, ini), 1), round(fin, 1), f
+            return True
+    return False
+
+
 def tramo_de_partida(linea, ini, fin, dmin=25, dmax=55, margen=10, hueco=2):
     """Ajusta [ini, fin) a la partida seguida según la línea por segundos («1» = partida): tolera
     huecos «0» de hasta `hueco` s (un destello que tapa el minimapa), nunca menús ni «?». Puede
@@ -277,7 +302,7 @@ def tramo_de_partida(linea, ini, fin, dmin=25, dmax=55, margen=10, hueco=2):
     a, b = max(0, int(ini) - margen), min(n, int(fin + 0.999) + margen)
     if b - a < dmin:
         return None
-    ok = [linea[x] == "1" for x in range(a, b)]
+    ok = [linea[x] in "1f" for x in range(a, b)]       # «f» = HAS FALLADO: es partida
     x = 0
     while x < len(ok):                      # rellenar huecos cortos de «0» entre partida
         if not ok[x] and linea[a + x] == "0":
@@ -326,7 +351,7 @@ def puntuar(m, analisis, linea):
         sub = max(sub, v.get("subidon") or 0)
     media = (lambda xs: sum(xs) / len(xs) if xs else 0)
     return round(m["nota"] * 10 + 1.5 * media(vols) + 1.5 * media(accs) + (6 if sub >= 8 else 0)
-                 + 5 * (m.get("hud") or 0), 1)
+                 + 5 * (m.get("hud") or 0) + (25 if m.get("fallo") is not None and m.get("fallo") is not False else 0), 1)
 
 
 def elegir(candidatos, n, separacion=150):
@@ -366,17 +391,16 @@ def elegir_momentos(vod, analisis, perfil, etiqueta, conf, ctx, registro=print, 
     vistos, candidatos, informe, respondidos = [], [], [], 0
     misiones = analisis.get("misiones") or []
     lista_tramos = tramos(analisis["duracion"], conf.get("tramo_minutos", 15))
-    for t0, t1 in lista_tramos:
+    def pedir_tramo(t0, t1, nota=""):
         vistos = [f"{hms(x['t'])} {('cap. ' + str(x['capitulo']) + ' ') if x.get('capitulo') else ''}{x['mision']}".strip()
                   for x in misiones if x["t"] < t0]
-        texto = contenido(vod, etiqueta, linea, t0, t1, vistos, conf.get("max_caracteres_tramo", 12000))
+        texto = contenido(vod, etiqueta, linea, t0, t1, vistos, conf.get("max_caracteres_tramo", 12000), nota)
         try:
             out = ia.pedir(conf, SISTEMA, texto, ctx, validar=comprobar_idioma)
         except ia.FalloIA as e:
             registro(f"[ia] tramo {hms(t0)}-{hms(t1)} sin respuesta: {e}")
             informe.append({"tramo": [t0, t1], "error": str(e)[:300]})
-            continue
-        respondidos += 1
+            return False
         for m in leer_respuesta(out):
             if m["inicio"] < t0 - 30 or m["inicio"] > t1 + 30:
                 informe.append({"tramo": [t0, t1], "descartado": m, "motivo": "fuera del tramo"})
@@ -387,6 +411,26 @@ def elegir_momentos(vod, analisis, perfil, etiqueta, conf, ctx, registro=print, 
                 continue
             m["puntos"] = puntuar(m, analisis, linea)
             candidatos.append(m)
+        return True
+
+    for t0, t1 in lista_tramos:
+        respondidos += pedir_tramo(t0, t1)
+    # Los «HAS FALLADO» que no ha cogido ningún candidato: se le pregunta a la IA solo por ese trozo
+    # (varios fallos seguidos en el mismo sitio van juntos: «el tigre me mató tres veces»)
+    grupos = []
+    for f in analisis.get("fallos") or []:
+        if f < conf.get("ignorar_inicio_s", 300):
+            continue
+        if grupos and f - grupos[-1][-1] <= 180:
+            grupos[-1].append(f)
+        else:
+            grupos.append([f])
+    for g in grupos[:conf.get("max_consultas_fallo", 4)]:
+        if any(c.get("fallo") in g for c in candidatos):
+            continue
+        nota = ("Atención: en este trozo sale [HAS FALLADO] en " + ", ".join(hms(f, linea.largo) for f in g)
+                + ". Propón el momento que termina en el fallo más vistoso (el clip acaba 3 s después).")
+        pedir_tramo(max(0, g[0] - 90), min(analisis["duracion"], g[-1] + 30), nota)
     if not respondidos:
         raise ia.FalloIA("ninguna IA respondió en ningún tramo")
     cobertura = conf.get("cobertura_ia_minima", 0.8) if cobertura is None else cobertura

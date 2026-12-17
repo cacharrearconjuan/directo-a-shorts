@@ -9,6 +9,8 @@
     "max": 55
   },
   "separacion": 150,
+  "ignorar_inicio_s": 300,
+  "max_consultas_fallo": 4,
   "hud_minimo": 0.9,
   "hueco_partida": 2,
   "tramo_minutos": 15,

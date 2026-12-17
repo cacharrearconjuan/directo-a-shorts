@@ -139,6 +139,7 @@ class TestYouTube(ConRed):
 # --- IA ----------------------------------------------------------------------------------
 
 CONF = principal.cargar_conf()
+CONF["ignorar_inicio_s"] = 0      # los análisis de prueba son cortos
 
 
 def respuesta_ia(momentos):
@@ -279,6 +280,21 @@ class TestSeleccion(unittest.TestCase):
         self.assertEqual((m["inicio"], m["fin"]), (100, 125))
         self.assertIn("partida", seleccion.validar(momento(262, 300), a, GTA, CONF))
 
+    def test_clip_acaba_en_el_fallo(self):
+        a = analisis_falso(900)
+        a["fallos"] = [400.0]
+        a["linea_hud"] = "1" * 398 + "fff" + "1" * 499
+        m = momento(340, 380)
+        self.assertIsNone(seleccion.validar(m, a, GTA, CONF))
+        self.assertEqual(m["fin"], 404.0)                         # 4 s después del fallo
+        self.assertEqual(m["fallo"], 400.0)
+        self.assertGreaterEqual(m["fin"] - m["inicio"], 25)
+        conf = dict(CONF, ignorar_inicio_s=300)
+        self.assertEqual(seleccion.validar(momento(100, 140), a, GTA, conf), "arranque del directo")
+        for v in a["ventanas"]:
+            v["fallo"] = v["t0"] <= 400 < v["t1"]
+        self.assertIn("[HAS FALLADO]", seleccion.Linea(a).texto(380, 420))
+
     def test_sin_datos_de_hud_no_vale(self):
         a = analisis_falso()
         for v in a["ventanas"]:
@@ -376,6 +392,24 @@ class TestDetectores(unittest.TestCase):
         mancha = np.zeros((126, 819), np.uint8)
         mancha[10:100, 100:700] = 1
         self.assertIsNone(senales.lineas_de_texto(mancha))
+
+    def test_has_fallado(self):
+        import cv2
+        import numpy as np
+        from shorts import perfiles, senales
+        conf = perfiles.PERFILES["gta6"]["fallo"]
+        rojo = np.zeros((720, 1280, 3), np.uint8)
+        rojo[:] = (20, 20, 150)                                   # BGR: pantalla teñida de rojo
+        cv2.putText(rojo, "has fallado", (330, 400), cv2.FONT_HERSHEY_DUPLEX, 3.2, (255, 255, 255), 12)
+        self.assertTrue(senales.es_fallo(rojo, conf))
+        sin_texto = rojo.copy()
+        sin_texto[:] = (20, 20, 150)
+        self.assertFalse(senales.es_fallo(sin_texto, conf))      # una escena roja sin el cartel
+        normal = np.full((720, 1280, 3), 90, np.uint8)
+        cv2.putText(normal, "has fallado", (330, 400), cv2.FONT_HERSHEY_DUPLEX, 3.2, (255, 255, 255), 12)
+        self.assertFalse(senales.es_fallo(normal, conf))         # texto blanco sin rojo
+        fotos = [{"t": t, "fallo": t in (100, 101, 102, 300, 301)} for t in range(400)]
+        self.assertEqual(senales.fallos(fotos), [100, 300])
 
     def test_linea_hud(self):
         from shorts import senales

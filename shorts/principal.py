@@ -363,6 +363,8 @@ def resumen_analisis(analisis, conf=None, vod=None, muestras=24):
           + f" · {len(analisis['subtitulos'])} subtítulos · {len(analisis.get('misiones') or [])} vistas de menú")
     for m in analisis.get("misiones") or []:
         print(f"[resumen] menú en {seleccion.hms(m['t'])}: capítulo {m.get('capitulo')} — {m.get('mision')}")
+    if analisis.get("fallos"):
+        print("[resumen] HAS FALLADO en: " + ", ".join(seleccion.hms(f) for f in analisis["fallos"]))
     lin = seleccion.Linea(analisis)
     if conf is not None:
         # Tamaño de lo que se manda a la IA por tramo (Groq gratis admite ~8000 tokens por minuto,

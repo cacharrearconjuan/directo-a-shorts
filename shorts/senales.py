@@ -75,6 +75,28 @@ def recorte(img, caja):
     return img[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)]
 
 
+def es_fallo(bgr, conf):
+    """Pantalla de misión fallida («HAS FALLADO»): casi todo rojo y letras blancas grandes en el centro.
+    Se mira a 160×90: la franja central (40-120 × 35-55) tiene 1600 píxeles."""
+    p = cv2.resize(bgr, (160, 90), interpolation=cv2.INTER_AREA).astype(np.int16)
+    b, g, r = p[..., 0], p[..., 1], p[..., 2]
+    rojo = float(((r > 40) & (r * 10 > g * 18) & (r * 10 > b * 18)).mean())
+    c = p[35:55, 40:120]
+    blanco = int(((c[..., 0] > 200) & (c[..., 1] > 200) & (c[..., 2] > 200)).sum())
+    return rojo >= conf["rojo_min"] and blanco >= conf["blanco_min"]
+
+
+def fallos(fotos, hueco=4):
+    """Segundos en que empieza cada pantalla de «HAS FALLADO» (fotogramas seguidos = un solo fallo)."""
+    out, ultimo = [], None
+    for f in fotos:
+        if f.get("fallo"):
+            if ultimo is None or f["t"] - ultimo > hueco:
+                out.append(round(f["t"], 1))
+            ultimo = f["t"]
+    return out
+
+
 def lineas_de_texto(m, min_letras=6, centrado=0.22):
     """Busca en la máscara (0/1) líneas de letras centradas, como las de los subtítulos.
 
@@ -403,14 +425,14 @@ def volumen(url, duracion, registro=print):
 
 def linea_hud(fotos, duracion, hueco_max=2):
     """Un carácter por segundo: «1» partida (se ve el minimapa), «0» sin minimapa, «m» menú de
-    pausa, «?» sin fotograma. Los huecos cortos (fotogramas clave cada 2 s) se rellenan con el
+    pausa, «f» pantalla de «HAS FALLADO» (es partida), «?» sin fotograma. Los huecos cortos (fotogramas clave cada 2 s) se rellenan con el
     anterior; los largos se quedan en «?», que el filtro de cinemáticas cuenta como «no»."""
     n = max(0, int(math.ceil(duracion)))
     out = ["?"] * n
     for f in fotos:
         s = int(f["t"])
         if 0 <= s < n:
-            out[s] = "m" if f.get("menu") else ("1" if f.get("hud") else "0")
+            out[s] = "f" if f.get("fallo") else ("m" if f.get("menu") else ("1" if f.get("hud") else "0"))
     previo, hueco = None, 0
     for s in range(n):
         if out[s] != "?":
@@ -473,6 +495,7 @@ def ventanas(fotos, audio, eventos, duracion, paso=PASO):
         huds = [f["hud"] for f in fs if "hud" in f]
         v["hud"] = round(sum(huds) / len(huds), 2) if huds else None
         v["menu"] = any(f.get("menu") for f in fs)
+        v["fallo"] = any(f.get("fallo") for f in fs)
         v["acc"] = round(statistics.mean(f["acc"] for f in fs), 2) if fs else 0.0
         v["luz"] = round(statistics.mean(f["luz"] for f in fs), 1) if fs else 0.0
         seg = [s for s in range(int(t0), int(math.ceil(t1))) if s in audio]
@@ -536,6 +559,8 @@ def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=No
             previa = peq
             if mini:
                 f["hud"] = bool(hay_minimapa(gris, mini))
+            if perfil.get("fallo") and es_fallo(bgr, perfil["fallo"]):
+                f["fallo"] = True
             i = len(fotos)
             fotos.append(f)
             # Menú de pausa: fondo desenfocado (se lee siempre, son pocos). Las cinemáticas oscuras
@@ -563,12 +588,12 @@ def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=No
             f.pop("sub", None)            # el pie del menú no es un subtítulo
     eventos = eventos_subtitulos(fotos)
     res = {"duracion": duracion, "paso": PASO, "fotogramas": len(fotos), "segundos_audio": len(audio),
-           "misiones": misiones(fotos), "subtitulos": eventos,
+           "misiones": misiones(fotos), "subtitulos": eventos, "fallos": fallos(fotos),
            "ventanas": ventanas(fotos, audio, eventos, duracion),
            "hud": bool(mini), "linea_hud": linea_hud(fotos, duracion) if mini else "",
            "tardo": int(time.time() - t_ini), "ocr": {k: ocr[k] for k in ("n", "fallos")}}
     registro(f"[analisis] hecho en {res['tardo'] // 60} min: {len(fotos)} fotogramas, {len(eventos)} subtítulos, "
-             f"{len(res['misiones'])} vistas de menú, {len(audio)} s de audio, {ocr['n']} lecturas de texto")
+             f"{len(res['misiones'])} vistas de menú, {len(res['fallos'])} «HAS FALLADO», {len(audio)} s de audio, {ocr['n']} lecturas de texto")
     if len(fotos) < duracion / 30:
         raise FalloAnalisis(f"muy pocos fotogramas ({len(fotos)}) para {duracion / 60:.0f} min")
     return res

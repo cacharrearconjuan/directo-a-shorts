@@ -19,6 +19,9 @@ PERFILES = {
         "menu": {"nitidez_max": 6.0, "panel": [0.70, 0.07, 0.995, 0.24],
                  "patron": r"CAP[IÍ1l]TULO\s*(\d+)"},
         "subtitulos": [0.18, 0.80, 0.82, 0.975],
+        # «HAS FALLADO»: pantalla teñida de rojo con letras blancas en el centro (misión fallida, p. ej.
+        # cuando te mata el tigre). Medido en el GTA 6 #23: rojo 66-78 %, blanco 489-514 px (normal: <25 % y <100).
+        "fallo": {"rojo_min": 0.45, "blanco_min": 150},
         # Rockstar retira los vídeos sueltos de cinemáticas y los spoilers.
         "solo_partida": True,
     },
