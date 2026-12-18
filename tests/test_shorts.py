@@ -711,21 +711,44 @@ class TestOrdenes(unittest.TestCase):
     def test_interpretar(self):
         orden, pedidos = self.o.interpretar("/subir 1 hoy 19:00, 3 5 sábado 19:00, 2 ya")
         self.assertEqual(orden, "subir")
-        self.assertEqual(pedidos, ([([1], "hoy 19:00"), ([3, 5], "sábado 19:00"), ([2], "ya")], ""))
+        self.assertEqual(pedidos, ([([1], "hoy 19:00"), ([3, 5], "sábado 19:00"), ([2], "ya")], "", False))
         # Título dentro de /subir, como lo escribe Juan
         self.assertEqual(self.o.interpretar("/subir 2 Viernes 19:00 titulo incorrecto. Coche volcado, robo bolsas"),
-                         ("subir", ([([2], "Viernes 19:00")], "Coche volcado, robo bolsas")))
+                         ("subir", ([([2], "Viernes 19:00")], "Coche volcado, robo bolsas", False)))
         self.assertEqual(self.o.interpretar("/subir 4 Sabado 19:00 Titulo seria. Persigo a Halifax"),
-                         ("subir", ([([4], "Sabado 19:00")], "Persigo a Halifax")))
+                         ("subir", ([([4], "Sabado 19:00")], "Persigo a Halifax", False)))
         self.assertEqual(self.o.interpretar("/subir 4 sábado 19:00 título: persigo a Halifax"),
-                         ("subir", ([([4], "sábado 19:00")], "Persigo a Halifax")))
+                         ("subir", ([([4], "sábado 19:00")], "Persigo a Halifax", False)))
         with self.assertRaises(self.o.FechaMal):
             self.o.interpretar("/subir 3 4 sábado 19:00 título: Uno para dos")
+        self.assertEqual(self.o.interpretar("/subir 2 viernes 19:00 igual"), ("subir", ([([2], "viernes 19:00")], "", True)))
+        self.assertEqual(self.o.interpretar("/cancelar 3"), ("cancelar", [3]))
+        self.assertEqual(self.o.interpretar("/cola"), ("cola", None))
+        self.assertEqual(self.o.interpretar("/personaje Halifax: jefe del muelle"), ("personaje", ("Halifax", "jefe del muelle")))
+        self.assertEqual(self.o.interpretar("/personaje Pete - piloto"), ("personaje", ("Pete", "piloto")))
+
+    def test_choque_y_cancelar(self):
+        from datetime import datetime, timezone
+        ahora = datetime(2026, 12, 18, 15, 0, tzinfo=timezone.utc)
+        e = {"ideas_vod": "X", "vods": {"X": {"ideas": [
+            {"n": 1, "titulo": "Uno", "estado": "propuesta", "trozos": [[1, 2]], "inicio": 1, "fin": 2},
+            {"n": 2, "titulo": "Dos", "estado": "propuesta", "trozos": [[1, 2]], "inicio": 1, "fin": 2}]}}}
+        prog = [{"id": "abc", "titulo": "Avioneta | GTA 6", "publicar_en": "2026-12-18T18:00:00Z"}]
+        r = self.o.atender(e, ["/subir 1 hoy 19:00"], ahora, prog)
+        self.assertIn("ya sale «Avioneta | GTA 6»", r[0])
+        self.assertEqual(e["vods"]["X"]["ideas"][0]["estado"], "propuesta")
+        r = self.o.atender(e, ["/subir 1 hoy 19:00 igual"], ahora, prog)
+        self.assertEqual(e["vods"]["X"]["ideas"][0]["estado"], "en_cola")
+        r = self.o.atender(e, ["/subir 2 hoy 19:00"], ahora, [])      # choca con la 1, ya en cola
+        self.assertIn("ya sale «Uno»", r[0])
+        r = self.o.atender(e, ["/cancelar 1"], ahora)
+        self.assertEqual(e["vods"]["X"]["ideas"][0]["estado"], "propuesta")
+        self.assertIn("Avioneta", self.o.texto_cola(e, prog))
         self.assertEqual(self.o.interpretar("/subir 3 y 4 Domingo 19:00 y Lunes 19:00"),
-                         ("subir", ([([3], "Domingo 19:00"), ([4], "Lunes 19:00")], "")))
+                         ("subir", ([([3], "Domingo 19:00"), ([4], "Lunes 19:00")], "", False)))
         self.assertEqual(self.o.interpretar("/subir 3 domingo 19:00 y 4 lunes 20:00"),
-                         ("subir", ([([3], "domingo 19:00"), ([4], "lunes 20:00")], "")))
-        self.assertEqual(self.o.interpretar("/subir 3 y 4 domingo 19:00"), ("subir", ([([3, 4], "domingo 19:00")], "")))
+                         ("subir", ([([3], "domingo 19:00"), ([4], "lunes 20:00")], "", False)))
+        self.assertEqual(self.o.interpretar("/subir 3 y 4 domingo 19:00"), ("subir", ([([3, 4], "domingo 19:00")], "", False)))
         with self.assertRaises(self.o.FechaMal):
             self.o.interpretar("/subir 3 4 5 domingo y lunes")
         self.assertEqual(self.o.interpretar("/no 2 4 tiroteo sin gracia"), ("no", ([2, 4], "tiroteo sin gracia")))
@@ -784,3 +807,57 @@ class TestPalabras(unittest.TestCase):
         self.assertEqual(seleccion.palabras_prohibidas("Pete me la lía: entrego cocaína a ras de mar ✈️"), "cocaína")
         self.assertEqual(seleccion.palabras_prohibidas("Me estampo en moto y salgo disparado 💀"), "")
         self.assertEqual(seleccion.palabras_prohibidas("Escapo con la droga"), "droga")
+
+
+class TestNovedades18dic(unittest.TestCase):
+    def test_mosaico_3x3(self):
+        import numpy as np
+        from shorts import vision
+        img = np.zeros((360, 640, 3), np.uint8)
+        self.assertEqual(vision.mosaico([img] * 9).shape[:2], (225 * 3, 400 * 3))
+        self.assertEqual(vision.mosaico([img] * 4).shape[:2], (270 * 2, 480 * 2))
+        self.assertEqual(vision.mosaico([img] * 5).shape[:2], (225 * 2, 400 * 3))
+
+    def test_mezclar(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("mezclar", "herramientas/mezclar.py")
+        mz = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mz)
+        base = {"telegram": {"offset": 1}, "vods": {"A": {"estado": "pedido", "ideas": [{"n": 1, "estado": "propuesta"}]}}}
+        mio = {"telegram": {"offset": 1}, "ideas_vod": "A", "vods": {"A": {"estado": "ideas", "ideas": [
+            {"n": 1, "estado": "propuesta"}, {"n": 2, "estado": "propuesta"}]}}}
+        suyo = {"telegram": {"offset": 7}, "vods": {"A": {"estado": "pedido", "ideas": [{"n": 1, "estado": "en_cola"}]},
+                                                     "B": {"estado": "ideas"}}}
+        r = mz.mezclar(base, mio, suyo)
+        self.assertEqual(r["telegram"]["offset"], 7)
+        self.assertEqual(r["ideas_vod"], "A")
+        self.assertEqual(r["vods"]["A"]["estado"], "ideas")
+        self.assertEqual([(i["n"], i["estado"]) for i in r["vods"]["A"]["ideas"]], [(1, "en_cola"), (2, "propuesta")])
+        self.assertIn("B", r["vods"])
+
+    def test_personajes(self):
+        from shorts import seleccion
+        conf = {"personajes": {"Halifax": "jefe del muelle", "Pete": ""}}
+        linea = seleccion._personajes_del_tramo(conf, ["¡Halifax, espera!", "vamos"])
+        self.assertIn("Halifax (jefe del muelle)", linea)
+        self.assertNotIn("Pete", linea)
+        self.assertEqual(seleccion._personajes_del_tramo(conf, ["nada"]), "")
+
+    def test_latido(self):
+        import os
+        from shorts import principal, ordenes
+        mandados = []
+        viejo, ordenes.mandar = ordenes.mandar, mandados.append
+        try:
+            e = {"latido": {"cron": "2020-01-01T00:00:00Z"}}
+            os.environ["RONDA_DE"] = "schedule"
+            principal._latido(e)
+            principal._latido(e)                        # avisa una sola vez
+            self.assertEqual(len(mandados), 1)
+            os.environ["RONDA_DE"] = "ronda"
+            principal._latido(e)
+            self.assertEqual(len(mandados), 2)
+            self.assertNotIn("avisado", e["latido"])
+        finally:
+            ordenes.mandar = viejo
+            os.environ.pop("RONDA_DE", None)

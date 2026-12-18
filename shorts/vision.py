@@ -111,17 +111,20 @@ def _modelos_openrouter(excluir):
     return _modelos["openrouter"]
 
 
-def mosaico(imagenes, ancho=480):
-    """Hasta 4 fotogramas en una sola imagen (2×2, en orden de lectura)."""
-    fotos = [cv2.resize(i, (ancho, ancho * 9 // 16), interpolation=cv2.INTER_AREA)
-             for i in imagenes if i is not None][:4]
+def mosaico(imagenes, ancho=None):
+    """Hasta 9 fotogramas en una sola imagen (2×2 hasta 4, 3×3 hasta 9; en orden de lectura).
+    Una sola imagen porque varias imágenes por petición dan HTTP 400 en algunos modelos."""
+    fotos = [i for i in imagenes if i is not None][:9]
     if not fotos:
         return None
     if len(fotos) == 1:
-        return fotos[0]
-    while len(fotos) % 2:
+        return cv2.resize(fotos[0], (ancho or 480, (ancho or 480) * 9 // 16), interpolation=cv2.INTER_AREA)
+    cols = 2 if len(fotos) <= 4 else 3
+    ancho = ancho or (480 if cols == 2 else 400)
+    fotos = [cv2.resize(i, (ancho, ancho * 9 // 16), interpolation=cv2.INTER_AREA) for i in fotos]
+    while len(fotos) % cols:
         fotos.append(np.zeros_like(fotos[0]))
-    filas = [np.hstack(fotos[k:k + 2]) for k in range(0, len(fotos), 2)]
+    filas = [np.hstack(fotos[k:k + cols]) for k in range(0, len(fotos), cols)]
     return np.vstack(filas)
 
 
@@ -157,7 +160,7 @@ def _intentos(conf):
     return out, excluir
 
 
-def fotogramas_tramo(url_video, t, duracion=60, n=4, ancho=640):
+def fotogramas_tramo(url_video, t, duracion=60, n=9, ancho=640):
     """n fotogramas repartidos en [t, t+duracion), con una sola lectura del vídeo."""
     tmp = tempfile.mkdtemp(prefix="tramo_")
     try:
@@ -177,7 +180,7 @@ def fotogramas_tramo(url_video, t, duracion=60, n=4, ancho=640):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def fotogramas_video(ruta, n=4):
+def fotogramas_video(ruta, n=9):
     """n fotogramas repartidos de la zona del juego de un Short ya montado (1080×608 en el centro)."""
     from . import montaje
     tmp = tempfile.mkdtemp(prefix="short_")

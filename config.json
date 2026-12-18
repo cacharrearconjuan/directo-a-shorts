@@ -105,9 +105,15 @@
       "google"
     ],
     "accion_minima": 5,
-    "max_revisiones": 6,
+    "max_revisiones": 12,
     "modelos_zai": [
       "glm-4.6v-flash"
     ]
+  },
+  "personajes": {
+    "Jason": "protagonista",
+    "Lucia": "protagonista",
+    "Halifax": "",
+    "Pete": ""
   }
 }

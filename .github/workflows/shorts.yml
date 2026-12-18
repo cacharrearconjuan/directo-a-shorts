@@ -6,10 +6,10 @@ on:
       modo:
         description: "Qué hacer"
         type: choice
-        options: [ronda, ordenes, ideas, prueba, diagnostico]
+        options: [ronda, ordenes, ideas, directo, prueba, diagnostico]
         default: ronda
       vod:
-        description: "Prueba o ideas: id del VOD de Twitch (en prueba, vacío = el último terminado)"
+        description: "Prueba, ideas o directo: id del VOD de Twitch (en prueba, vacío = el último terminado)"
         required: false
         default: ""
       privado:
@@ -39,9 +39,10 @@ on:
 permissions:
   contents: read
 
-# Las rondas no se solapan (una puede tardar más de una hora). Prueba y diagnóstico van aparte.
+# Las rondas no se solapan (una puede tardar más de una hora). Prueba y diagnóstico van aparte, y
+# también /directo (30-40 min), para que las órdenes no le esperen: al guardar, el estado se mezcla.
 concurrency:
-  group: ${{ (inputs.modo == 'prueba' || inputs.modo == 'diagnostico') && 'shorts-manual' || 'shorts' }}
+  group: ${{ inputs.modo == 'directo' && 'shorts-directo' || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico') && 'shorts-manual' || 'shorts') }}
   cancel-in-progress: false
 
 jobs:
@@ -147,12 +148,14 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: write
+      actions: write          # para lanzar el trabajo aparte de /directo
     env:
       PYTHONUNBUFFERED: "1"
       SHORTS_CACHE: _cache
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
+      RONDA_DE: ${{ github.event_name == 'schedule' && 'schedule' || inputs.modo }}
     steps:
       - uses: actions/checkout@v4
       - name: Traer el estado
@@ -161,6 +164,11 @@ jobs:
         run: bash herramientas/estado.sh traer
       - name: Leer las órdenes de Telegram
         id: leer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: python3 -m shorts ordenes --estado _estado/estado.json
       - name: Guardar el estado (órdenes leídas)
         env:
@@ -224,6 +232,75 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ordenes-${{ github.run_id }}
+          path: trabajo/salida/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # /directo N: ideas de un directo concreto, aparte de las rondas (las órdenes no esperan).
+  directo:
+    if: github.event_name == 'workflow_dispatch' && inputs.modo == 'directo' && inputs.vod != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    env:
+      PYTHONUNBUFFERED: "1"
+      SHORTS_CACHE: _cache
+      VOD: ${{ inputs.vod }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Traer el estado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash herramientas/estado.sh traer
+      - name: Análisis guardado de otra vez (caché de Actions, no pública)
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: _cache
+          key: analisis-${{ inputs.vod }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Instalar ffmpeg, tesseract y librerías
+        timeout-minutes: 20
+        run: bash herramientas/instalar.sh
+      - name: Sacar ideas del directo pedido
+        timeout-minutes: 120
+        env:
+          SUPER_IA_URL: ${{ secrets.SUPER_IA_URL }}
+          SUPER_IA_KEY: ${{ secrets.SUPER_IA_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
+        run: python -m shorts procesar --vod "$VOD" --estado _estado/estado.json --trabajo trabajo
+      - name: Si falla, avisar por Telegram
+        if: failure()
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
+        run: python3 -c "from shorts import ordenes; ordenes.mandar('⚠️ No pude sacar las ideas del directo que pediste. Vuelve a pedirlo con /directo en un rato.')"
+      - name: Guardar el análisis en la caché
+        if: always() && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: _cache
+          key: analisis-${{ inputs.vod }}
+      - name: Guardar el estado (mezclado con lo que hayan hecho las rondas)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash herramientas/estado.sh guardar
+      - name: Vídeos de las ideas (artefacto, 14 días)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: directo-${{ inputs.vod }}-${{ github.run_id }}
           path: trabajo/salida/
           retention-days: 14
           if-no-files-found: ignore

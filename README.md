@@ -175,14 +175,21 @@ Se contesta en el mismo canal:
 
 | Orden | Qué hace |
 |---|---|
-| `/subir 1 hoy 19:00, 3 sábado 19:00, 5 ya` | monta, revisa y sube o programa (hora de España; sin hora, a las 19:00) |
+| `/subir 1 hoy 19:00, 3 sábado 19:00, 5 ya` | monta, revisa y sube o programa (hora de España; sin hora, a las 19:00). Si a esa hora ya sale otro Short, avisa y no lo sube; con `igual` al final, sí |
+| `/subir 4 sábado 19:00 título: Persigo a Halifax` | lo mismo, con el título corregido (también en el texto del vídeo) |
+| `/cola` | qué está programado en YouTube y cuándo sale |
+| `/cancelar 3` | quita de la cola una idea que aún no se ha subido |
+| `/personaje Halifax: jefe del muelle` · `/personajes` | enseña un nombre para los títulos (solo se usa si se le nombra en el tramo y cuadra con la imagen) · lista |
 | `/no 2 4 motivo` | descarta; el motivo se le pasa a la IA en los directos siguientes |
 | `/titulo 3 Nuevo título` | cambia el título antes de subir |
 | `/forzar 3` | sube una idea que frenó el filtro de desnudos (después de verla) |
-| `/directo 20` | saca ideas del directo #20 (si Twitch aún lo guarda) y las manda con sus vídeos |
+| `/directo 20` | saca ideas del directo #20 (si Twitch aún lo guarda) y las manda con sus vídeos. Va en un trabajo aparte: mientras, las demás órdenes se siguen atendiendo. Si ya tenía ideas, se quedan con su número y las nuevas siguen la cuenta |
 | `/ideas` · `/ayuda` | vuelve a mandar la lista · ayuda |
 
-Las órdenes se leen al final de cada ronda (y con «Run workflow › ordenes»). Hace falta un bot
+Las órdenes se leen al final de cada ronda (y con «Run workflow › ordenes»). Avisos automáticos al
+canal: si cron-job.org lleva más de 90 min sin lanzar rondas, si YouTube rechaza o restringe un Short
+(p. ej. por Content ID) y si el permiso de YouTube está a punto de caducar. El estado guarda historial
+en la rama `estado`, y si dos trabajos lo guardan a la vez se mezcla (`herramientas/mezclar.py`). Hace falta un bot
 **propio** para leerlas (`TELEGRAM_ORDENES_TOKEN`), administrador del canal: el de
 `TELEGRAM_TOKEN` es el bot de moderación de la comunidad, que ya lee sus mensajes desde Render, y
 dos programas leyendo con el mismo token se quitan los mensajes. Para volver a subir solo, sin

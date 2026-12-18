@@ -8,6 +8,9 @@ y lee lo que se publica allí):
   /no 2 4 motivo                               descarta; el motivo se apunta para aprender
   /titulo 3 Nuevo título                       cambia el título antes de subir
   /forzar 3                                    sube aunque el filtro de desnudos haya avisado
+  /cola                                        qué está programado y cuándo sale
+  /cancelar 3                                  quita de la cola una idea que aún no se ha subido
+  /personaje Halifax: el jefe del muelle        enseña un nombre para los títulos
   /ideas                                       vuelve a mandar la lista
   /directo 20                                  saca ideas del directo #20 (si Twitch aún lo guarda)
   /ayuda
@@ -30,7 +33,11 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "/subir 1 hoy 19:00, 3 sábado 19:00, 5 ya — monta, revisa y sube o programa (hora de España)\n"
          "/no 2 4 motivo — descarta; el motivo me sirve para aprender lo que te gusta\n"
          "/titulo 3 Nuevo título — cambia el título antes de subir\n"
+         "/subir 4 sábado 19:00 título: Persigo a Halifax — con el título corregido\n"
          "/forzar 3 — súbela aunque el filtro de desnudos haya avisado (después de verla)\n"
+         "/cola — qué está programado y cuándo sale\n"
+         "/cancelar 3 — quita de la cola una idea que aún no se ha subido\n"
+         "/personaje Halifax: jefe del muelle — enseña un nombre para que salga en los títulos\n"
          "/ideas — vuelve a mandar la lista\n"
          "/directo 20 — saca 5 ideas del directo que lleva «#20» en el título\n"
          "/directo último · /directo 13/12 — el último directo, o el de ese día\n"
@@ -141,6 +148,9 @@ def interpretar(texto):
         pedidos = []
         # «/subir 4 sábado 19:00 título: Persigo a Halifax» (o «titulo incorrecto. …», «título sería …»)
         titulo = ""
+        # «… igual» / «aunque coincida»: sube aunque a esa hora ya salga otro Short
+        igual = bool(re.search(r"\b(?:igual|aun\s*as[ií]|aún\s*así|aunque\s+coincida)\b", resto, re.I))
+        resto = re.sub(r"\b(?:igual|aun\s*as[ií]|aún\s*así|aunque\s+coincida)\b", " ", resto, flags=re.I)
         m_t = re.search(r"\bt[ií]tulo\b", resto, re.I)
         if m_t:
             resto, titulo = resto[:m_t.start()], limpiar_titulo(resto[m_t.end():])
@@ -169,7 +179,7 @@ def interpretar(texto):
             raise FechaMal("falta qué idea subir (ejemplo: /subir 1 hoy 19:00)")
         if titulo and sum(len(n) for n, _ in pedidos) != 1:
             raise FechaMal("el título solo vale si subes una idea (ejemplo: /subir 4 sábado 19:00 título: …)")
-        return "subir", (pedidos, titulo)
+        return "subir", (pedidos, titulo, igual)
     if orden in ("no", "descartar", "fuera"):
         nums, motivo = numeros(resto)
         return "no", (nums, motivo)
@@ -182,6 +192,21 @@ def interpretar(texto):
         return "forzar", numeros(resto)[0]
     if orden in ("ideas", "lista"):
         return "ideas", None
+    if orden in ("cola", "programados", "agenda"):
+        return "cola", None
+    if orden in ("cancelar", "quitar"):
+        nums = numeros(resto)[0]
+        if not nums:
+            raise FechaMal("ejemplo: /cancelar 3")
+        return "cancelar", nums
+    if orden in ("personaje", "personajes", "glosario"):
+        nombre, _, que = re.sub(r"\s+[-–—]\s+", ": ", resto, count=1).partition(":")
+        nombre = nombre.strip().strip("«»\"'")
+        if not nombre:
+            return "personajes", None
+        if len(nombre) > 40:
+            raise FechaMal("ejemplo: /personaje Halifax: jefe del muelle")
+        return "personaje", (nombre, que.strip()[:120])
     if orden == "directo":
         if not resto:
             raise FechaMal("ejemplo: /directo 20 · /directo último · /directo 13/12")
@@ -322,8 +347,41 @@ def _apuntar(e, clave, texto):
     g[clave] = g[clave][-40:]
 
 
-def atender(e, textos, ahora=None):
-    """Aplica las órdenes al estado. Devuelve las respuestas para Telegram."""
+def _ocupadas(e, programados, excepto=None):
+    """{fecha ISO: título} de lo que ya sale: ideas en cola o programadas, y lo programado en YouTube."""
+    out = {}
+    for vid, v in (e.get("vods") or {}).items():
+        for i in v.get("ideas") or []:
+            if i is not excepto and i.get("publicar_en") and i.get("estado") in ("en_cola", "programada"):
+                out[i["publicar_en"]] = i["titulo"]
+    for p in programados or []:
+        if p.get("publicar_en") and (not excepto or p.get("titulo", "").split(" | ")[0] != excepto.get("titulo")):
+            out.setdefault(p["publicar_en"], p.get("titulo", ""))
+    return out
+
+
+def texto_cola(e, programados):
+    filas = {}
+    for p in programados or []:
+        if p.get("publicar_en"):
+            filas[(p["publicar_en"], p["titulo"].split(" | ")[0])] = f"https://youtu.be/{p['id']}"
+    for v in (e.get("vods") or {}).values():
+        for i in v.get("ideas") or []:
+            if i.get("estado") == "en_cola":
+                filas.setdefault((i.get("publicar_en") or "", i["titulo"]), "⏳ montándose")
+    if not filas:
+        return "📭 No hay nada programado."
+    lineas = ["📅 Programado (hora de España):"]
+    for (cuando, titulo), extra in sorted(filas.items()):
+        lineas.append(f"• {bonito(cuando) if cuando else 'ya'} — {titulo}\n   {extra}")
+    if programados is None:
+        lineas.append("(YouTube no ha contestado: solo veo lo que tengo apuntado)")
+    return "\n".join(lineas)
+
+
+def atender(e, textos, ahora=None, programados=None):
+    """Aplica las órdenes al estado. Devuelve las respuestas para Telegram.
+    `programados`: lo que YouTube tiene programado [{id, titulo, publicar_en}], si se pudo leer."""
     respuestas = []
     vod_id = e.get("ideas_vod")
     v = (e.get("vods") or {}).get(vod_id) if vod_id else None
@@ -343,6 +401,20 @@ def atender(e, textos, ahora=None):
         if orden == "directo":
             e["pedido_directo"] = datos
             continue
+        if orden == "cola":
+            respuestas.append(texto_cola(e, programados))
+            continue
+        if orden == "personajes":
+            g = e.get("personajes") or {}
+            respuestas.append("👥 Personajes que conozco: " + (", ".join(f"{k}" + (f" ({d})" if d else "") for k, d in g.items())
+                                                              or "ninguno todavía") + "\nAñade: /personaje Halifax: jefe del muelle")
+            continue
+        if orden == "personaje":
+            nombre, que = datos
+            e.setdefault("personajes", {})[nombre] = que
+            respuestas.append(f"👤 Apuntado: {nombre}" + (f" — {que}" if que else "")
+                              + ". Saldrá en los títulos cuando se le nombre en el tramo y cuadre con lo que se ve.")
+            continue
         if not ideas:
             respuestas.append("No hay ideas pendientes: llegarán cuando acabe el próximo directo.")
             continue
@@ -350,7 +422,7 @@ def atender(e, textos, ahora=None):
             respuestas.append(mensaje_ideas(vod_id, v.get("titulo", ""), list(ideas.values())))
         elif orden == "subir":
             hechas = []
-            datos, titulo_nuevo = datos
+            datos, titulo_nuevo, igual = datos
             if titulo_nuevo:
                 from .seleccion import palabras_prohibidas
                 n = datos[0][0][0]
@@ -373,8 +445,13 @@ def atender(e, textos, ahora=None):
                     elif i.get("estado") in ("subida", "programada"):
                         respuestas.append(f"ℹ️ La {n} ya está subida: https://youtu.be/{i.get('youtube')}")
                     else:
+                        choque = _ocupadas(e, programados, excepto=i).get(cuando) if cuando else None
+                        if choque and not igual:
+                            respuestas.append(f"⚠️ El {bonito(cuando)} ya sale «{choque}». No subo la {n}: "
+                                              f"elige otra hora, o escribe /subir {n} {cuando_txt} igual")
+                            continue
                         i.update(estado="en_cola", publicar_en=cuando)
-                        hechas.append(f"{n} ({bonito(cuando)})")
+                        hechas.append(f"{n} ({bonito(cuando)})" + (" — coincide con otro, como pediste" if choque else ""))
             if hechas:
                 respuestas.append("⏳ Monto y reviso: " + ", ".join(hechas) + ". Te aviso con el enlace.")
         elif orden == "no":
@@ -397,6 +474,20 @@ def atender(e, textos, ahora=None):
                 respuestas.append(f"✏️ Título de la {n}: «{titulo}»")
             else:
                 respuestas.append(f"⚠️ No hay idea {n}.")
+        elif orden == "cancelar":
+            for n in datos:
+                i = ideas.get(n)
+                if not i:
+                    respuestas.append(f"⚠️ No hay idea {n}.")
+                elif i.get("estado") in ("subida", "programada"):
+                    respuestas.append(f"ℹ️ La {n} ya está en YouTube; para quitarla bórrala en YouTube Studio: "
+                                      f"https://studio.youtube.com/video/{i.get('youtube')}/edit")
+                elif i.get("estado") in ("en_cola", "frenada"):
+                    i["estado"] = "propuesta"
+                    i.pop("publicar_en", None)
+                    respuestas.append(f"↩️ La {n} sale de la cola; sigue en la lista por si la quieres luego.")
+                else:
+                    respuestas.append(f"ℹ️ La {n} no estaba en la cola.")
         elif orden == "forzar":
             for n in datos:
                 i = ideas.get(n)

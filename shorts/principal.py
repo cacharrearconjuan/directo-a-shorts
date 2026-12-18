@@ -10,7 +10,7 @@ import subprocess
 from datetime import timedelta
 
 from . import estado as est
-from . import ia, ordenes, montaje, perfiles, seleccion, telegram, twitch, youtube
+from . import ia, ordenes, montaje, perfiles, red, seleccion, telegram, twitch, youtube
 
 # «senales» (OpenCV y numpy) se importa solo al analizar: «mirar» y «marcar» corren sin dependencias.
 
@@ -122,7 +122,24 @@ def leer_ordenes(conf, ruta_estado):
         salida_github("montar", "no")
         return
     print(f"[ordenes] {len(textos)} órdenes nuevas")
-    respuestas = ordenes.atender(e, textos)
+    _latido(e)
+    lat = e.setdefault("latido", {})
+    hace_falta_yt = any(_orden_de(t) in ("subir", "cola") for t in textos)
+    toca_revisar = (est.fecha(lat.get("youtube")) or est.ahora() - timedelta(days=1)) < est.ahora() - timedelta(minutes=55)
+    programados = None
+    if hace_falta_yt or toca_revisar:
+        subidas = _subidas_youtube()
+        if subidas is not None:
+            lat["youtube"] = est.iso(est.ahora())
+            _avisar_bloqueos(e, subidas)
+            if youtube.CADUCA_EN and int(youtube.CADUCA_EN) < 3 * 86400 and not lat.get("aviso_token"):
+                ordenes.mandar(f"⚠️ El permiso de YouTube caduca en {int(youtube.CADUCA_EN) // 3600} horas (se creó con el "
+                               "proyecto en «Prueba»). Pasa «Autorizar YouTube.bat» en el Windows y pon el token nuevo "
+                               "en YT_REFRESH_TOKEN; con el proyecto ya «En producción», el nuevo no caduca.")
+                lat["aviso_token"] = est.iso(est.ahora())
+            programados = [x for x in subidas if x["privacidad"] == "private" and x["publicar_en"]
+                           and est.fecha(x["publicar_en"]) and est.fecha(x["publicar_en"]) > est.ahora()]
+    respuestas = ordenes.atender(e, textos, programados=programados)
     tg["offset"] = siguiente
     est.guardar(e, ruta_estado)
     for r in respuestas:
@@ -133,13 +150,18 @@ def leer_ordenes(conf, ruta_estado):
         info = twitch.canal(conf["twitch"], n=10)
         vod, motivo = ordenes.buscar_directo(pedido, info["vods"])
         if vod:
-            procesar_vod = vod["id"]
-            v = e["vods"].get(procesar_vod)
-            if v:
-                for k in ("momentos", "reserva", "siguiente", "error"):   # las ideas de antes se quedan
-                    v.pop(k, None)
-                v.update(estado="pendiente", intentos=0)
-            ordenes.mandar(f"⏳ Me pongo con «{vod['titulo']}». Te mando 5 ideas con sus vídeos en unos 30-40 min.")
+            v = est.entrada(e, vod)
+            for k in ("momentos", "reserva", "siguiente", "error"):   # las ideas de antes se quedan
+                v.pop(k, None)
+            v["intentos"] = 0
+            # Va en un trabajo aparte para que /subir, /cola… no esperen los 30-40 min del análisis.
+            if lanzar_directo(vod["id"]):
+                est.marcar(v, "pedido")
+            else:
+                est.marcar(v, "pendiente")
+                procesar_vod = vod["id"]                    # sin poder lanzarlo aparte: aquí mismo
+            ordenes.mandar(f"⏳ Me pongo con «{vod['titulo']}». Te mando 5 ideas con sus vídeos en unos 30-40 min. "
+                           "Mientras, puedes seguir mandando órdenes.")
         else:
             ordenes.mandar(f"⚠️ /directo {pedido}: {motivo}. Twitch guarda estos:\n"
                            f"{ordenes.lista_directos(info['vods'])}\n"
@@ -149,6 +171,79 @@ def leer_ordenes(conf, ruta_estado):
     salida_github("montar", "si" if cola else "no")
     salida_github("vod", vod_id or "")
     salida_github("procesar", procesar_vod)
+
+
+def _orden_de(texto):
+    try:
+        r = ordenes.interpretar(texto)
+    except ordenes.FechaMal:
+        return None
+    return r[0] if r else None
+
+
+def _subidas_youtube():
+    if not os.environ.get("YT_REFRESH_TOKEN"):
+        return None
+    try:
+        acceso = youtube.token_acceso()
+    except Exception as ex:                         # sin YouTube, las órdenes siguen
+        print(f"[ordenes] YouTube no contesta: {type(ex).__name__}")
+        if "invalid_grant" in str(ex) and not getattr(_subidas_youtube, "avisado", False):
+            ordenes.mandar("⚠️ Google ha caducado el permiso de YouTube: no puedo subir Shorts. Hay que pasar "
+                           "«Autorizar YouTube.bat» en el Windows y poner el token nuevo en YT_REFRESH_TOKEN.")
+            _subidas_youtube.avisado = True
+        return None
+    if youtube.CADUCA_EN:
+        print(f"[ordenes] el permiso de YouTube caduca en {int(youtube.CADUCA_EN) // 3600} h")
+    try:
+        return youtube.listar_subidas(acceso)
+    except Exception as ex:
+        print(f"[ordenes] YouTube no contesta: {type(ex).__name__}")
+        return None
+
+
+def _avisar_bloqueos(e, subidas):
+    """Avisa una vez por vídeo si YouTube lo ha rechazado o restringido (p. ej. Content ID)."""
+    vistos = e.setdefault("avisos_yt", [])
+    for x in subidas:
+        if x["bloqueo"] and x["id"] not in vistos:
+            cuando = f" (sale el {ordenes.bonito(x['publicar_en'])})" if x.get("publicar_en") else ""
+            ordenes.mandar(f"⚠️ YouTube ha puesto problemas a «{x['titulo']}»{cuando}: {x['bloqueo']}"
+                           + (" — dura más de 60 s, puede ser Content ID" if x["segundos"] > 60 else "")
+                           + f".\nMíralo en Studio: https://studio.youtube.com/video/{x['id']}/edit")
+            vistos.append(x["id"])
+    e["avisos_yt"] = vistos[-60:]
+
+
+def _latido(e):
+    """cron-job.org lanza las rondas cada 10 min; si deja de hacerlo, la ronda de respaldo de GitHub avisa."""
+    lat = e.setdefault("latido", {})
+    de = os.environ.get("RONDA_DE", "")
+    if de == "ronda":
+        lat["cron"] = est.iso(est.ahora())
+        if lat.pop("avisado", None):
+            ordenes.mandar("✅ cron-job.org vuelve a lanzar las rondas: las órdenes se atienden otra vez en ~10 min.")
+    elif de == "schedule":
+        ultimo = est.fecha(lat.get("cron"))
+        if ultimo and est.ahora() - ultimo > timedelta(minutes=90) and not lat.get("avisado"):
+            minutos = int((est.ahora() - ultimo).total_seconds() // 60)
+            ordenes.mandar(f"⚠️ cron-job.org lleva {minutos} min sin lanzar las rondas. Las órdenes pueden "
+                           "tardar horas hasta que vuelva. Mira en cron-job.org si el trabajo «Shorts Directo» "
+                           "da error (si es 401, el token de GitHub ha caducado).")
+            lat["avisado"] = est.iso(est.ahora())
+
+
+def lanzar_directo(vod_id):
+    """Lanza el trabajo «directo» del workflow (con el GITHUB_TOKEN del propio trabajo)."""
+    token, repo = os.environ.get("GH_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", "")
+    if not (token and repo):
+        return False
+    r = red.pedir(f"https://api.github.com/repos/{repo}/actions/workflows/shorts.yml/dispatches",
+                  cabeceras={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+                  datos={"ref": os.environ.get("GITHUB_REF_NAME") or "main",
+                         "inputs": {"modo": "directo", "vod": str(vod_id)}}, timeout=30)
+    print(f"[ordenes] trabajo aparte para {vod_id}: HTTP {r.status}")
+    return r.status == 204
 
 
 def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
@@ -316,10 +411,12 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         try:
             ultimo_intento = v["intentos"] >= conf.get("max_intentos", 8)
             fotograma = _fotogramas(vod_id)
-            conf_sel = conf
+            # Glosario: los de config.json más los que Juan enseña con /personaje
+            conf_sel = dict(conf, personajes={**(conf.get("personajes") or {}), **(e.get("personajes") or {})})
             if modo_ideas:
-                conf_sel = dict(conf, shorts_por_directo=conf.get("ideas_por_directo", 7))
-                conf_sel["vision"] = dict(conf.get("vision") or {}, max_revisiones=conf.get("ideas_por_directo", 7) + 5)
+                conf_sel["shorts_por_directo"] = conf.get("ideas_por_directo", 7)
+                conf_sel["vision"] = dict(conf.get("vision") or {}, max_revisiones=max(
+                    (conf.get("vision") or {}).get("max_revisiones", 6), conf.get("ideas_por_directo", 7) + 5))
             elegidos, reserva, informe = seleccion.elegir_momentos(
                 vod, analisis, perfil, etiqueta, conf_sel, {}, registro, cobertura=0.01 if ultimo_intento else None,
                 fotograma=fotograma, gustos=ordenes.texto_gustos(e))
@@ -700,8 +797,11 @@ def diagnostico(conf):
 
     def subidas():
         lista = youtube.listar_subidas(youtube.token_acceso())
-        for vid, t, priv, cuando, dur in lista:
-            print(f"   {vid} · {priv} · {cuando or '-'} · {dur} · {t[:70]}")
+        print("   permiso de YouTube: " + (f"CADUCA en {int(youtube.CADUCA_EN) // 3600} h (creado en modo «Prueba»)"
+                                           if youtube.CADUCA_EN else "sin caducidad (proyecto en producción)"))
+        for x in lista:
+            print(f"   {x['id']} · {x['privacidad']} · {x['publicar_en'] or '-'} · {x['duracion']} · "
+                  f"{x['titulo'][:70]}" + (f" · ⚠️ {x['bloqueo']}" if x['bloqueo'] else ""))
         return f"{len(lista)} subidas"
     ok &= _probar("YouTube (últimas subidas)", subidas)
 

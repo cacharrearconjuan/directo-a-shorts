@@ -12,7 +12,7 @@ import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 
-TERMINADOS = {"hecho", "sin_momentos", "error", "omitido", "ideas"}
+TERMINADOS = {"hecho", "sin_momentos", "error", "omitido", "ideas", "pedido"}   # «pedido»: lo lleva el trabajo de /directo
 
 
 def ahora():

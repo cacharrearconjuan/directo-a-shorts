@@ -100,7 +100,11 @@ def comprobar_cliente():
     raise FalloYouTube(f"respuesta inesperada de Google ({r.status} {err})")
 
 
+CADUCA_EN = None   # segundos que le quedan al token de refresco, si Google lo dice (proyecto en «Prueba»)
+
+
 def token_acceso(cred=None):
+    global CADUCA_EN
     cred = cred or credenciales()
     if not cred:
         raise FalloYouTube("faltan los secretos YT_CLIENT_ID, YT_CLIENT_SECRET o YT_REFRESH_TOKEN")
@@ -118,6 +122,7 @@ def token_acceso(cred=None):
                                "Si el proyecto de Google Cloud está en modo «Prueba», caduca a los 7 días: "
                                "ponlo «En producción» y vuelve a sacar el token")
         raise FalloYouTube(f"no se pudo renovar el acceso ({motivo})")
+    CADUCA_EN = j.get("refresh_token_expires_in")
     return j["access_token"]
 
 
@@ -223,16 +228,40 @@ def _motivo(r):
 
 
 
-def listar_subidas(acceso, n=15):
-    """[(id, título, privacidad, publishAt, duración ISO)] de las últimas subidas (diagnóstico)."""
+def listar_subidas(acceso, n=20):
+    """Últimas subidas del canal: [{id, titulo, privacidad, publicar_en, duracion, segundos, bloqueo}].
+    `bloqueo`: texto si YouTube lo ha rechazado o restringido por países (Content ID…), si no "".
+    Gasta 3 unidades de cuota."""
     cab = {"Authorization": "Bearer " + acceso}
     r = red.pedir(f"{API}/channels?part=contentDetails&mine=true", cabeceras=cab, timeout=30)
+    if not r.ok:
+        raise FalloYouTube(f"no se pudo leer el canal ({_motivo(r)})")
     lista = r.json()["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
     r = red.pedir(f"{API}/playlistItems?part=snippet&maxResults={n}&playlistId={lista}", cabeceras=cab, timeout=30)
+    if not r.ok:
+        raise FalloYouTube(f"no se pudieron leer las subidas ({_motivo(r)})")
     ids = [((it.get("snippet") or {}).get("resourceId") or {}).get("videoId") for it in r.json().get("items") or []]
     ids = [i for i in ids if i]
     if not ids:
         return []
     r = red.pedir(f"{API}/videos?part=snippet,status,contentDetails&id={','.join(ids)}", cabeceras=cab, timeout=30)
-    return [(v["id"], v["snippet"]["title"], v["status"].get("privacyStatus"), v["status"].get("publishAt"),
-             v["contentDetails"].get("duration")) for v in r.json().get("items") or []]
+    if not r.ok:
+        raise FalloYouTube(f"no se pudieron leer los vídeos ({_motivo(r)})")
+    out = []
+    for v in r.json().get("items") or []:
+        st, cd = v.get("status") or {}, v.get("contentDetails") or {}
+        dur = cd.get("duration") or ""
+        m = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", dur)
+        segundos = (int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + int(m.group(3) or 0)) if m else 0
+        bloqueo = ""
+        if st.get("uploadStatus") in ("rejected", "failed"):
+            bloqueo = f"rechazado ({st.get('rejectionReason') or st.get('failureReason') or 'sin motivo'})"
+        rr = cd.get("regionRestriction") or {}
+        if rr.get("blocked"):
+            bloqueo = bloqueo or f"bloqueado en {len(rr['blocked'])} países"
+        elif "allowed" in rr:
+            bloqueo = bloqueo or f"solo visible en {len(rr['allowed'])} países"
+        out.append({"id": v["id"], "titulo": (v.get("snippet") or {}).get("title", ""),
+                    "privacidad": st.get("privacyStatus"), "publicar_en": st.get("publishAt"),
+                    "duracion": dur, "segundos": segundos, "bloqueo": bloqueo})
+    return out
