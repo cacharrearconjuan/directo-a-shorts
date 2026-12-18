@@ -293,7 +293,8 @@ def listar_subidas(acceso, n=20):
     ids = [i for i in ids if i]
     if not ids:
         return []
-    r = red.pedir(f"{API}/videos?part=snippet,status,contentDetails&id={','.join(ids)}", cabeceras=cab, timeout=30)
+    r = red.pedir(f"{API}/videos?part=snippet,status,contentDetails,liveStreamingDetails&id={','.join(ids)}",
+                  cabeceras=cab, timeout=30)
     if not r.ok:
         raise FalloYouTube(f"no se pudieron leer los vídeos ({_motivo(r)})")
     out = []
@@ -315,5 +316,7 @@ def listar_subidas(acceso, n=20):
             bloqueo = bloqueo or f"no se ve en España (solo en {len(perm)} países)"
         out.append({"id": v["id"], "titulo": (v.get("snippet") or {}).get("title", ""),
                     "privacidad": st.get("privacyStatus"), "publicar_en": st.get("publishAt"),
-                    "duracion": dur, "segundos": segundos, "bloqueo": bloqueo})
+                    "duracion": dur, "segundos": segundos, "bloqueo": bloqueo,
+                    "directo": bool(v.get("liveStreamingDetails")),
+                    "publicado": (v.get("snippet") or {}).get("publishedAt")})
     return out

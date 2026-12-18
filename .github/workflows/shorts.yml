@@ -6,7 +6,7 @@ on:
       modo:
         description: "Qué hacer"
         type: choice
-        options: [ronda, ordenes, ideas, directo, prueba, diagnostico, proxy]
+        options: [ronda, ordenes, ideas, directo, largo, prueba, diagnostico, proxy]
         default: ronda
       vod:
         description: "Prueba, ideas o directo: id del VOD de Twitch (en prueba, vacío = el último terminado)"
@@ -42,7 +42,7 @@ permissions:
 # Las rondas no se solapan (una puede tardar más de una hora). Prueba y diagnóstico van aparte, y
 # también /directo (30-40 min), para que las órdenes no le esperen: al guardar, el estado se mezcla.
 concurrency:
-  group: ${{ inputs.modo == 'directo' && format('shorts-directo-{0}', inputs.vod) || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico' || inputs.modo == 'proxy') && 'shorts-manual' || 'shorts') }}
+  group: ${{ (inputs.modo == 'directo' || inputs.modo == 'largo') && format('shorts-{0}-{1}', inputs.modo, inputs.vod) || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico' || inputs.modo == 'proxy') && 'shorts-manual' || 'shorts') }}
   cancel-in-progress: false
 
 jobs:
@@ -183,6 +183,7 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
         run: python3 -m shorts ordenes --estado _estado/estado.json
       - name: Guardar el estado (órdenes leídas)
         env:
@@ -249,6 +250,7 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
         run: python -m shorts ordenes-montar --estado _estado/estado.json --trabajo trabajo
       - name: Guardar el estado
         if: always()
@@ -347,6 +349,92 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: directo-${{ inputs.vod }}-${{ github.run_id }}
+          path: trabajo/salida/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # Vídeo largo nuevo de Cacharrear con Juan (o /video): ideas de Shorts, aparte de las rondas.
+  largo:
+    if: github.event_name == 'workflow_dispatch' && inputs.modo == 'largo' && inputs.vod != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    env:
+      PYTHONUNBUFFERED: "1"
+      SHORTS_CACHE: _cache
+      VOD: ${{ inputs.vod }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Traer el estado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash herramientas/estado.sh traer
+      - name: Análisis guardado de otra vez (caché de Actions, no pública)
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: _cache
+          key: analisis-yt:${{ inputs.vod }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Instalar ffmpeg, tesseract y librerías
+        timeout-minutes: 20
+        run: bash herramientas/instalar.sh
+      - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte)
+        id: tsproxy
+        continue-on-error: true
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:github
+      - name: Dirección del proxy (si no, se usa Twitch)
+        if: steps.tsproxy.outcome == 'success'
+        run: |
+          IP=$(tailscale ip -4 omv-yt-proxy 2>/dev/null | head -1)
+          if [ -n "$IP" ]; then echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"; else echo "sin proxy: Twitch"; fi
+      - name: Sacar ideas del vídeo largo
+        timeout-minutes: 120
+        env:
+          SUPER_IA_URL: ${{ secrets.SUPER_IA_URL }}
+          SUPER_IA_KEY: ${{ secrets.SUPER_IA_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
+        run: python -m shorts largo --vod "$VOD" --estado _estado/estado.json --trabajo trabajo
+      - name: Si falla, avisar por Telegram
+        if: failure()
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
+        run: python3 -c "from shorts import ordenes; ordenes.mandar('⚠️ 🔧 No pude sacar las ideas del vídeo largo. Vuelve a pedirlo con /video en un rato.')"
+      - name: Guardar el análisis en la caché
+        if: always() && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: _cache
+          key: analisis-yt:${{ inputs.vod }}
+      - name: Guardar el estado (mezclado con lo que hayan hecho las rondas)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash herramientas/estado.sh guardar
+      - name: Vídeos de las ideas (artefacto, 14 días)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: largo-${{ inputs.vod }}-${{ github.run_id }}
           path: trabajo/salida/
           retention-days: 14
           if-no-files-found: ignore

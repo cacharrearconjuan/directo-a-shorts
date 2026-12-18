@@ -41,6 +41,7 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "/ideas — vuelve a mandar la lista\n"
          "/directo 20 — saca 5 ideas del directo que lleva «#20» en el título\n"
          "/directo último · /directo 13/12 — el último directo, o el de ese día\n"
+         "/video último · /video <enlace> — ideas de un vídeo largo de Cacharrear con Juan 🔧\n"
          "(Twitch guarda los directos 7 días)")
 
 
@@ -55,6 +56,8 @@ def hms(s):
 
 def enlace_twitch(vod_id, t):
     t = max(0, int(t))
+    if str(vod_id).startswith("yt:"):                # vídeo largo del canal principal
+        return f"https://youtu.be/{str(vod_id)[3:]}?t={t}"
     return f"https://www.twitch.tv/videos/{vod_id}?t={t // 3600}h{t % 3600 // 60:02d}m{t % 60:02d}s"
 
 
@@ -212,6 +215,8 @@ def interpretar(texto):
         if len(nombre) > 40:
             raise FechaMal("ejemplo: /personaje Halifax: jefe del muelle")
         return "personaje", (nombre, que.strip()[:120])
+    if orden in ("video", "largo"):
+        return "video", (resto.strip()[:200] or "último")
     if orden == "directo":
         if not resto:
             raise FechaMal("ejemplo: /directo 20 · /directo último · /directo 13/12")
@@ -421,6 +426,9 @@ def atender(e, textos, ahora=None, programados=None):
             continue
         if orden == "directo":
             e["pedido_directo"] = datos
+            continue
+        if orden == "video":
+            e["pedido_video"] = datos
             continue
         if orden == "cola":
             respuestas.append(texto_cola(e, programados))

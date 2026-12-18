@@ -10,7 +10,7 @@ import subprocess
 from datetime import timedelta
 
 from . import estado as est
-from . import fuente, ia, ordenes, montaje, perfiles, red, seleccion, telegram, twitch, youtube
+from . import fuente, ia, largos, ordenes, montaje, perfiles, red, seleccion, telegram, twitch, youtube
 
 # «senales» (OpenCV y numpy) se importa solo al analizar: «mirar» y «marcar» corren sin dependencias.
 
@@ -168,11 +168,50 @@ def leer_ordenes(conf, ruta_estado):
             ordenes.mandar(f"⚠️ /directo {pedido}: {motivo}. Twitch guarda estos:\n"
                            f"{ordenes.lista_directos(info['vods'])}\n"
                            "Escribe /directo y el número que lleva tras «#», /directo último o /directo 13/12.")
+    _videos_largos(e)
     est.guardar(e, ruta_estado)
     vod_id, cola = ordenes.en_cola(e)
     salida_github("montar", "si" if cola else "no")
     salida_github("vod", vod_id or "")
     salida_github("procesar", procesar_vod)
+
+
+def _videos_largos(e):
+    """Vídeos largos nuevos de Cacharrear con Juan (cada 30 min) y los pedidos con /video."""
+    if not largos.credenciales():
+        e.pop("pedido_video", None)
+        return
+    lat = e.setdefault("latido", {})
+    pedido = e.pop("pedido_video", None)
+    toca = (est.fecha(lat.get("principal")) or est.ahora() - timedelta(days=1)) < est.ahora() - timedelta(minutes=29)
+    if not (pedido or toca):
+        return
+    try:
+        token = largos.acceso()
+        lista = [] if not toca else largos.nuevos(e, cargar_conf(), token)
+        lat["principal"] = est.iso(est.ahora())
+        if pedido:
+            todos = [x for x in youtube.listar_subidas(token, n=25) if not x.get("directo") and x["segundos"] >= 60]
+            m = re.search(r"(?:v=|youtu\.be/|shorts/)?([A-Za-z0-9_-]{11})\b", pedido)
+            if pedido.lower().startswith(("ultimo", "último")):
+                elegido = todos[:1]
+            else:
+                elegido = [x for x in todos if m and x["id"] == m.group(1)] or (
+                    [{"id": m.group(1), "titulo": "", "segundos": 0}] if m else [])
+            if not elegido:
+                ordenes.mandar(f"⚠️ /video {pedido}: no encuentro ese vídeo en Cacharrear con Juan.")
+            lista += [x for x in elegido if x["id"] not in {y["id"] for y in lista}]
+    except Exception as ex:                         # sin YouTube del canal principal, lo demás sigue
+        print(f"[largos] no pude mirar el canal principal: {type(ex).__name__}")
+        return
+    for video in lista:
+        v = largos.entrada(e, video)
+        for k in ("momentos", "reserva", "siguiente", "error"):
+            v.pop(k, None)
+        if lanzar_directo(video["id"], modo="largo") is not False:
+            est.marcar(v, "pedido", pedido_en=est.iso(est.ahora()))
+            ordenes.mandar(f"⏳ 🔧 Vídeo nuevo en Cacharrear con Juan: «{video.get('titulo') or video['id']}». "
+                           "Te mando ideas de Shorts en unos minutos.")
 
 
 def _orden_de(texto):
@@ -239,7 +278,8 @@ def _pedidos_colgados(e, minutos=170):
                 est.marcar(v, "error", error="el trabajo de /directo no terminó")
                 v.pop("pedido_en", None)
                 ordenes.mandar(f"⚠️ No llegué a sacar las ideas de «{v.get('titulo', vid)}». "
-                               "Vuelve a pedirlo con /directo cuando quieras.")
+                               + ("Vuelve a pedirlo con /video cuando quieras." if largos.es_largo(vid)
+                                  else "Vuelve a pedirlo con /directo cuando quieras."))
 
 
 def _latido(e):
@@ -262,15 +302,15 @@ def _latido(e):
             lat["avisado"] = est.iso(est.ahora())
 
 
-def lanzar_directo(vod_id):
-    """Lanza el trabajo «directo» del workflow (con el GITHUB_TOKEN del propio trabajo)."""
+def lanzar_directo(vod_id, modo="directo"):
+    """Lanza el trabajo «directo» (o «largo») del workflow (con el GITHUB_TOKEN del propio trabajo)."""
     token, repo = os.environ.get("GH_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", "")
     if not (token and repo):
         return False
     r = red.pedir(f"https://api.github.com/repos/{repo}/actions/workflows/shorts.yml/dispatches",
                   cabeceras={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
                   datos={"ref": os.environ.get("GITHUB_REF_NAME") or "main",
-                         "inputs": {"modo": "directo", "vod": str(vod_id)}}, timeout=30)
+                         "inputs": {"modo": modo, "vod": str(vod_id)}}, timeout=30)
     print(f"[ordenes] trabajo aparte para {vod_id}: HTTP {r.status}")
     if r.status == 204:
         return True
@@ -280,7 +320,10 @@ def lanzar_directo(vod_id):
 def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
     """Monta, revisa y sube (o programa) las ideas que Juan ha pedido con /subir, de todos los directos."""
     for vid in ordenes.vods_en_cola(est.cargar(ruta_estado)):
-        _montar_vod(conf, ruta_estado, trabajo, vid, registro)
+        if largos.es_largo(vid):
+            largos.montar(conf, ruta_estado, trabajo, vid, registro, fallo=_fallo_idea)
+        else:
+            _montar_vod(conf, ruta_estado, trabajo, vid, registro)
 
 
 def _fallo_idea(idea, que, detalle):

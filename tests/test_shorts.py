@@ -952,3 +952,44 @@ class TestFuenteYouTube(unittest.TestCase):
             self.assertEqual(u["fuente"], "twitch")
         finally:
             twitch.urls_hls = viejo
+
+
+class TestLargos(unittest.TestCase):
+    def test_enlaces_y_orden_video(self):
+        from shorts import ordenes as o, largos
+        self.assertEqual(o.enlace_twitch("yt:qBd27RUu-D4", 125), "https://youtu.be/qBd27RUu-D4?t=125")
+        self.assertEqual(o.interpretar("/video último"), ("video", "último"))
+        self.assertEqual(o.interpretar("/video"), ("video", "último"))
+        e = {"vods": {}}
+        o.atender(e, ["/video https://youtu.be/qBd27RUu-D4"])
+        self.assertEqual(e["pedido_video"], "https://youtu.be/qBd27RUu-D4")
+        self.assertTrue(largos.es_largo("yt:abc"))
+
+    def test_nuevos_primera_vez_no_procesa_el_catalogo(self):
+        from shorts import largos, youtube
+        viejo = youtube.listar_subidas
+        lista = [{"id": "A", "privacidad": "public", "directo": False, "segundos": 700, "titulo": "A"},
+                 {"id": "B", "privacidad": "public", "directo": True, "segundos": 7000, "titulo": "GTA"}]
+        youtube.listar_subidas = lambda tok, n=15: list(lista)
+        try:
+            e = {}
+            self.assertEqual(largos.nuevos(e, {}, "tok"), [])
+            lista.insert(0, {"id": "C", "privacidad": "public", "directo": False, "segundos": 400, "titulo": "C"})
+            self.assertEqual([x["id"] for x in largos.nuevos(e, {}, "tok")], ["C"])
+            self.assertEqual(largos.nuevos(e, {}, "tok"), [])
+        finally:
+            youtube.listar_subidas = viejo
+
+    def test_elegir_limita_y_no_solapa(self):
+        from shorts import largos, ia
+        viejo = ia.pedir
+        ia.pedir = lambda conf, s, t, ctx, validar=None: {"momentos": [
+            {"inicio": "1:00", "fin": "1:50", "titulo": "Instalo AtlasOS en 5 minutos", "gancho": "g"},
+            {"inicio": "1:30", "fin": "2:10", "titulo": "Solapado", "gancho": "g"},
+            {"inicio": "5:00", "fin": "8:00", "titulo": "Demasiado largo", "gancho": "g"}]}
+        try:
+            m = largos.elegir({"duracion": {"min": 30, "max": 90}}, {"segundos": 700, "titulo": "x"},
+                              [(0, 5, "hola")], {}, lambda *_: None)
+        finally:
+            ia.pedir = viejo
+        self.assertEqual([(x["inicio"], x["fin"]) for x in m], [(60.0, 110.0), (300.0, 390.0)])
