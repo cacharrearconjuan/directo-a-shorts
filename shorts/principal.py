@@ -1007,6 +1007,7 @@ def diagnostico(conf):
                     por_que = ""
                 raise RuntimeError(f"@{yo.get('username')} no ve el canal de avisos (HTTP {c.status}: {por_que[:120]}); "
                                    "comprueba que sigue de administrador")
-            return f"bot @{yo.get('username')} listo para leer órdenes del canal (/subir, /no…)"
+            titulo = ((c.json().get("result") or {}).get("title") or "?") if c.ok else "?"
+            return f"bot @{yo.get('username')} listo para leer órdenes en «{titulo}» (/subir, /no…)"
         _probar("Telegram (órdenes)", bot)
     return ok
