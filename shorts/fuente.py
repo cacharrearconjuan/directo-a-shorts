@@ -37,7 +37,9 @@ def _ytdlp(args, timeout):
            "--retries", "5", "--fragment-retries", "10", "--concurrent-fragments", "4", *args]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if p.returncode:
-        raise FalloFuente(((p.stderr or "") + (p.stdout or "")).strip()[-300:] or f"código {p.returncode}")
+        lineas = ((p.stderr or "") + "\n" + (p.stdout or "")).splitlines()
+        errores = [x for x in lineas if x.startswith("ERROR") or "rror" in x[:20]]
+        raise FalloFuente(" | ".join(errores[-3:])[:400] or (lineas[-1] if lineas else f"código {p.returncode}"))
 
 
 def _codec(archivo):
