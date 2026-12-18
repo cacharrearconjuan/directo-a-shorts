@@ -412,6 +412,12 @@ def atender(e, textos, ahora=None, programados=None):
     vod_id = e.get("ideas_vod")
     v = (e.get("vods") or {}).get(vod_id) if vod_id else None
     ideas = {i["n"]: i for i in (v or {}).get("ideas") or []}
+    # Un número que no está en el último vídeo se busca en los demás (lotes de vídeos largos: 21-25…)
+    otros = sorted(((k, x) for k, x in (e.get("vods") or {}).items() if k != vod_id and x.get("ideas")),
+                   key=lambda kx: kx[1].get("actualizado") or "", reverse=True)
+    for _, x in otros:
+        for i in x["ideas"]:
+            ideas.setdefault(i["n"], i)
     for texto in textos:
         try:
             r = interpretar(texto)

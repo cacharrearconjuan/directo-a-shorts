@@ -6,7 +6,7 @@ on:
       modo:
         description: "Qué hacer"
         type: choice
-        options: [ronda, ordenes, ideas, directo, largo, prueba, diagnostico, proxy]
+        options: [ronda, ordenes, ideas, directo, largo, lote, prueba, diagnostico, proxy]
         default: ronda
       vod:
         description: "Prueba, ideas o directo: id del VOD de Twitch (en prueba, vacío = el último terminado)"
@@ -42,7 +42,7 @@ permissions:
 # Las rondas no se solapan (una puede tardar más de una hora). Prueba y diagnóstico van aparte, y
 # también /directo (30-40 min), para que las órdenes no le esperen: al guardar, el estado se mezcla.
 concurrency:
-  group: ${{ (inputs.modo == 'directo' || inputs.modo == 'largo') && format('shorts-{0}-{1}', inputs.modo, inputs.vod) || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico' || inputs.modo == 'proxy') && 'shorts-manual' || 'shorts') }}
+  group: ${{ (inputs.modo == 'directo' || inputs.modo == 'largo' || inputs.modo == 'lote') && format('shorts-{0}-{1}', inputs.modo, inputs.vod) || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico' || inputs.modo == 'proxy') && 'shorts-manual' || 'shorts') }}
   cancel-in-progress: false
 
 jobs:
@@ -438,6 +438,39 @@ jobs:
           path: trabajo/salida/
           retention-days: 14
           if-no-files-found: ignore
+
+  # Lote a mano: los N vídeos largos más vistos de un año (vod=top7-2026) → un trabajo «largo» por vídeo.
+  lote:
+    if: github.event_name == 'workflow_dispatch' && inputs.modo == 'lote' && inputs.vod != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: write
+    env:
+      PYTHONUNBUFFERED: "1"
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Traer el estado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash herramientas/estado.sh traer
+      - name: Elegir los vídeos y lanzar sus trabajos
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VOD: ${{ inputs.vod }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
+        run: python3 -m shorts lote --vod "$VOD" --estado _estado/estado.json
+      - name: Guardar el estado
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash herramientas/estado.sh guardar
 
   prueba:
     if: github.event_name == 'workflow_dispatch' && inputs.modo == 'prueba'

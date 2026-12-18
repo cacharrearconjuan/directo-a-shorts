@@ -18,7 +18,7 @@ from . import principal
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="shorts")
     ap.add_argument("orden", choices=["mirar", "marcar", "procesar", "prueba", "diagnostico", "ordenes",
-                                      "ordenes-montar", "preparar", "largo"])
+                                      "ordenes-montar", "preparar", "largo", "lote"])
     ap.add_argument("--vod", default="", help="id del VOD de Twitch")
     ap.add_argument("--estado", default="_estado/estado.json")
     ap.add_argument("--trabajo", default="trabajo")
@@ -37,7 +37,10 @@ def main(argv=None):
         principal.montar_ordenes(conf, a.estado, a.trabajo)
     elif a.orden == "largo":
         from . import largos
-        largos.procesar(conf, a.estado, a.vod.strip().removeprefix("yt:"), a.trabajo)
+        vid, _, base = a.vod.strip().removeprefix("yt:").partition("@")   # «id@20»: ideas 21, 22…
+        largos.procesar(conf, a.estado, vid, a.trabajo, base=int(base or 0))
+    elif a.orden == "lote":
+        principal.lote_largos(conf, a.estado, a.vod.strip())
     elif a.orden == "preparar":
         principal.preparar_directo(a.estado, a.vod)
     elif a.orden == "marcar":

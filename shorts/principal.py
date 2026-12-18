@@ -214,6 +214,32 @@ def _videos_largos(e):
                            "Te mando ideas de Shorts en unos minutos.")
 
 
+def lote_largos(conf, ruta_estado, pedido):
+    """«top7-2026»: los 7 vídeos largos más vistos de 2026 del canal principal → un trabajo «largo»
+    por vídeo, cada uno con su decena de números (11-15, 21-25…). Lo pide Juan a mano."""
+    m = re.fullmatch(r"top(\d+)-(\d{4})", pedido)
+    if not m:
+        raise SystemExit("usa top7-2026")
+    n, anio = int(m.group(1)), int(m.group(2))
+    e = est.cargar(ruta_estado)
+    videos = largos.mas_vistos(largos.acceso(), anio, n)
+    lineas = [f"🔧 Los {len(videos)} vídeos de Cacharrear con Juan más vistos de {anio}. Saco ideas de cada uno; "
+              "cada vídeo lleva sus números (del 101 en adelante):"]
+    for k, x in enumerate(videos, 1):
+        v = largos.entrada(e, x)
+        previas = max((i["n"] for i in v.get("ideas") or []), default=0)
+        base = max(90 + 10 * k, previas)          # 101-105, 111-115… lejos de los números de los directos
+        lanzado = lanzar_directo(f"{x['id']}@{base}", modo="largo")
+        if lanzado is not False:
+            est.marcar(v, "pedido", pedido_en=est.iso(est.ahora()))
+        lineas.append(f"{base + 1}-{base + 5} · «{x['titulo'][:70]}» ({x['vistas']:,} visualizaciones)".replace(",", "."))
+        print(f"[lote] {x['id']} {x['vistas']} vistas → base {base}: {'lanzado' if lanzado else 'NO lanzado'}")
+        import time
+        time.sleep(45)                              # escalonados: menos 429 de subtítulos y menos carga al proxy
+    est.guardar(e, ruta_estado)
+    ordenes.mandar("\n".join(lineas) + "\n\nTe irán llegando las ideas con sus vídeos. Pide con su número: /subir 112 sábado 19:00")
+
+
 def _orden_de(texto):
     try:
         r = ordenes.interpretar(texto)

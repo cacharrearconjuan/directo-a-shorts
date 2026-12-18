@@ -68,6 +68,38 @@ def entrada(e, video):
     return v
 
 
+def mas_vistos(token, anio, n=7, minimo=180):
+    """Los n vídeos largos (no directos) del canal principal con más visualizaciones publicados en `anio`."""
+    cab = {"Authorization": "Bearer " + token}
+    r = red.pedir(f"{youtube.API}/channels?part=contentDetails&mine=true", cabeceras=cab, timeout=30)
+    lista = r.json()["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    ids, pagina = [], ""
+    while True:
+        r = red.pedir(f"{youtube.API}/playlistItems?part=contentDetails&maxResults=50&playlistId={lista}"
+                      + (f"&pageToken={pagina}" if pagina else ""), cabeceras=cab, timeout=30)
+        j = r.json() if r.ok else {}
+        items = j.get("items") or []
+        ids += [it["contentDetails"]["videoId"] for it in items
+                if str((it.get("contentDetails") or {}).get("videoPublishedAt", "")).startswith(str(anio))]
+        viejos = [it for it in items if str((it.get("contentDetails") or {}).get("videoPublishedAt", ""))[:4] < str(anio)]
+        pagina = j.get("nextPageToken")
+        if not pagina or len(viejos) == len(items) or len(ids) > 500:
+            break
+    datos = []
+    for k in range(0, len(ids), 50):
+        r = red.pedir(f"{youtube.API}/videos?part=snippet,statistics,contentDetails,liveStreamingDetails,status"
+                      f"&id={','.join(ids[k:k + 50])}", cabeceras=cab, timeout=30)
+        for v in (r.json().get("items") or []) if r.ok else []:
+            dur = (v.get("contentDetails") or {}).get("duration") or ""
+            m = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", dur)
+            seg = (int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + int(m.group(3) or 0)) if m else 0
+            if v.get("liveStreamingDetails") or seg < minimo or (v.get("status") or {}).get("privacyStatus") != "public":
+                continue
+            datos.append({"id": v["id"], "titulo": v["snippet"]["title"], "segundos": seg,
+                          "vistas": int((v.get("statistics") or {}).get("viewCount") or 0)})
+    return sorted(datos, key=lambda x: -x["vistas"])[:n]
+
+
 # --- Lo que se dice (subtítulos automáticos) ------------------------------------------------
 
 def _limpiar_vtt(texto):
@@ -190,7 +222,9 @@ def elegir(conf, v, frases, ctx, registro=print):
 
 # --- Procesar un vídeo nuevo (trabajo aparte, como /directo) --------------------------------
 
-def procesar(conf, ruta_estado, yt_id, trabajo, registro=print):
+def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
+    """`base`: en un lote de vídeos, la decena con la que se numeran sus ideas (111, 112… para el 2.º),
+    para que /subir 112 no se confunda con la 3 de otro vídeo."""
     from . import vision
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
     e = est.cargar(ruta_estado)
@@ -232,7 +266,7 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print):
     previas = v.get("ideas") or []
     nuevos_m = [m for m in momentos if not any(m["inicio"] < i["fin"] and i["inicio"] < m["fin"] for i in previas)]
     nuevas = ordenes.crear_ideas(nuevos_m, len(nuevos_m))
-    base = max((i["n"] for i in previas), default=0)
+    base = max(max((i["n"] for i in previas), default=0), base)
     for i in nuevas:
         i["n"] += base
     v["ideas"] = previas + nuevas
