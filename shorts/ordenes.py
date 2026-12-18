@@ -373,8 +373,17 @@ def atender(e, textos, ahora=None):
     return respuestas
 
 
-def en_cola(e):
-    vod_id = e.get("ideas_vod")
+def vods_en_cola(e):
+    return [vid for vid, v in (e.get("vods") or {}).items()
+            if any(i.get("estado") == "en_cola" for i in v.get("ideas") or [])]
+
+
+def en_cola(e, vod_id=None):
+    """(vod, ideas pedidas con /subir). Sin vod: el de las últimas ideas o, si no, cualquiera con cola
+    (una /subir de un directo anterior no se pierde aunque después se pida otro con /directo)."""
+    if not vod_id:
+        pendientes = vods_en_cola(e)
+        vod_id = e.get("ideas_vod") if e.get("ideas_vod") in pendientes else (pendientes[0] if pendientes else None)
     v = (e.get("vods") or {}).get(vod_id) if vod_id else None
     return vod_id, [i for i in (v or {}).get("ideas") or [] if i.get("estado") == "en_cola"]
 

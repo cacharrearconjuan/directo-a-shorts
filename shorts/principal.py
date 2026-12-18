@@ -152,10 +152,15 @@ def leer_ordenes(conf, ruta_estado):
 
 
 def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
-    """Monta, revisa y sube (o programa) las ideas que Juan ha pedido con /subir."""
+    """Monta, revisa y sube (o programa) las ideas que Juan ha pedido con /subir, de todos los directos."""
+    for vid in ordenes.vods_en_cola(est.cargar(ruta_estado)):
+        _montar_vod(conf, ruta_estado, trabajo, vid, registro)
+
+
+def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print):
     from . import vision
     e = est.cargar(ruta_estado)
-    vod_id, cola = ordenes.en_cola(e)
+    vod_id, cola = ordenes.en_cola(e, vod_id)
     if not cola:
         return
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
