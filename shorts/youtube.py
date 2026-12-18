@@ -71,6 +71,55 @@ def buscar_directo(titulo, creado, videos):
     return min(iguales, key=distancia)["id"]
 
 
+def alinear_directo(acceso, titulo, creado, videos):
+    """(id del vídeo de YouTube del mismo directo, desfase en s) para enlazar el segundo exacto.
+    t_youtube = t_twitch + desfase. Se usa la hora real de inicio de la emisión en YouTube
+    (liveStreamingDetails.actualStartTime) frente a la del VOD de Twitch; si el directo se partió en
+    varios vídeos con el mismo título, se elige el que contiene el momento. Gasta 1 unidad de cuota."""
+    objetivo = _normal(titulo)
+    ids = [v["id"] for v in videos if objetivo and _normal(v["titulo"]) == objetivo]
+    t0 = _fecha_iso(creado)
+    if not ids:
+        return []
+    if not t0:
+        return [(ids[0], None, 0)]
+    r = red.pedir(f"{API}/videos?part=liveStreamingDetails,contentDetails&id={','.join(ids[:20])}",
+                  cabeceras={"Authorization": "Bearer " + acceso}, timeout=30)
+    if not r.ok:
+        return [(ids[0], None, 0)]
+    tramos = []
+    for it in r.json().get("items") or []:
+        ini = _fecha_iso(((it.get("liveStreamingDetails") or {}).get("actualStartTime")))
+        m = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", (it.get("contentDetails") or {}).get("duration") or "")
+        dur = (int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + int(m.group(3) or 0)) if m else 0
+        if ini:
+            tramos.append((it["id"], ini, dur))
+    if not tramos:
+        return [(ids[0], None, 0)]
+    tramos.sort(key=lambda x: x[1])
+    return [(vid, (t0 - ini).total_seconds(), dur) for vid, ini, dur in tramos]
+
+
+def _fecha_iso(s):
+    try:
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00")) if s else None
+    except ValueError:
+        return None
+
+
+def enlace_en_directo(tramos, t):
+    """De los tramos de alinear_directo, el (id, segundo) que contiene el momento t de Twitch."""
+    if not tramos:
+        return None, None
+    for vid, desfase, dur in tramos:
+        if desfase is None:
+            continue
+        ty = t + desfase
+        if 0 <= ty <= (dur or 10 ** 9):
+            return vid, int(ty)
+    return tramos[0][0], None
+
+
 # --- Subida -----------------------------------------------------------------
 
 def credenciales():

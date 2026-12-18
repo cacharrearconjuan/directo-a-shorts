@@ -321,9 +321,7 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print):
             _fallo_idea(idea, "subir (YouTube)", ex)
         est.guardar(e, ruta_estado)
         return
-    if not v.get("yt_directo"):
-        v["yt_directo"] = youtube.buscar_directo(vod["titulo"], vod["creado"],
-                                                 youtube.videos_del_canal(conf["youtube_canal"]))
+    _alinear_youtube(conf, vod, v, acceso)
     urls = twitch.urls_hls(vod_id)
     for idea in cola:
         archivo = os.path.join(trabajo, "salida", f"idea_{vod_id}_{idea['n']}.mp4")
@@ -383,10 +381,46 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print):
 
 # --- procesar --------------------------------------------------------------------------
 
+def _alinear_youtube(conf, vod, v, acceso=None):
+    """Busca el vídeo de YouTube del mismo directo y el desfase con Twitch (una vez por directo)."""
+    if v.get("yt_tramos"):
+        return
+    try:
+        videos = youtube.videos_del_canal(conf["youtube_canal"])
+        acceso = acceso or youtube.token_acceso()
+        tramos = youtube.alinear_directo(acceso, vod["titulo"], vod["creado"], videos)
+    except Exception as ex:                         # sin el enlace exacto, el Short se sube igual
+        print(f"[youtube] no pude alinear el directo: {type(ex).__name__}")
+        tramos = []
+        if not v.get("yt_directo"):
+            v["yt_directo"] = youtube.buscar_directo(vod["titulo"], vod["creado"],
+                                                     youtube.videos_del_canal(conf["youtube_canal"]))
+    if tramos:
+        v["yt_tramos"] = [list(x) for x in tramos]
+        v["yt_directo"] = tramos[0][0]
+        print("[youtube] directo en YouTube: " + ", ".join(
+            f"{x[0]} (desfase {x[1]:+.0f} s)" if x[1] is not None else x[0] for x in tramos))
+
+
+def enlace_momento(v, t, antes=2):
+    """(texto, url) del directo de YouTube en el segundo t de Twitch (2 s antes, para no perder el inicio)."""
+    vid, ty = youtube.enlace_en_directo([tuple(x) for x in v.get("yt_tramos") or []], t)
+    vid = vid or v.get("yt_directo")
+    if not vid:
+        return None, None
+    if ty is None:
+        return None, f"https://www.youtube.com/watch?v={vid}"
+    ty = max(0, ty - antes)
+    return ordenes.hms(ty), f"https://youtu.be/{vid}?t={ty}"
+
+
 def _descripcion(m, vod, v, conf, etiqueta, tags):
     lineas = [m.get("gancho") or m["titulo"], ""]
-    if v.get("yt_directo"):
-        lineas.append(f"🔴 Directo completo: https://www.youtube.com/watch?v={v['yt_directo']}")
+    minuto, url = enlace_momento(v, m["inicio"])
+    if url and minuto:
+        lineas.append(f"🔴 Míralo en el directo completo (minuto {minuto}): {url}")
+    elif url:
+        lineas.append(f"🔴 Directo completo: {url}")
     else:
         lineas.append(f"🔴 Directos completos: https://www.youtube.com/{conf['youtube_handle']}/streams")
     lineas.append(f"🎮 {etiqueta}" + (f" · {vod['titulo']}" if vod.get("titulo") else ""))
@@ -543,10 +577,8 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
             guardar()
             return v
 
-    # 3. El mismo directo en YouTube (para enlazarlo en la descripción)
-    if not v.get("yt_directo"):
-        v["yt_directo"] = youtube.buscar_directo(vod["titulo"], vod["creado"],
-                                                 youtube.videos_del_canal(conf["youtube_canal"]))
+    # 3. El mismo directo en YouTube (para enlazarlo en la descripción, al segundo)
+    _alinear_youtube(conf, vod, v)
 
     # 4. Montaje, filtro y subida
     publicar = modo == "ronda" and publicar_activo()
@@ -844,6 +876,15 @@ def diagnostico(conf):
             print(f"   VOD {x['id']} · {x.get('creado', '')[:10]} · {x['titulo'][:80]}")
         return f"{len(info['vods'])} VOD; en directo: {'sí' if info['en_directo'] else 'no'}"
     ok &= _probar("Twitch (lista de VOD)", twitch_canal)
+
+    def alinear():
+        acceso, videos = youtube.token_acceso(), youtube.videos_del_canal(conf["youtube_canal"])
+        for x in (info.get("vods") or [])[:3]:
+            tramos = youtube.alinear_directo(acceso, x["titulo"], x["creado"], videos)
+            print(f"   {x['titulo'][:40]} → " + (", ".join(f"{t[0]} desfase {t[1]:+.0f} s" if t[1] is not None else t[0]
+                                                         for t in tramos) or "no está en YouTube"))
+        return "ok"
+    ok &= _probar("YouTube (directo al segundo)", alinear)
 
     def subidas():
         lista = youtube.listar_subidas(youtube.token_acceso())
