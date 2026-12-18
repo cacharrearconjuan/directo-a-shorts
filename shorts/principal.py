@@ -230,8 +230,7 @@ def lote_largos(conf, ruta_estado, pedido):
         previas = max((i["n"] for i in v.get("ideas") or []), default=0)
         base = max(90 + 10 * k, previas)          # 101-105, 111-115… lejos de los números de los directos
         lanzado = lanzar_directo(f"{x['id']}@{base}", modo="largo")
-        if lanzado is not False:
-            est.marcar(v, "pedido", pedido_en=est.iso(est.ahora()))
+        # Sin marcarlo «pedido»: este trabajo guarda después que los de cada vídeo y pisaría su «ideas».
         lineas.append(f"{base + 1}-{base + 5} · «{x['titulo'][:70]}» ({x['vistas']:,} visualizaciones)".replace(",", "."))
         print(f"[lote] {x['id']} {x['vistas']} vistas → base {base}: {'lanzado' if lanzado else 'NO lanzado'}")
         import time
