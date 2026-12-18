@@ -889,6 +889,25 @@ def diagnostico(conf):
         return "ok"
     ok &= _probar("YouTube (directo al segundo)", alinear)
 
+    def principal_canal():
+        cred = {"YT_CLIENT_ID": os.environ.get("YT_CLIENT_ID", ""), "YT_CLIENT_SECRET": os.environ.get("YT_CLIENT_SECRET", ""),
+                "YT_REFRESH_TOKEN": os.environ.get("YT_REFRESH_TOKEN_PRINCIPAL", "")}
+        if not cred["YT_REFRESH_TOKEN"]:
+            raise RuntimeError("falta el secreto YT_REFRESH_TOKEN_PRINCIPAL")
+        acceso = youtube.token_acceso(cred)
+        r = red.pedir(f"{youtube.API}/channels?part=snippet&mine=true", cabeceras={"Authorization": "Bearer " + acceso})
+        nombre = ((r.json().get("items") or [{}])[0].get("snippet") or {}).get("title", "?") if r.ok else "?"
+        lista = youtube.listar_subidas(acceso, n=5)
+        for x in lista[:3]:
+            print(f"   {x['id']} · {x['privacidad']} · {x['duracion']} · {x['titulo'][:70]}")
+        if lista and os.environ.get("GITHUB_OUTPUT"):
+            largos = [x for x in lista if x["segundos"] > 180 and x["privacidad"] == "public"]
+            if largos:
+                with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+                    f.write(f"video_principal={largos[0]['id']}\n")
+        return f"canal «{nombre}»" + (" (caduca en " + str(int(youtube.CADUCA_EN) // 3600) + " h)" if youtube.CADUCA_EN else "")
+    ok &= _probar("YouTube canal principal (Shorts de vídeos largos)", principal_canal)
+
     def subidas():
         lista = youtube.listar_subidas(youtube.token_acceso())
         print("   permiso de YouTube: " + (f"CADUCA en {int(youtube.CADUCA_EN) // 3600} h (creado en modo «Prueba»)"
