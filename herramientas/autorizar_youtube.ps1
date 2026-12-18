@@ -2,9 +2,15 @@
 # Pide el Client ID y el Client secret de Google Cloud, abre el navegador para que entres con la
 # cuenta del canal Directo con Juan y deja el token de refresco en el portapapeles para GitHub.
 # Permisos que pide: subir vídeos (youtube.upload) y ver el canal (youtube.readonly). Nada más.
+# Con -Principal autoriza el canal Cacharrear con Juan (Shorts de los vídeos largos) y el token va a
+# YT_REFRESH_TOKEN_PRINCIPAL; sin él, Directo con Juan y YT_REFRESH_TOKEN, como siempre.
+param([switch]$Principal)
 $ErrorActionPreference = 'Stop'
 # Ojo: en PowerShell las variables no distinguen mayúsculas (por eso el canal esperado no se llama $canal, que pisaría la respuesta)
 $canalEsperado = 'UCK4h49E7Bol5DD-szyOgFgQ'   # Directo con Juan
+$nombreEsperado = 'Directo con Juan'
+$secreto = 'YT_REFRESH_TOKEN'
+if ($Principal) { $canalEsperado = ''; $nombreEsperado = 'Cacharrear con Juan'; $secreto = 'YT_REFRESH_TOKEN_PRINCIPAL' }
 # PowerShell 5.1 en algunos equipos no usa TLS 1.2 por defecto, y Google lo exige
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
@@ -70,7 +76,7 @@ $url = 'https://accounts.google.com/o/oauth2/v2/auth' +
   '&code_challenge=' + $challenge + '&code_challenge_method=S256&state=' + $state
 
 Write-Host ''
-Write-Host 'Se abre el navegador. ELIGE la cuenta del canal Directo con Juan (o «Usar otra cuenta») y acepta.' -ForegroundColor Yellow
+Write-Host "Se abre el navegador. ELIGE la cuenta del canal $nombreEsperado (o «Usar otra cuenta») y acepta." -ForegroundColor Yellow
 Write-Host 'Si sale «Google no ha verificado esta aplicación»: Configuración avanzada > Ir a ... (no seguro).'
 Start-Process $url
 $ctx = $listener.GetContext()
@@ -107,13 +113,14 @@ $respuesta = Invoke-RestMethod -Uri 'https://www.googleapis.com/youtube/v3/chann
 $id = $respuesta.items[0].id
 $nombre = $respuesta.items[0].snippet.title
 Write-Host ''
-if ($id -ne $canalEsperado) {
-  Write-Host "OJO: has autorizado el canal «$nombre» ($id), que NO es Directo con Juan." -ForegroundColor Red
-  Write-Host 'Repite y, al entrar, elige la cuenta o el canal de Directo con Juan. No guardes este token.' -ForegroundColor Red
+$valido = if ($canalEsperado) { $id -eq $canalEsperado } else { $nombre -like '*Cacharrear*' }
+if (-not $valido) {
+  Write-Host "OJO: has autorizado el canal «$nombre» ($id), que NO es $nombreEsperado." -ForegroundColor Red
+  Write-Host "Repite y, al entrar, elige la cuenta o el canal de $nombreEsperado. No guardes este token." -ForegroundColor Red
   exit 1
 }
 Set-Clipboard -Value $tok.refresh_token
 Write-Host "Canal autorizado: $nombre" -ForegroundColor Green
 Write-Host 'El token de refresco ya está en el portapapeles.' -ForegroundColor Green
 Write-Host 'Pégalo en GitHub > directo-a-shorts > Settings > Secrets and variables > Actions > New repository secret,'
-Write-Host 'con el nombre YT_REFRESH_TOKEN. No lo pegues en ningún chat.'
+Write-Host "con el nombre $secreto. No lo pegues en ningún chat."
