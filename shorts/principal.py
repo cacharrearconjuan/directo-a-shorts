@@ -810,7 +810,12 @@ def diagnostico(conf):
                 raise RuntimeError(f"el bot @{yo.get('username')} tiene un webhook puesto: así no puede leer órdenes")
             c = ordenes._api("getChat", {"chat_id": os.environ.get("TELEGRAM_CHAT_ID", "")})
             if not c.ok:
-                raise RuntimeError(f"@{yo.get('username')} no está en el canal de avisos (añádelo como administrador)")
+                try:
+                    por_que = c.json().get("description") or ""
+                except ValueError:
+                    por_que = ""
+                raise RuntimeError(f"@{yo.get('username')} no ve el canal de avisos (HTTP {c.status}: {por_que[:120]}); "
+                                   "comprueba que sigue de administrador")
             return f"bot @{yo.get('username')} listo para leer órdenes del canal (/subir, /no…)"
         _probar("Telegram (órdenes)", bot)
     return ok
