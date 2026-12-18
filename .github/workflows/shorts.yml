@@ -378,15 +378,20 @@ jobs:
           set +e
           curl -sS -m 20 -o /dev/null -x "${{ steps.proxy.outputs.url }}" https://example.com 2>&1 | tee salida.txt
           if grep -q "403" salida.txt; then echo "✅ example.com bloqueada (403)"; else echo "❌ example.com NO está bloqueada"; exit 1; fi
-      - name: YouTube sí (subtítulos, sin descargar vídeo)
+      - name: YouTube sí (10 s de vídeo en 360p y, si deja, subtítulos)
         env:
           URL: ${{ inputs.vod }}
+          P: ${{ steps.proxy.outputs.url }}
         run: |
-          pip install -q -U "yt-dlp[default]"
+          sudo apt-get install -y -qq ffmpeg >/dev/null
+          pip install -q -U "yt-dlp[default,curl-cffi]"
           [ -n "$URL" ] || URL="https://www.youtube.com/@DirectoconJuan/videos"
-          yt-dlp --proxy "${{ steps.proxy.outputs.url }}" --js-runtimes node --playlist-items 1 \
-                 --write-auto-subs --sub-langs "es.*" --skip-download -o "prueba.%(ext)s" "$URL" 2>&1 | tail -25
-          ls -la prueba.* 2>/dev/null && echo "✅ YouTube responde por el proxy" || { echo "❌ sin subtítulos"; exit 1; }
+          yt-dlp --proxy "$P" --js-runtimes node --playlist-items 1 -f "bv*[height<=360]+ba/b[height<=360]" \
+                 --download-sections "*00:10:00-00:10:10" -o "trozo.%(ext)s" "$URL" 2>&1 | tail -15
+          ls -la trozo.* 2>/dev/null && echo "✅ Vídeo de YouTube descargado por el proxy" || { echo "❌ sin vídeo"; exit 1; }
+          yt-dlp --proxy "$P" --js-runtimes node --playlist-items 1 --write-auto-subs --sub-langs "es.*" \
+                 --skip-download -o "subs.%(ext)s" "$URL" 2>&1 | tail -5 || true
+          ls subs.* 2>/dev/null && echo "✅ subtítulos" || echo "⚠️ subtítulos no (no es imprescindible)"
       - name: Salir de la tailnet
         if: always()
         run: sudo tailscale logout || true
