@@ -123,6 +123,7 @@ def leer_ordenes(conf, ruta_estado):
         return
     print(f"[ordenes] {len(textos)} órdenes nuevas")
     _latido(e)
+    _pedidos_colgados(e)
     lat = e.setdefault("latido", {})
     hace_falta_yt = any(_orden_de(t) in ("subir", "cola") for t in textos)
     toca_revisar = (est.fecha(lat.get("youtube")) or est.ahora() - timedelta(days=1)) < est.ahora() - timedelta(minutes=55)
@@ -155,8 +156,9 @@ def leer_ordenes(conf, ruta_estado):
                 v.pop(k, None)
             v["intentos"] = 0
             # Va en un trabajo aparte para que /subir, /cola… no esperen los 30-40 min del análisis.
-            if lanzar_directo(vod["id"]):
-                est.marcar(v, "pedido")
+            lanzado = lanzar_directo(vod["id"])
+            if lanzado is not False:                    # True, o None si no se sabe (error de red): no duplicar
+                est.marcar(v, "pedido", pedido_en=est.iso(est.ahora()))
             else:
                 est.marcar(v, "pendiente")
                 procesar_vod = vod["id"]                    # sin poder lanzarlo aparte: aquí mismo
@@ -215,12 +217,39 @@ def _avisar_bloqueos(e, subidas):
     e["avisos_yt"] = vistos[-60:]
 
 
+def preparar_directo(ruta_estado, vod_id):
+    """Por si el trabajo de /directo arranca antes de que la ronda guarde el «pedido»: se vuelve a
+    preparar aquí (sin momentos de antes, las ideas se quedan)."""
+    e = est.cargar(ruta_estado)
+    v = e["vods"].get(str(vod_id))
+    if v:
+        for k in ("momentos", "reserva", "siguiente", "error"):
+            v.pop(k, None)
+        v["intentos"] = 0
+        est.marcar(v, "pedido", pedido_en=v.get("pedido_en") or est.iso(est.ahora()))
+        est.guardar(e, ruta_estado)
+
+
+def _pedidos_colgados(e, minutos=170):
+    """Un /directo cuyo trabajo murió o GitHub canceló se quedaría «pedido» para siempre: se libera y se avisa."""
+    for vid, v in (e.get("vods") or {}).items():
+        if v.get("estado") == "pedido":
+            desde = est.fecha(v.get("pedido_en") or v.get("actualizado"))
+            if not desde or est.ahora() - desde > timedelta(minutes=minutos):
+                est.marcar(v, "error", error="el trabajo de /directo no terminó")
+                v.pop("pedido_en", None)
+                ordenes.mandar(f"⚠️ No llegué a sacar las ideas de «{v.get('titulo', vid)}». "
+                               "Vuelve a pedirlo con /directo cuando quieras.")
+
+
 def _latido(e):
     """cron-job.org lanza las rondas cada 10 min; si deja de hacerlo, la ronda de respaldo de GitHub avisa."""
     lat = e.setdefault("latido", {})
     de = os.environ.get("RONDA_DE", "")
     if de == "ronda":
-        lat["cron"] = est.iso(est.ahora())
+        ultimo = est.fecha(lat.get("cron"))
+        if not ultimo or est.ahora() - ultimo >= timedelta(minutes=30) or lat.get("avisado"):
+            lat["cron"] = est.iso(est.ahora())      # cada 30 min basta (aviso a los 90) y no llena la rama de commits
         if lat.pop("avisado", None):
             ordenes.mandar("✅ cron-job.org vuelve a lanzar las rondas: las órdenes se atienden otra vez en ~10 min.")
     elif de == "schedule":
@@ -243,13 +272,31 @@ def lanzar_directo(vod_id):
                   datos={"ref": os.environ.get("GITHUB_REF_NAME") or "main",
                          "inputs": {"modo": "directo", "vod": str(vod_id)}}, timeout=30)
     print(f"[ordenes] trabajo aparte para {vod_id}: HTTP {r.status}")
-    return r.status == 204
+    if r.status == 204:
+        return True
+    return None if not r.status else False          # sin respuesta: puede que sí se lanzara
 
 
 def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
     """Monta, revisa y sube (o programa) las ideas que Juan ha pedido con /subir, de todos los directos."""
     for vid in ordenes.vods_en_cola(est.cargar(ruta_estado)):
         _montar_vod(conf, ruta_estado, trabajo, vid, registro)
+
+
+def _fallo_idea(idea, que, detalle):
+    """Un fallo al montar o subir: se reintenta con espera (30, 60 min) y a la 3.ª se para.
+    Así un YouTube caído no gasta cuota ni manda un aviso cada 10 minutos."""
+    idea["error"] = f"{que}: {detalle}"[:200]
+    idea["fallos"] = idea.get("fallos", 0) + 1
+    if idea["fallos"] >= 3:
+        idea["estado"] = "frenada"
+        idea.pop("reintentar_en", None)
+        ordenes.mandar(f"⚠️ La {idea['n']} «{idea['titulo']}» ha fallado 3 veces ({que}: {detalle}). La dejo parada; "
+                       f"cuando quieras, pídela otra vez con /subir {idea['n']} y la hora.")
+    else:
+        idea["reintentar_en"] = est.iso(est.ahora() + timedelta(minutes=30 * idea["fallos"]))
+        if idea["fallos"] == 1:
+            ordenes.mandar(f"⚠️ No pude {que} la {idea['n']} ({detalle}). Lo reintento en 30 min.")
 
 
 def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print):
@@ -270,7 +317,9 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print):
         youtube.comprobar_canal(acceso, conf["youtube_canal"])
         ya_subidos = youtube.subidas_recientes(acceso, solo_publicos=True)
     except youtube.FalloYouTube as ex:
-        ordenes.mandar(f"⚠️ YouTube no me deja subir ahora: {ex}. Lo reintento en la próxima ronda.")
+        for idea in cola:
+            _fallo_idea(idea, "subir (YouTube)", ex)
+        est.guardar(e, ruta_estado)
         return
     if not v.get("yt_directo"):
         v["yt_directo"] = youtube.buscar_directo(vod["titulo"], vod["creado"],
@@ -282,8 +331,8 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print):
             montaje.montar_trozos(urls["video"], idea["trozos"], idea["titulo"],
                                   lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro)
         except montaje.FalloMontaje as ex:
-            idea["error"] = f"montaje: {ex}"[:200]
-            ordenes.mandar(f"⚠️ No pude montar la {idea['n']} ({ex}). Lo reintento en la próxima ronda.")
+            _fallo_idea(idea, "montar", ex)
+            est.guardar(e, ruta_estado)
             continue
         try:                                        # lo que se ve de verdad en el Short montado
             fotos = vision.fotogramas_video(archivo)
@@ -301,8 +350,8 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print):
             est.guardar(e, ruta_estado)
             continue
         if ok is None:
-            idea["error"] = detalle
-            ordenes.mandar(f"⚠️ La {idea['n']}: no pude pasar el filtro de desnudos ({detalle}); lo reintento.")
+            _fallo_idea(idea, "pasar el filtro de desnudos a", detalle)
+            est.guardar(e, ruta_estado)
             continue
         if seleccion.palabras_prohibidas(idea["titulo"]):
             idea["estado"] = "frenada"
@@ -316,11 +365,12 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print):
         try:
             vid = ya_subidos.get(meta["snippet"]["title"]) or youtube.subir(youtube.token_acceso(), archivo, meta)
         except youtube.FalloYouTube as ex:
-            idea["error"] = f"subida: {ex}"[:200]
-            ordenes.mandar(f"⚠️ No pude subir la {idea['n']} ({ex}). Lo reintento en la próxima ronda.")
+            _fallo_idea(idea, "subir", ex)
+            est.guardar(e, ruta_estado)
             continue
         idea.update(youtube=vid, estado="programada" if idea.get("publicar_en") else "subida")
-        idea.pop("error", None)
+        for k in ("error", "fallos", "reintentar_en"):
+            idea.pop(k, None)
         ordenes.apuntar_subida(e, idea)
         est.guardar(e, ruta_estado)
         cuando = ordenes.bonito(idea.get("publicar_en"))

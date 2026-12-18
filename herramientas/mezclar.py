@@ -17,16 +17,21 @@ def _es_lista_de_ideas(*listas):
     return all(isinstance(x, list) and all(isinstance(i, dict) and "n" in i for i in x) for x in listas)
 
 
-def mezclar(base, mio, suyo):
+MONOTONOS = {"offset"}   # contadores que solo crecen (offset de Telegram): gana el mayor
+
+
+def mezclar(base, mio, suyo, clave=None):
     if mio == base:
         return suyo
     if suyo == base or suyo == mio:
         return mio
+    if clave in MONOTONOS and isinstance(mio, int) and isinstance(suyo, int):
+        return max(mio, suyo)
     if isinstance(mio, dict) and isinstance(suyo, dict):
         b = base if isinstance(base, dict) else {}
         out = {}
         for k in list(suyo) + [k for k in mio if k not in suyo] + [k for k in b if k not in suyo and k not in mio]:
-            v = mezclar(b.get(k, FALTA), mio.get(k, FALTA), suyo.get(k, FALTA))
+            v = mezclar(b.get(k, FALTA), mio.get(k, FALTA), suyo.get(k, FALTA), k)
             if v is not FALTA:
                 out[k] = v
         return out
@@ -34,13 +39,23 @@ def mezclar(base, mio, suyo):
         b = base if isinstance(base, list) else []
         if _es_lista_de_ideas(mio, suyo, b):
             pb, pm, ps = ({i["n"]: i for i in x} for x in (b, mio, suyo))
-            out = []
+            out, extra = [], []
             for n in sorted(set(pm) | set(ps) | set(pb)):
+                if n not in pb and n in pm and n in ps and (pm[n].get("inicio"), pm[n].get("fin")) != (
+                        ps[n].get("inicio"), ps[n].get("fin")):
+                    out.append(ps[n])                   # dos ideas nuevas distintas con el mismo número:
+                    extra.append(dict(pm[n]))           # no se funden; la mía va al final con otro número
+                    continue
                 v = mezclar(pb.get(n, FALTA), pm.get(n, FALTA), ps.get(n, FALTA))
                 if v is not FALTA:
                     out.append(v)
+            for i in extra:
+                i["n"] = max(x["n"] for x in out) + 1
+                out.append(i)
             return out
-        return suyo + [x for x in mio if x not in suyo]
+        # Otras listas: se respetan los borrados de cada lado y se suman los añadidos de ambos
+        quitados_mios = [x for x in b if x not in mio]
+        return [x for x in suyo if x not in quitados_mios] + [x for x in mio if x not in b and x not in suyo]
     return mio
 
 

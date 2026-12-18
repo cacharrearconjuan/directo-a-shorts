@@ -861,3 +861,64 @@ class TestNovedades18dic(unittest.TestCase):
         finally:
             ordenes.mandar = viejo
             os.environ.pop("RONDA_DE", None)
+
+
+class TestSegundaAuditoria(unittest.TestCase):
+    def _mz(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("mezclar", "herramientas/mezclar.py")
+        mz = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mz)
+        return mz
+
+    def test_mezcla_borrados_offset_y_numeros(self):
+        mz = self._mz()
+        base = {"telegram": {"offset": 5}, "gustos": {"si": ["a", "b"]}, "vods": {"A": {"ideas": [{"n": 1, "inicio": 0, "fin": 9}]}}}
+        mio = {"telegram": {"offset": 9}, "gustos": {"si": ["b", "c"]},
+               "vods": {"A": {"ideas": [{"n": 1, "inicio": 0, "fin": 9}, {"n": 2, "inicio": 100, "fin": 150}]}}}
+        suyo = {"telegram": {"offset": 7}, "gustos": {"si": ["a", "b", "d"]},
+                "vods": {"A": {"ideas": [{"n": 1, "inicio": 0, "fin": 9}, {"n": 2, "inicio": 500, "fin": 560}]}}}
+        r = mz.mezclar(base, mio, suyo)
+        self.assertEqual(r["telegram"]["offset"], 9)
+        self.assertEqual(r["gustos"]["si"], ["b", "d", "c"])          # «a» borrado en mi lado no resucita
+        self.assertEqual([(i["n"], i["inicio"]) for i in r["vods"]["A"]["ideas"]], [(1, 0), (2, 500), (3, 100)])
+
+    def test_igual_en_titulo_no_cuenta(self):
+        from shorts import ordenes as o
+        self.assertEqual(o.interpretar("/subir 4 sábado 19:00 título: Me da igual"),
+                         ("subir", ([([4], "sábado 19:00")], "Me da igual", False)))
+
+    def test_choque_con_margen_y_formatos(self):
+        from shorts import ordenes as o
+        e = {"vods": {}}
+        prog = [{"id": "x", "titulo": "Otro", "publicar_en": "2026-12-19T17:30:00.000Z"}]
+        self.assertEqual(o.choque(e, prog, "2026-12-19T18:00:00Z"), "Otro")
+        self.assertIsNone(o.choque(e, prog, "2026-12-19T20:00:00Z"))
+
+    def test_reintentos(self):
+        from shorts import principal, ordenes as o
+        mandados = []
+        viejo, o.mandar = o.mandar, mandados.append
+        try:
+            i = {"n": 2, "titulo": "T", "estado": "en_cola"}
+            principal._fallo_idea(i, "subir", "error 500")
+            self.assertIn("reintentar_en", i)
+            self.assertFalse(o._lista(i))                           # espera antes de reintentar
+            principal._fallo_idea(i, "subir", "error 500")
+            principal._fallo_idea(i, "subir", "error 500")
+            self.assertEqual(i["estado"], "frenada")
+            self.assertEqual(len(mandados), 2)                      # primer aviso y el de parada
+        finally:
+            o.mandar = viejo
+
+    def test_pedido_colgado(self):
+        from shorts import principal, ordenes as o
+        mandados = []
+        viejo, o.mandar = o.mandar, mandados.append
+        try:
+            e = {"vods": {"A": {"estado": "pedido", "pedido_en": "2020-01-01T00:00:00Z", "titulo": "#18"}}}
+            principal._pedidos_colgados(e)
+            self.assertEqual(e["vods"]["A"]["estado"], "error")
+            self.assertEqual(len(mandados), 1)
+        finally:
+            o.mandar = viejo

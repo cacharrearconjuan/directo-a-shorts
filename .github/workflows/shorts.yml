@@ -42,7 +42,7 @@ permissions:
 # Las rondas no se solapan (una puede tardar más de una hora). Prueba y diagnóstico van aparte, y
 # también /directo (30-40 min), para que las órdenes no le esperen: al guardar, el estado se mezcla.
 concurrency:
-  group: ${{ inputs.modo == 'directo' && 'shorts-directo' || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico') && 'shorts-manual' || 'shorts') }}
+  group: ${{ inputs.modo == 'directo' && format('shorts-directo-{0}', inputs.vod) || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico') && 'shorts-manual' || 'shorts') }}
   cancel-in-progress: false
 
 jobs:
@@ -266,6 +266,8 @@ jobs:
       - name: Instalar ffmpeg, tesseract y librerías
         timeout-minutes: 20
         run: bash herramientas/instalar.sh
+      - name: Preparar el directo (sin perder sus ideas de antes)
+        run: python3 -m shorts preparar --vod "$VOD" --estado _estado/estado.json
       - name: Sacar ideas del directo pedido
         timeout-minutes: 120
         env:

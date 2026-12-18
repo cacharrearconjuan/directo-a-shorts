@@ -122,6 +122,9 @@ def mosaico(imagenes, ancho=None):
     cols = 2 if len(fotos) <= 4 else 3
     ancho = ancho or (480 if cols == 2 else 400)
     fotos = [cv2.resize(i, (ancho, ancho * 9 // 16), interpolation=cv2.INTER_AREA) for i in fotos]
+    for k, f in enumerate(fotos, 1):                # número en cada celda: el orden no se confunde
+        cv2.rectangle(f, (0, 0), (34, 30), (0, 0, 0), -1)
+        cv2.putText(f, str(k), (8, 23), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (255, 255, 255), 2, cv2.LINE_AA)
     while len(fotos) % cols:
         fotos.append(np.zeros_like(fotos[0]))
     filas = [np.hstack(fotos[k:k + cols]) for k in range(0, len(fotos), cols)]
@@ -129,7 +132,7 @@ def mosaico(imagenes, ancho=None):
 
 
 PREGUNTA = ("Es una imagen con uno o varios fotogramas de un clip de una partida de un videojuego (si son "
-            "varios, en orden: izquierda a derecha y de arriba abajo). Responde en castellano de "
+            "varios, van numerados en la esquina en el orden en que pasan: izquierda a derecha y de arriba abajo). Responde en castellano de "
             "España. «descripcion»: una o dos frases cortas con lo que se ve: quién o qué aparece (personas, "
             "animales, vehículos) y qué está pasando; solo lo que se distingue con claridad, sin suponer. "
             "«accion»: de 0 a 10, cuánta acción hay (0 = caminar, hablar o un menú; 3 = solo conducir, aunque "

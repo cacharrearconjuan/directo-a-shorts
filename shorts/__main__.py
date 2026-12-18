@@ -7,6 +7,7 @@
   diagnostico  comprueba Twitch, herramientas, IA y YouTube
   ordenes      lee las órdenes de Telegram (/subir, /no, /titulo…) y contesta
   ordenes-montar  monta y sube las ideas pedidas con /subir
+  preparar     deja un directo listo para sacar ideas nuevas (trabajo de /directo), sin perder las que tenía
 """
 import argparse
 import sys
@@ -17,7 +18,7 @@ from . import principal
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="shorts")
     ap.add_argument("orden", choices=["mirar", "marcar", "procesar", "prueba", "diagnostico", "ordenes",
-                                      "ordenes-montar"])
+                                      "ordenes-montar", "preparar"])
     ap.add_argument("--vod", default="", help="id del VOD de Twitch")
     ap.add_argument("--estado", default="_estado/estado.json")
     ap.add_argument("--trabajo", default="trabajo")
@@ -34,6 +35,8 @@ def main(argv=None):
         principal.leer_ordenes(conf, a.estado)
     elif a.orden == "ordenes-montar":
         principal.montar_ordenes(conf, a.estado, a.trabajo)
+    elif a.orden == "preparar":
+        principal.preparar_directo(a.estado, a.vod)
     elif a.orden == "marcar":
         principal.marcar(conf, a.estado, a.vod)
     elif a.orden == "procesar":

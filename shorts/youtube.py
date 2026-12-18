@@ -256,11 +256,14 @@ def listar_subidas(acceso, n=20):
         bloqueo = ""
         if st.get("uploadStatus") in ("rejected", "failed"):
             bloqueo = f"rechazado ({st.get('rejectionReason') or st.get('failureReason') or 'sin motivo'})"
+        # Un bloqueo en uno o dos países (p. ej. Alemania) es normal con música del juego: solo cuenta si
+        # afecta a España o a muchos países.
         rr = cd.get("regionRestriction") or {}
-        if rr.get("blocked"):
-            bloqueo = bloqueo or f"bloqueado en {len(rr['blocked'])} países"
-        elif "allowed" in rr:
-            bloqueo = bloqueo or f"solo visible en {len(rr['allowed'])} países"
+        bloq, perm = rr.get("blocked") or [], rr.get("allowed")
+        if "ES" in bloq or len(bloq) >= 10:
+            bloqueo = bloqueo or f"bloqueado en {len(bloq)} países" + (" (también en España)" if "ES" in bloq else "")
+        elif perm is not None and "ES" not in perm:
+            bloqueo = bloqueo or f"no se ve en España (solo en {len(perm)} países)"
         out.append({"id": v["id"], "titulo": (v.get("snippet") or {}).get("title", ""),
                     "privacidad": st.get("privacyStatus"), "publicar_en": st.get("publishAt"),
                     "duracion": dur, "segundos": segundos, "bloqueo": bloqueo})

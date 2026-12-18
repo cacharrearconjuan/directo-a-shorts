@@ -149,11 +149,16 @@ def interpretar(texto):
         # «/subir 4 sábado 19:00 título: Persigo a Halifax» (o «titulo incorrecto. …», «título sería …»)
         titulo = ""
         # «… igual» / «aunque coincida»: sube aunque a esa hora ya salga otro Short
-        igual = bool(re.search(r"\b(?:igual|aun\s*as[ií]|aún\s*así|aunque\s+coincida)\b", resto, re.I))
-        resto = re.sub(r"\b(?:igual|aun\s*as[ií]|aún\s*así|aunque\s+coincida)\b", " ", resto, flags=re.I)
+        # (solo antes de «título»: «título: Me da igual» no cuenta)
         m_t = re.search(r"\bt[ií]tulo\b", resto, re.I)
+        cola_titulo = ""
         if m_t:
-            resto, titulo = resto[:m_t.start()], limpiar_titulo(resto[m_t.end():])
+            resto, cola_titulo = resto[:m_t.start()], resto[m_t.end():]
+        _igual = r"\b(?:igual|aun\s*as[ií]|aún\s*así|aunque\s+coincida)\b"
+        igual = bool(re.search(_igual, resto, re.I))
+        resto = re.sub(_igual, " ", resto, flags=re.I)
+        if m_t:
+            titulo = limpiar_titulo(cola_titulo)
             if not titulo:
                 raise FechaMal("falta el título (ejemplo: /subir 4 sábado 19:00 título: Persigo a Halifax)")
         # También «/subir 3 4 domingo 19:00 y lunes 19:00»: varias fechas en el mismo orden que los números
@@ -348,16 +353,25 @@ def _apuntar(e, clave, texto):
 
 
 def _ocupadas(e, programados, excepto=None):
-    """{fecha ISO: título} de lo que ya sale: ideas en cola o programadas, y lo programado en YouTube."""
-    out = {}
+    """[(fecha, título)] de lo que ya sale: ideas en cola o programadas, y lo programado en YouTube."""
+    out = []
     for vid, v in (e.get("vods") or {}).items():
         for i in v.get("ideas") or []:
             if i is not excepto and i.get("publicar_en") and i.get("estado") in ("en_cola", "programada"):
-                out[i["publicar_en"]] = i["titulo"]
+                out.append((est.fecha(i["publicar_en"]), i["titulo"]))
     for p in programados or []:
         if p.get("publicar_en") and (not excepto or p.get("titulo", "").split(" | ")[0] != excepto.get("titulo")):
-            out.setdefault(p["publicar_en"], p.get("titulo", ""))
-    return out
+            out.append((est.fecha(p["publicar_en"]), p.get("titulo", "")))
+    return [(f, t) for f, t in out if f]
+
+
+def choque(e, programados, cuando, excepto=None, margen_min=59):
+    """Título de lo que sale a menos de una hora de `cuando` (horas comparadas como fechas, no como texto)."""
+    c = est.fecha(cuando)
+    for f, t in _ocupadas(e, programados, excepto):
+        if abs((f - c).total_seconds()) <= margen_min * 60:
+            return t
+    return None
 
 
 def texto_cola(e, programados):
@@ -445,13 +459,15 @@ def atender(e, textos, ahora=None, programados=None):
                     elif i.get("estado") in ("subida", "programada"):
                         respuestas.append(f"ℹ️ La {n} ya está subida: https://youtu.be/{i.get('youtube')}")
                     else:
-                        choque = _ocupadas(e, programados, excepto=i).get(cuando) if cuando else None
-                        if choque and not igual:
-                            respuestas.append(f"⚠️ El {bonito(cuando)} ya sale «{choque}». No subo la {n}: "
+                        ya_sale = choque(e, programados, cuando, excepto=i) if cuando else None
+                        if ya_sale and not igual:
+                            respuestas.append(f"⚠️ Cerca del {bonito(cuando)} ya sale «{ya_sale}». No subo la {n}: "
                                               f"elige otra hora, o escribe /subir {n} {cuando_txt} igual")
                             continue
                         i.update(estado="en_cola", publicar_en=cuando)
-                        hechas.append(f"{n} ({bonito(cuando)})" + (" — coincide con otro, como pediste" if choque else ""))
+                        for k in ("fallos", "reintentar_en", "error"):
+                            i.pop(k, None)
+                        hechas.append(f"{n} ({bonito(cuando)})" + (" — coincide con otro, como pediste" if ya_sale else ""))
             if hechas:
                 respuestas.append("⏳ Monto y reviso: " + ", ".join(hechas) + ". Te aviso con el enlace.")
         elif orden == "no":
@@ -480,12 +496,12 @@ def atender(e, textos, ahora=None, programados=None):
                 if not i:
                     respuestas.append(f"⚠️ No hay idea {n}.")
                 elif i.get("estado") in ("subida", "programada"):
-                    respuestas.append(f"ℹ️ La {n} ya está en YouTube; para quitarla bórrala en YouTube Studio: "
+                    respuestas.append(f"ℹ️ La {n} «{i['titulo']}» ya está en YouTube; para quitarla bórrala en YouTube Studio: "
                                       f"https://studio.youtube.com/video/{i.get('youtube')}/edit")
                 elif i.get("estado") in ("en_cola", "frenada"):
                     i["estado"] = "propuesta"
                     i.pop("publicar_en", None)
-                    respuestas.append(f"↩️ La {n} sale de la cola; sigue en la lista por si la quieres luego.")
+                    respuestas.append(f"↩️ La {n} «{i['titulo']}» sale de la cola; sigue en la lista por si la quieres luego.")
                 else:
                     respuestas.append(f"ℹ️ La {n} no estaba en la cola.")
         elif orden == "forzar":
@@ -499,9 +515,14 @@ def atender(e, textos, ahora=None, programados=None):
     return respuestas
 
 
+def _lista(i):
+    """En cola y sin espera pendiente tras un fallo."""
+    r = est.fecha(i.get("reintentar_en"))
+    return i.get("estado") == "en_cola" and (r is None or r <= est.ahora())
+
+
 def vods_en_cola(e):
-    return [vid for vid, v in (e.get("vods") or {}).items()
-            if any(i.get("estado") == "en_cola" for i in v.get("ideas") or [])]
+    return [vid for vid, v in (e.get("vods") or {}).items() if any(_lista(i) for i in v.get("ideas") or [])]
 
 
 def en_cola(e, vod_id=None):
@@ -511,7 +532,7 @@ def en_cola(e, vod_id=None):
         pendientes = vods_en_cola(e)
         vod_id = e.get("ideas_vod") if e.get("ideas_vod") in pendientes else (pendientes[0] if pendientes else None)
     v = (e.get("vods") or {}).get(vod_id) if vod_id else None
-    return vod_id, [i for i in (v or {}).get("ideas") or [] if i.get("estado") == "en_cola"]
+    return vod_id, [i for i in (v or {}).get("ideas") or [] if _lista(i)]
 
 
 def apuntar_subida(e, idea):
