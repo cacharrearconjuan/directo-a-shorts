@@ -221,3 +221,18 @@ def _motivo(r):
     except (ValueError, AttributeError):
         return r.error or f"HTTP {r.status}"
 
+
+
+def listar_subidas(acceso, n=15):
+    """[(id, título, privacidad, publishAt, duración ISO)] de las últimas subidas (diagnóstico)."""
+    cab = {"Authorization": "Bearer " + acceso}
+    r = red.pedir(f"{API}/channels?part=contentDetails&mine=true", cabeceras=cab, timeout=30)
+    lista = r.json()["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    r = red.pedir(f"{API}/playlistItems?part=snippet&maxResults={n}&playlistId={lista}", cabeceras=cab, timeout=30)
+    ids = [((it.get("snippet") or {}).get("resourceId") or {}).get("videoId") for it in r.json().get("items") or []]
+    ids = [i for i in ids if i]
+    if not ids:
+        return []
+    r = red.pedir(f"{API}/videos?part=snippet,status,contentDetails&id={','.join(ids)}", cabeceras=cab, timeout=30)
+    return [(v["id"], v["snippet"]["title"], v["status"].get("privacyStatus"), v["status"].get("publishAt"),
+             v["contentDetails"].get("duration")) for v in r.json().get("items") or []]

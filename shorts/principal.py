@@ -698,6 +698,13 @@ def diagnostico(conf):
         return f"{len(info['vods'])} VOD; en directo: {'sí' if info['en_directo'] else 'no'}"
     ok &= _probar("Twitch (lista de VOD)", twitch_canal)
 
+    def subidas():
+        lista = youtube.listar_subidas(youtube.token_acceso())
+        for vid, t, priv, cuando, dur in lista:
+            print(f"   {vid} · {priv} · {cuando or '-'} · {dur} · {t[:70]}")
+        return f"{len(lista)} subidas"
+    ok &= _probar("YouTube (últimas subidas)", subidas)
+
     def lectura():
         from . import hls
         u = twitch.urls_hls(info["vods"][0]["id"])
