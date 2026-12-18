@@ -223,7 +223,8 @@ def lote_largos(conf, ruta_estado, pedido):
         print(f"[lista] {len(todos)} subidas, {len(publicos)} públicas")
         for x in sorted(publicos, key=lambda x: -x["vistas"])[:60]:
             print(f"[lista] {x['publicado'][:10]} {x['vistas']:>7} vistas {x['segundos'] // 60:>4} min "
-                  f"vivo={x['vivo']} fichero={x['fichero'][:40]!r} {x['tipo_fichero']} | {x['id']} {x['titulo'][:80]}")
+                  f"vivo={x['vivo']} fichero={x['fichero'] if x['fichero'].startswith('(') else (os.path.splitext(x['fichero'])[1] or ('sí' if x['fichero'] not in ('', '?') else repr(x['fichero'])))} "
+                  f"{x['tipo_fichero']} | {x['id']} {x['titulo'][:80]}")
         return
     m = re.fullmatch(r"top(\d+)-(\d{4})", pedido)
     if not m:
