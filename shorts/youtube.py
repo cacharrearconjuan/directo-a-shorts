@@ -277,6 +277,15 @@ def _motivo(r):
 
 
 
+ESTRENO_MAX = 45 * 60
+
+
+def es_directo(video, segundos):
+    """¿Es la grabación de un directo? Ojo: los ESTRENOS (Juan estrena así casi todos sus vídeos) también
+    traen liveStreamingDetails; se distinguen por la duración (sus vídeos duran minutos, los directos horas)."""
+    return bool(video.get("liveStreamingDetails")) and segundos >= ESTRENO_MAX
+
+
 def listar_subidas(acceso, n=20):
     """Últimas subidas del canal: [{id, titulo, privacidad, publicar_en, duracion, segundos, bloqueo}].
     `bloqueo`: texto si YouTube lo ha rechazado o restringido por países (Content ID…), si no "".
@@ -317,6 +326,6 @@ def listar_subidas(acceso, n=20):
         out.append({"id": v["id"], "titulo": (v.get("snippet") or {}).get("title", ""),
                     "privacidad": st.get("privacyStatus"), "publicar_en": st.get("publishAt"),
                     "duracion": dur, "segundos": segundos, "bloqueo": bloqueo,
-                    "directo": bool(v.get("liveStreamingDetails")),
+                    "directo": es_directo(v, segundos),
                     "publicado": (v.get("snippet") or {}).get("publishedAt")})
     return out

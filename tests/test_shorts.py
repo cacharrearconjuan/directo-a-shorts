@@ -1010,3 +1010,38 @@ class TestCanales(unittest.TestCase):
         e["vods"]["yt:abc"]["ideas"].append({"n": 152, "titulo": "Otra", "estado": "nueva"})
         r = o.atender(e, ["/subir 152 sábado 19:30"], ahora=ahora, programados=[])
         self.assertIn("APKs", r[0])
+
+
+class TestLoteYEstrenos(unittest.TestCase):
+    def test_estreno_no_es_directo(self):
+        from shorts import youtube
+        estreno = {"liveStreamingDetails": {"scheduledStartTime": "2026-10-02T16:45:00Z"}}
+        self.assertFalse(youtube.es_directo(estreno, 13 * 60))
+        self.assertTrue(youtube.es_directo(estreno, 3 * 3600))
+        self.assertFalse(youtube.es_directo({}, 3 * 3600))
+
+    def test_lote_numera_despues_de_lo_usado_y_salta_los_hechos(self):
+        import time as _t
+        from shorts import principal, largos, ordenes as o, estado as est
+        d = tempfile.mkdtemp()
+        ruta = os.path.join(d, "estado.json")
+        e = est.cargar(ruta)
+        e["vods"]["yt:A"] = {"estado": "ideas", "ideas": [{"n": 161, "titulo": "x"}, {"n": 162, "titulo": "y"}]}
+        est.guardar(e, ruta)
+        lanzados, mensajes = [], []
+        viejos = (largos.mas_vistos, largos.acceso, principal.lanzar_directo, o.mandar, _t.sleep)
+        largos.mas_vistos = lambda tok, anio, n: [{"id": "B", "titulo": "B", "vistas": 900},
+                                                  {"id": "A", "titulo": "A", "vistas": 800},
+                                                  {"id": "C", "titulo": "C", "vistas": 700}]
+        largos.acceso = lambda: "tok"
+        principal.lanzar_directo = lambda vid, modo="directo": lanzados.append(vid) or True
+        o.mandar = mensajes.append
+        _t.sleep = lambda s: None
+        try:
+            principal.lote_largos({}, ruta, "top3-2026")
+        finally:
+            largos.mas_vistos, largos.acceso, principal.lanzar_directo, o.mandar, _t.sleep = viejos
+        self.assertEqual(lanzados, ["B@170", "C@180"])
+        self.assertIn("ya tiene ideas (161-162)", mensajes[0])
+        self.assertIn("/subir 171", mensajes[0])
+        self.assertNotIn("yt:B", est.cargar(ruta)["vods"])

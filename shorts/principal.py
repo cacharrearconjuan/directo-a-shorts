@@ -217,14 +217,14 @@ def _videos_largos(e):
 def lote_largos(conf, ruta_estado, pedido):
     """«top7-2026»: los 7 vídeos largos más vistos de 2026 del canal principal → un trabajo «largo»
     por vídeo, cada uno con su decena de números (11-15, 21-25…). Lo pide Juan a mano."""
-    if pedido.startswith("lista"):                  # diagnóstico: solo lo apunta en el registro
+    if pedido.startswith("lista"):                  # diagnóstico: solo vídeos públicos en el registro
         todos = largos.catalogo(largos.acceso())
         publicos = [x for x in todos if x["privacidad"] == "public"]
         print(f"[lista] {len(todos)} subidas, {len(publicos)} públicas")
-        for x in sorted(publicos, key=lambda x: -x["vistas"])[:60]:
-            print(f"[lista] {x['publicado'][:10]} {x['vistas']:>7} vistas {x['segundos'] // 60:>4} min "
-                  f"vivo={x['vivo']} fichero={x['fichero'] if x['fichero'].startswith('(') else (os.path.splitext(x['fichero'])[1] or ('sí' if x['fichero'] not in ('', '?') else repr(x['fichero'])))} "
-                  f"{x['tipo_fichero']} | {x['id']} {x['titulo'][:80]}")
+        for x in sorted(publicos, key=lambda x: -x["vistas"])[:40]:
+            tipo = "directo" if x["directo"] else ("estreno" if x["estreno"] else "vídeo")
+            print(f"[lista] {x['publicado'][:10]} {x['vistas']:>7} vistas {x['segundos'] // 60:>4} min {tipo:8} "
+                  f"| {x['id']} {x['titulo'][:80]}")
         return
     m = re.fullmatch(r"top(\d+)-(\d{4})", pedido)
     if not m:
@@ -232,20 +232,30 @@ def lote_largos(conf, ruta_estado, pedido):
     n, anio = int(m.group(1)), int(m.group(2))
     e = est.cargar(ruta_estado)
     videos = largos.mas_vistos(largos.acceso(), anio, n)
-    lineas = [f"🔧 Los {len(videos)} vídeos de Cacharrear con Juan más vistos de {anio}. Saco ideas de cada uno; "
-              "cada vídeo lleva sus números (del 101 en adelante):"]
+    # Cada vídeo, su decena de números, siempre por encima de 100 (los directos usan 1-100) y de lo ya usado
+    usados = [i["n"] for k, v in e["vods"].items() if largos.es_largo(k) for i in v.get("ideas") or []]
+    siguiente = max(100, (max(usados, default=0) + 9) // 10 * 10)
+    lineas = [f"🔧 Los {len(videos)} vídeos de Cacharrear con Juan más vistos de {anio} (por visualizaciones, "
+              "contando los estrenos):"]
     for k, x in enumerate(videos, 1):
-        v = largos.entrada(e, x)
-        previas = max((i["n"] for i in v.get("ideas") or []), default=0)
-        base = max(90 + 10 * k, previas)          # 101-105, 111-115… lejos de los números de los directos
+        v = e["vods"].get(largos.PREFIJO + x["id"]) or {}      # solo se lee: lo apunta el trabajo de cada vídeo
+        if v.get("ideas"):
+            ns = [i["n"] for i in v["ideas"]]
+            lineas.append(f"{k}. «{x['titulo'][:70]}» ({x['vistas']:,} visualizaciones): ya tiene ideas "
+                          f"({min(ns)}-{max(ns)})".replace(",", "."))
+            continue
+        base, siguiente = siguiente, siguiente + 10
         lanzado = lanzar_directo(f"{x['id']}@{base}", modo="largo")
-        # Sin marcarlo «pedido»: este trabajo guarda después que los de cada vídeo y pisaría su «ideas».
-        lineas.append(f"{base + 1}-{base + 5} · «{x['titulo'][:70]}» ({x['vistas']:,} visualizaciones)".replace(",", "."))
+        # Sin tocar el estado: este trabajo guarda después que los de cada vídeo y pisaría su «ideas».
+        lineas.append(f"{k}. «{x['titulo'][:70]}» ({x['vistas']:,} visualizaciones) → ideas "
+                      f"{base + 1}-{base + 5}".replace(",", "."))
         print(f"[lote] {x['id']} {x['vistas']} vistas → base {base}: {'lanzado' if lanzado else 'NO lanzado'}")
         import time
         time.sleep(45)                              # escalonados: menos 429 de subtítulos y menos carga al proxy
-    est.guardar(e, ruta_estado)
-    ordenes.mandar("\n".join(lineas) + "\n\nTe irán llegando las ideas con sus vídeos. Pide con su número: /subir 112 sábado 19:00")
+    lanzados = [x for x in lineas if "→ ideas" in x]
+    pie = ("\n\nTe irán llegando las ideas con sus vídeos (unos 10 min). Pide con su número, p. ej. "
+           f"/subir {lanzados[0].split('→ ideas ')[1].split('-')[0]} domingo 19:00") if lanzados else ""
+    ordenes.mandar("\n".join(lineas) + pie)
 
 
 def _orden_de(texto):
