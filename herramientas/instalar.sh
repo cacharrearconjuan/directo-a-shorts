@@ -13,7 +13,9 @@ for intento in 1 2 3; do
   [ "$intento" = 3 ] && exit 1
 done
 for intento in 1 2 3; do
-  timeout 300 python -m pip install -q -r requirements.txt && exit 0
+  # yt-dlp siempre al día: YouTube cambia a menudo y las versiones viejas dejan de bajar
+  timeout 300 python -m pip install -q -r requirements.txt && \
+    timeout 300 python -m pip install -q -U "yt-dlp[default,curl-cffi]" && exit 0
   echo "pip falló (intento $intento); reintento en 20 s"
   sleep 20
 done

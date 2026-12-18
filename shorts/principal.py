@@ -10,7 +10,7 @@ import subprocess
 from datetime import timedelta
 
 from . import estado as est
-from . import ia, ordenes, montaje, perfiles, red, seleccion, telegram, twitch, youtube
+from . import fuente, ia, ordenes, montaje, perfiles, red, seleccion, telegram, twitch, youtube
 
 # «senales» (OpenCV y numpy) se importa solo al analizar: «mirar» y «marcar» corren sin dependencias.
 
@@ -322,10 +322,11 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print):
         est.guardar(e, ruta_estado)
         return
     _alinear_youtube(conf, vod, v, acceso)
-    urls = twitch.urls_hls(vod_id)
     for idea in cola:
         archivo = os.path.join(trabajo, "salida", f"idea_{vod_id}_{idea['n']}.mp4")
         try:
+            a, b = min(x[0] for x in idea["trozos"]), max(x[1] for x in idea["trozos"])
+            urls = fuente.urls(conf, vod, v, a - 3, b + 3, registro)   # solo ese tramo, en 1080p
             montaje.montar_trozos(urls["video"], idea["trozos"], idea["titulo"],
                                   lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro)
         except montaje.FalloMontaje as ex:
@@ -440,7 +441,7 @@ def _pisa(m, otros, separacion):
     return any(not (m["fin"] + separacion <= o["inicio"] or o["fin"] + separacion <= m["inicio"]) for o in otros)
 
 
-def _fotogramas(vod_id):
+def _fotogramas(conf, vod, v):
     """Función t -> fotograma del directo (para mirar la imagen antes de poner título)."""
     urls = {}
 
@@ -448,7 +449,7 @@ def _fotogramas(vod_id):
         try:
             from . import vision  # noqa: WPS433
             if "video" not in urls:
-                urls.update(twitch.urls_hls(vod_id))
+                urls.update(fuente.urls(conf, vod, v))
             return vision.fotograma(urls["video"], t)
         except Exception:  # sin red, sin cv2…: se titula sin imagen
             return None
@@ -480,7 +481,9 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         registro("[procesar] análisis guardado de otra vez")
     else:
         from . import senales
-        urls = twitch.urls_hls(vod_id)
+        _alinear_youtube(conf, vod, v)
+        urls = fuente.urls(conf, vod, v, registro=registro)
+        registro(f"[procesar] vídeo de {urls['fuente']}")
         analisis = senales.analizar(urls["video"], urls["audio"], vod["segundos"], perfil, registro)
         analisis["perfil"] = clave
         est.guardar_analisis(ruta_estado, vod_id, analisis)
@@ -494,7 +497,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
     if v.get("momentos") is None:
         try:
             ultimo_intento = v["intentos"] >= conf.get("max_intentos", 8)
-            fotograma = _fotogramas(vod_id)
+            fotograma = _fotogramas(conf, vod, v)
             # Glosario: los de config.json más los que Juan enseña con /personaje
             conf_sel = dict(conf, personajes={**(conf.get("personajes") or {}), **(e.get("personajes") or {})})
             if modo_ideas:
@@ -549,7 +552,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
             guardar()
             return v
         ordenes.mandar(ordenes.mensaje_ideas(vod_id, vod["titulo"], nuevas))
-        urls = twitch.urls_hls(vod_id)
+        urls = fuente.urls(conf, vod, v, registro=registro)
         for idea in nuevas:
             archivo = os.path.join(trabajo, "salida", f"idea_{vod_id}_{idea['n']}.mp4")
             try:
@@ -610,7 +613,6 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
             ya_subidos = youtube.subidas_recientes(acceso, solo_publicos=publico)
         except youtube.FalloYouTube as ex:
             registro(f"[youtube] no pude mirar las subidas recientes ({ex}); sigo")
-    urls = twitch.urls_hls(vod_id)
     tags = perfiles.hashtags(vod["juego"], perfil)
     subidos = sum(1 for m in v["momentos"] if m.get("youtube"))
     i = 0
@@ -622,6 +624,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         archivo = os.path.join(trabajo, "salida", f"short_{vod_id}_{i}.mp4")
         trozos = m.get("trozos") or [[m["inicio"], m["fin"]]]
         try:
+            urls = fuente.urls(conf, vod, v, min(x[0] for x in trozos) - 3, max(x[1] for x in trozos) + 3, registro)
             montaje.montar_trozos(urls["video"], trozos, m["titulo"],
                                   lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro)
         except montaje.FalloMontaje as ex:

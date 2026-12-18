@@ -922,3 +922,33 @@ class TestSegundaAuditoria(unittest.TestCase):
             self.assertEqual(len(mandados), 1)
         finally:
             o.mandar = viejo
+
+
+class TestFuenteYouTube(unittest.TestCase):
+    def test_tramo_y_origen(self):
+        import os, tempfile
+        from shorts import fuente, hls
+        v = {"yt_tramos": [["A", -1.0, 3600], ["B", -3700.0, 1800]]}
+        self.assertEqual(fuente._tramo_youtube(v, 100, 160), ("A", -1.0))
+        self.assertEqual(fuente._tramo_youtube(v, 3800, 3860), ("B", -3700.0))
+        self.assertEqual(fuente._tramo_youtube(v), (None, None))       # partido en dos: entero no
+        self.assertEqual(fuente._tramo_youtube({"yt_tramos": [["A", 2.0, 99]]}), ("A", 2.0))
+        d = tempfile.mkdtemp()
+        ruta = os.path.join(d, "l.m3u8")
+        with open(ruta, "w") as f:
+            f.write("#EXTM3U\n#X-ORIGEN:2822.000\n#EXTINF:6.0,\ns0.ts\n#EXTINF:6.0,\ns1.ts\n#EXT-X-ENDLIST\n")
+        lista = hls.cargar(ruta)
+        self.assertEqual(lista.segmentos[0][0], 2822.0)
+        self.assertEqual(lista.escribir(2829, 2833, os.path.join(d, "t.m3u8")), 2828.0)
+
+    def test_sin_proxy_usa_twitch(self):
+        import os
+        from shorts import fuente, twitch
+        viejo = twitch.urls_hls
+        twitch.urls_hls = lambda vid: {"video": "tw", "audio": "tw"}
+        os.environ.pop("YT_PROXY", None)
+        try:
+            u = fuente.urls({"fuente_directos": "youtube"}, {"id": "1"}, {"yt_tramos": [["A", 0.0, 10]]})
+            self.assertEqual(u["fuente"], "twitch")
+        finally:
+            twitch.urls_hls = viejo

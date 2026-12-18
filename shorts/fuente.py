@@ -1,0 +1,122 @@
+"""De dónde sale el vídeo de un directo: YouTube (por el proxy solo-YouTube del OMV) o Twitch.
+
+YouTube no deja descargar desde los servidores de GitHub («no eres un bot»), así que se baja por
+el proxy de casa (YT_PROXY, dentro de una tailnet aparte que solo deja pasar YouTube). Lo bajado
+se trocea en una lista HLS local, y todo lo demás (análisis, fotogramas, montaje) funciona igual
+que con Twitch. Los tiempos siguen siendo los del VOD de Twitch: el espejo se desplaza con el
+desfase entre las dos emisiones (youtube.alinear_directo), que suele ser de ±1 s.
+
+- Para analizar y proponer ideas: el directo entero en 480p (una vez por trabajo).
+- Para el Short que se sube: solo el tramo pedido, en 1080p, cortado exacto.
+Si no hay proxy, el directo no está en YouTube o algo falla, se usa Twitch como hasta ahora.
+"""
+import glob
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+
+from . import twitch
+
+_espejos = {}
+
+
+class FalloFuente(Exception):
+    pass
+
+
+def proxy():
+    return os.environ.get("YT_PROXY", "").strip()
+
+
+def _ytdlp(args, timeout):
+    if not shutil.which("yt-dlp"):
+        raise FalloFuente("no hay yt-dlp")
+    cmd = ["yt-dlp", "--proxy", proxy(), "--js-runtimes", "node", "--no-warnings", "--no-progress",
+           "--retries", "5", "--fragment-retries", "10", "--concurrent-fragments", "4", *args]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    if p.returncode:
+        raise FalloFuente(((p.stderr or "") + (p.stdout or "")).strip()[-300:] or f"código {p.returncode}")
+
+
+def _codec(archivo):
+    p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
+                        "-of", "json", archivo], capture_output=True, text=True, timeout=60)
+    try:
+        return (json.loads(p.stdout).get("streams") or [{}])[0].get("codec_name", "")
+    except ValueError:
+        return ""
+
+
+def _segmentar(archivo, carpeta, origen):
+    """Trocea el archivo en una lista HLS local (.ts) que empieza en el segundo `origen` del VOD."""
+    m3u8 = os.path.join(carpeta, "lista.m3u8")
+    video = ["-c:v", "copy"] if _codec(archivo) == "h264" else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"]
+    p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", archivo,
+                        *video, "-c:a", "aac", "-b:a", "160k", "-f", "hls", "-hls_time", "6",
+                        "-hls_playlist_type", "vod", "-hls_segment_filename", os.path.join(carpeta, "s%05d.ts"),
+                        m3u8], capture_output=True, text=True, timeout=3600)
+    if p.returncode or not os.path.exists(m3u8):
+        raise FalloFuente(f"no se pudo trocear el vídeo: {p.stderr[-200:]}")
+    os.remove(archivo)
+    with open(m3u8, encoding="utf-8") as f:
+        texto = f.read()
+    with open(m3u8, "w", encoding="utf-8") as f:
+        f.write(texto.replace("#EXTM3U", f"#EXTM3U\n#X-ORIGEN:{origen:.3f}", 1))
+    return m3u8
+
+
+def _tramo_youtube(v, desde=None, hasta=None):
+    """(id de YouTube, desfase) del vídeo que contiene el trozo; sin trozo, el directo si es de una pieza."""
+    tramos = [t for t in (v.get("yt_tramos") or []) if t[1] is not None]
+    if not tramos:
+        return None, None
+    if desde is None:
+        return (tramos[0][0], tramos[0][1]) if len(tramos) == 1 else (None, None)
+    for vid, desfase, dur in tramos:
+        if 0 <= desde + desfase and hasta + desfase <= (dur or 10 ** 9) + 1:
+            return vid, desfase
+    return None, None
+
+
+def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=print):
+    """Baja de YouTube (entero o el tramo [desde, hasta) en tiempo de Twitch) y devuelve la lista local."""
+    os.makedirs(carpeta, exist_ok=True)
+    alto = alto or (1080 if desde is not None else 480)
+    formato = (f"bv*[height<={alto}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={alto}]+ba/b[height<={alto}]")
+    args = ["-f", formato, "--merge-output-format", "mp4", "-o", os.path.join(carpeta, "v.%(ext)s")]
+    origen = -desfase
+    if desde is not None:
+        a, b = max(0.0, desde + desfase), hasta + desfase
+        args += ["--download-sections", f"*{a:.2f}-{b:.2f}", "--force-keyframes-at-cuts"]
+        origen = a - desfase
+    registro(f"[fuente] YouTube {yt_id} " + (f"{desde:.0f}-{hasta:.0f} s" if desde is not None else "entero")
+             + f" a {alto}p por el proxy")
+    _ytdlp([*args, f"https://www.youtube.com/watch?v={yt_id}"], timeout=3600 if desde is None else 900)
+    hechos = [x for x in glob.glob(os.path.join(carpeta, "v.*")) if not x.endswith(".part")]
+    if not hechos:
+        raise FalloFuente("yt-dlp no dejó ningún archivo")
+    return _segmentar(hechos[0], carpeta, origen)
+
+
+def urls(conf, vod, v, desde=None, hasta=None, registro=print):
+    """{"video", "audio", "fuente"} para ffmpeg. YouTube si se puede; si no, Twitch."""
+    quiere_yt = (conf.get("fuente_directos") or "twitch") == "youtube" and proxy()
+    if quiere_yt:
+        yt_id, desfase = _tramo_youtube(v, desde, hasta)
+        clave = (vod["id"], yt_id, desde, hasta)
+        if clave in _espejos:
+            return _espejos[clave]
+        if yt_id:
+            try:
+                carpeta = tempfile.mkdtemp(prefix=f"yt_{yt_id}_")
+                lista = espejo(yt_id, desfase, carpeta, desde, hasta, registro=registro)
+                _espejos[clave] = {"video": lista, "audio": lista, "fuente": f"youtube:{yt_id}"}
+                return _espejos[clave]
+            except (FalloFuente, OSError, subprocess.SubprocessError) as ex:
+                registro(f"[fuente] YouTube no ha podido ({str(ex)[:160]}); uso Twitch")
+        else:
+            registro("[fuente] no tengo el directo de YouTube alineado; uso Twitch")
+    u = twitch.urls_hls(vod["id"])
+    return dict(u, fuente="twitch")

@@ -29,7 +29,12 @@ class Lista:
         t, dur = 0.0, None
         for linea in texto.splitlines():
             linea = linea.strip()
-            if linea.startswith("#EXTINF:"):
+            if linea.startswith("#X-ORIGEN:"):     # espejo local de un tramo: segundo del VOD en que empieza
+                try:
+                    t = float(linea.split(":", 1)[1])
+                except ValueError:
+                    pass
+            elif linea.startswith("#EXTINF:"):
                 try:
                     dur = float(linea.split(":", 1)[1].split(",", 1)[0])
                 except ValueError:
@@ -42,6 +47,7 @@ class Lista:
         if not self.segmentos:
             raise FalloHLS("la lista no trae segmentos (¿es la lista maestra?)")
         self.duracion = t
+        self.origen = self.segmentos[0][0]
 
     def escribir(self, desde, hasta, ruta):
         """Escribe en `ruta` la lista con los segmentos que tocan [desde, hasta) y devuelve el
