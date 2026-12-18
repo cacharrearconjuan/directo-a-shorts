@@ -298,7 +298,14 @@ def mensajes_nuevos(offset):
     for u in j.get("result") or []:
         siguiente = max(siguiente, int(u["update_id"]) + 1)
         msg = u.get("channel_post") or u.get("message") or {}
-        if str((msg.get("chat") or {}).get("id")) != chat:
+        otro = str((msg.get("chat") or {}).get("id"))
+        if otro != chat:
+            # Para cambiar de canal: «/vincular» en el canal nuevo (con el bot de administrador) y el bot
+            # contesta allí mismo con su id, sin dejarlo en los registros públicos.
+            if (msg.get("text") or "").strip().lower().startswith("/vincular"):
+                _api("sendMessage", {"chat_id": otro, "text": f"El id de este canal es {otro}\nPonlo en el secreto "
+                                     "TELEGRAM_CHAT_ID de directo-a-shorts y los Shorts pasarán a llegar aquí."},
+                     token=token_ordenes())
             continue
         texto = msg.get("text") or ""
         if texto.startswith("/"):
