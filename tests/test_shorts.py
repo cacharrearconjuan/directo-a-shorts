@@ -1045,3 +1045,20 @@ class TestLoteYEstrenos(unittest.TestCase):
         self.assertIn("ya tiene ideas (161-162)", mensajes[0])
         self.assertIn("/subir 171", mensajes[0])
         self.assertNotIn("yt:B", est.cargar(ruta)["vods"])
+
+
+class TestNumeracionPorCanal(unittest.TestCase):
+    def test_numeros_de_cada_canal(self):
+        from shorts import ordenes as o, largos
+        e = {"ideas_vod": "2955", "ideas_vod_principal": "yt:X",
+             "vods": {"2955": {"actualizado": "2026-12-18T10:00:00Z",
+                               "ideas": [{"n": 1, "titulo": "Tigre", "estado": "nueva"},
+                                         {"n": 2, "titulo": "Halifax", "estado": "nueva"}]},
+                      "yt:X": {"actualizado": "2026-12-18T22:00:00Z",
+                               "ideas": [{"n": 171, "titulo": "ZSTD", "estado": "nueva"}]}}}
+        ahora = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
+        o.atender(e, ["/subir 2 sábado 19:00", "/subir 171 domingo 19:00"], ahora=ahora, programados=[])
+        self.assertEqual(e["vods"]["2955"]["ideas"][1]["estado"], "en_cola")
+        self.assertEqual(e["vods"]["yt:X"]["ideas"][0]["estado"], "en_cola")
+        self.assertEqual(largos.siguiente_decena(e), 180)
+        self.assertEqual(largos.siguiente_decena({"vods": {}}), 100)

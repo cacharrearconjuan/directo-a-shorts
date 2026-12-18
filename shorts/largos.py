@@ -30,6 +30,13 @@ def es_largo(clave):
     return str(clave).startswith(PREFIJO)
 
 
+def siguiente_decena(e):
+    """Base para numerar las ideas de otro vídeo del canal principal: 100, 110, 120… por encima de lo usado
+    (los directos usan del 1 al 100, así /subir 3 y /subir 153 nunca se confunden)."""
+    usados = [i["n"] for k, v in (e.get("vods") or {}).items() if es_largo(k) for i in v.get("ideas") or []]
+    return max(100, (max(usados, default=0) + 9) // 10 * 10)
+
+
 def credenciales():
     c = {k: os.environ.get(k, "").strip() for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET")}
     c["YT_REFRESH_TOKEN"] = os.environ.get("YT_REFRESH_TOKEN_PRINCIPAL", "").strip()
@@ -326,11 +333,14 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
     previas = v.get("ideas") or []
     nuevos_m = [m for m in momentos if not any(m["inicio"] < i["fin"] and i["inicio"] < m["fin"] for i in previas)]
     nuevas = ordenes.crear_ideas(nuevos_m, len(nuevos_m))
-    base = max(max((i["n"] for i in previas), default=0), base)
+    if previas:                                     # se vuelve a pedir: sigue su propia cuenta
+        base = max(max(i["n"] for i in previas), base)
+    elif not base:                                  # vídeo nuevo: la siguiente decena libre por encima de 100
+        base = siguiente_decena(e)
     for i in nuevas:
         i["n"] += base
     v["ideas"] = previas + nuevas
-    e["ideas_vod"] = clave
+    e["ideas_vod_principal"] = clave                # «ideas_vod» es de los directos (números 1-100)
     est.marcar(v, "ideas")
     est.guardar(e, ruta_estado)
     ordenes.mandar(ordenes.mensaje_ideas(clave, f"🔧 {NOMBRE} — {v.get('titulo', '')}", nuevas))

@@ -191,7 +191,8 @@ def _videos_largos(e):
         lista = [] if not toca else largos.nuevos(e, cargar_conf(), token)
         lat["principal"] = est.iso(est.ahora())
         if pedido:
-            todos = [x for x in youtube.listar_subidas(token, n=25) if not x.get("directo") and x["segundos"] >= 60]
+            todos = [x for x in youtube.listar_subidas(token, n=25)   # sin directos ni Shorts (≤ 3 min)
+                     if not x.get("directo") and x["segundos"] > 180 and x["privacidad"] == "public"]
             m = re.search(r"(?:v=|youtu\.be/|shorts/)?([A-Za-z0-9_-]{11})\b", pedido)
             if pedido.lower().startswith(("ultimo", "último")):
                 elegido = todos[:1]
@@ -233,8 +234,7 @@ def lote_largos(conf, ruta_estado, pedido):
     e = est.cargar(ruta_estado)
     videos = largos.mas_vistos(largos.acceso(), anio, n)
     # Cada vídeo, su decena de números, siempre por encima de 100 (los directos usan 1-100) y de lo ya usado
-    usados = [i["n"] for k, v in e["vods"].items() if largos.es_largo(k) for i in v.get("ideas") or []]
-    siguiente = max(100, (max(usados, default=0) + 9) // 10 * 10)
+    siguiente = largos.siguiente_decena(e)
     lineas = [f"🔧 Los {len(videos)} vídeos de Cacharrear con Juan más vistos de {anio} (por visualizaciones, "
               "contando los estrenos):"]
     for k, x in enumerate(videos, 1):
