@@ -116,5 +116,11 @@
     "Halifax": "intenta estafarme con la estatua",
     "Pete": ""
   },
-  "fuente_directos": "youtube"
+  "fuente_directos": "youtube",
+  "principal": {
+    "ideas_max": 5,
+    "segundos_por_idea": 80,
+    "duracion_min": 30,
+    "duracion_max": 120
+  }
 }

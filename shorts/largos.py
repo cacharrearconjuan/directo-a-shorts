@@ -53,10 +53,16 @@ def nuevos(e, conf, token=None):
     minimo = (conf.get("principal") or {}).get("min_segundos", 180)
     largos = [x for x in lista if x["privacidad"] == "public" and not x.get("directo") and x["segundos"] >= minimo]
     vistos = set(p.get("vistos") or [])
-    if "vistos" not in p:
-        p["vistos"] = [x["id"] for x in largos]
+    if "vistos" not in p or "desde" not in p:
+        # Primera vez (o primera con esta regla): lo que ya hay se da por visto y solo cuenta lo que se
+        # publique a partir de ahora. Así un cambio de criterio (p. ej. que los estrenos ya cuenten) no
+        # dispara ideas de golpe de vídeos viejos.
+        p["vistos"] = list(vistos | {x["id"] for x in largos})[-200:]
+        p["desde"] = est.iso(est.ahora())
         return []
-    nuevos_ = [x for x in largos if x["id"] not in vistos]
+    desde = est.fecha(p["desde"])
+    nuevos_ = [x for x in largos if x["id"] not in vistos
+               and (not desde or not est.fecha(x.get("publicado")) or est.fecha(x["publicado"]) >= desde - timedelta(days=7))]
     p["vistos"] = (list(vistos | {x["id"] for x in nuevos_}))[-200:]
     return nuevos_
 
