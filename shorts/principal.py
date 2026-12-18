@@ -262,10 +262,20 @@ def _subidas_youtube():
     if youtube.CADUCA_EN:
         print(f"[ordenes] el permiso de YouTube caduca en {int(youtube.CADUCA_EN) // 3600} h")
     try:
-        return youtube.listar_subidas(acceso)
+        subidas = [dict(x, canal="directo") for x in youtube.listar_subidas(acceso)]
     except Exception as ex:
         print(f"[ordenes] YouTube no contesta: {type(ex).__name__}")
         return None
+    # Lo del canal principal también, para que /subir compare solo con lo del mismo canal
+    if largos.credenciales():
+        caduca = youtube.CADUCA_EN                  # que la clave del principal no tape el aviso de caducidad
+        try:
+            subidas += [dict(x, canal="principal") for x in youtube.listar_subidas(largos.acceso())
+                        if not x.get("directo")]
+        except Exception as ex:
+            print(f"[ordenes] YouTube (canal principal) no contesta: {type(ex).__name__}")
+        youtube.CADUCA_EN = caduca
+    return subidas
 
 
 def _avisar_bloqueos(e, subidas):

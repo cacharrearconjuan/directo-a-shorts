@@ -91,7 +91,8 @@ def leer_cuando(texto, ahora=None, hora_defecto=(19, 0)):
     elif "pasado" in t:
         dia = dia + timedelta(days=2)
     elif "manana" in t:
-        dia = dia + timedelta(days=1)
+        # De madrugada (antes de las 6 en España), «mañana» es el día que empieza al levantarse: hoy
+        dia = dia + timedelta(days=0 if ahora.hour < 6 else 1)
     else:
         for nombre, num in DIAS.items():
             if nombre in t:
@@ -364,23 +365,39 @@ def _apuntar(e, clave, texto):
     g[clave] = g[clave][-40:]
 
 
-def _ocupadas(e, programados, excepto=None):
-    """[(fecha, título)] de lo que ya sale: ideas en cola o programadas, y lo programado en YouTube."""
+def canal_de(clave):
+    """«principal» (Cacharrear con Juan) para los vídeos largos «yt:…»; «directo» (Directo con Juan) para el resto."""
+    return "principal" if str(clave or "").startswith("yt:") else "directo"
+
+
+def canal_de_idea(e, idea):
+    for k, v in (e.get("vods") or {}).items():
+        if any(x is idea for x in v.get("ideas") or []):
+            return canal_de(k)
+    return "directo"
+
+
+def _ocupadas(e, programados, excepto=None, canal=None):
+    """[(fecha, título)] de lo que ya sale en ese canal: ideas en cola o programadas, y lo programado en YouTube."""
     out = []
     for vid, v in (e.get("vods") or {}).items():
+        if canal and canal_de(vid) != canal:
+            continue
         for i in v.get("ideas") or []:
             if i is not excepto and i.get("publicar_en") and i.get("estado") in ("en_cola", "programada"):
                 out.append((est.fecha(i["publicar_en"]), i["titulo"]))
     for p in programados or []:
+        if canal and p.get("canal", "directo") != canal:
+            continue
         if p.get("publicar_en") and (not excepto or p.get("titulo", "").split(" | ")[0] != excepto.get("titulo")):
             out.append((est.fecha(p["publicar_en"]), p.get("titulo", "")))
     return [(f, t) for f, t in out if f]
 
 
-def choque(e, programados, cuando, excepto=None, margen_min=59):
-    """Título de lo que sale a menos de una hora de `cuando` (horas comparadas como fechas, no como texto)."""
+def choque(e, programados, cuando, excepto=None, margen_min=59, canal=None):
+    """Título de lo que sale en el mismo canal a menos de una hora de `cuando` (comparado como fechas)."""
     c = est.fecha(cuando)
-    for f, t in _ocupadas(e, programados, excepto):
+    for f, t in _ocupadas(e, programados, excepto, canal):
         if abs((f - c).total_seconds()) <= margen_min * 60:
             return t
     return None
@@ -388,16 +405,18 @@ def choque(e, programados, cuando, excepto=None, margen_min=59):
 
 def texto_cola(e, programados):
     filas = {}
+    marca = {"principal": "🔧 ", "directo": ""}
     for p in programados or []:
         if p.get("publicar_en"):
-            filas[(p["publicar_en"], p["titulo"].split(" | ")[0])] = f"https://youtu.be/{p['id']}"
-    for v in (e.get("vods") or {}).values():
+            filas[(p["publicar_en"], marca[p.get("canal", "directo")] + p["titulo"].split(" | ")[0])] = \
+                f"https://youtu.be/{p['id']}"
+    for k, v in (e.get("vods") or {}).items():
         for i in v.get("ideas") or []:
             if i.get("estado") == "en_cola":
-                filas.setdefault((i.get("publicar_en") or "", i["titulo"]), "⏳ montándose")
+                filas.setdefault((i.get("publicar_en") or "", marca[canal_de(k)] + i["titulo"]), "⏳ montándose")
     if not filas:
         return "📭 No hay nada programado."
-    lineas = ["📅 Programado (hora de España):"]
+    lineas = ["📅 Programado (hora de España; 🔧 = Cacharrear con Juan):"]
     for (cuando, titulo), extra in sorted(filas.items()):
         lineas.append(f"• {bonito(cuando) if cuando else 'ya'} — {titulo}\n   {extra}")
     if programados is None:
@@ -480,7 +499,8 @@ def atender(e, textos, ahora=None, programados=None):
                     elif i.get("estado") in ("subida", "programada"):
                         respuestas.append(f"ℹ️ La {n} ya está subida: https://youtu.be/{i.get('youtube')}")
                     else:
-                        ya_sale = choque(e, programados, cuando, excepto=i) if cuando else None
+                        ya_sale = (choque(e, programados, cuando, excepto=i, canal=canal_de_idea(e, i))
+                                   if cuando else None)
                         if ya_sale and not igual:
                             respuestas.append(f"⚠️ Cerca del {bonito(cuando)} ya sale «{ya_sale}». No subo la {n}: "
                                               f"elige otra hora, o escribe /subir {n} {cuando_txt} igual")

@@ -10,7 +10,7 @@ import shutil
 import sys
 import tempfile
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -993,3 +993,20 @@ class TestLargos(unittest.TestCase):
         finally:
             ia.pedir = viejo
         self.assertEqual([(x["inicio"], x["fin"]) for x in m], [(60.0, 110.0), (300.0, 390.0)])
+
+
+class TestCanales(unittest.TestCase):
+    def test_choque_solo_en_el_mismo_canal(self):
+        from shorts import ordenes as o
+        e = {"vods": {"2955517776": {"ideas": [{"n": 1, "titulo": "Planta", "estado": "programada",
+                                                "publicar_en": "2026-12-19T18:00:00Z"}]},
+                      "yt:abc": {"ideas": [{"n": 151, "titulo": "APKs", "estado": "nueva"}]}}}
+        ahora = datetime(2026, 12, 18, 23, 16, tzinfo=timezone.utc)      # 00:16 del sábado en España
+        r = o.atender(e, ["/subir 151 mañana 19:00"], ahora=ahora,
+                      programados=[{"id": "x", "titulo": "Planta", "publicar_en": "2026-12-19T18:00:00Z", "canal": "directo"}])
+        i = e["vods"]["yt:abc"]["ideas"][0]
+        self.assertEqual(i["estado"], "en_cola", r)
+        self.assertEqual(i["publicar_en"], "2026-12-19T18:00:00Z")      # sábado 19:00, no domingo
+        e["vods"]["yt:abc"]["ideas"].append({"n": 152, "titulo": "Otra", "estado": "nueva"})
+        r = o.atender(e, ["/subir 152 sábado 19:30"], ahora=ahora, programados=[])
+        self.assertIn("APKs", r[0])
