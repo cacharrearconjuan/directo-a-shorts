@@ -112,6 +112,22 @@ def numeros(texto):
     return ([int(x) for x in re.findall(r"\d+", m.group(1))], texto[m.end():].strip()) if m else ([], texto.strip())
 
 
+_RELLENO = re.compile(r"^(?:[\s:.,;\-–—=»«\"']+|(?:es|ser[ií]a|seria|deber[ií]a\s+ser|tendr[ií]a\s+que\s+ser|tiene\s+que\s+ser|"
+                      r"correcto|incorrecto|mal|malo|nuevo|bueno|que\s+sea|pon(?:le|lo)?)\b)", re.I)
+
+
+def limpiar_titulo(t):
+    """«incorrecto. Coche volcado, robó bolsa» → «Coche volcado, robó bolsa»."""
+    t = (t or "").strip()
+    while True:
+        m = _RELLENO.match(t)
+        if not m or not m.group(0):
+            break
+        t = t[m.end():]
+    t = t.strip().strip("«»\"'").strip()
+    return (t[:1].upper() + t[1:])[:95]
+
+
 def interpretar(texto):
     """Texto del mensaje → (orden, datos) o None si no es una orden."""
     t = (texto or "").strip()
@@ -123,6 +139,13 @@ def interpretar(texto):
         orden = "subir"
     if orden == "subir":
         pedidos = []
+        # «/subir 4 sábado 19:00 título: Persigo a Halifax» (o «titulo incorrecto. …», «título sería …»)
+        titulo = ""
+        m_t = re.search(r"\bt[ií]tulo\b", resto, re.I)
+        if m_t:
+            resto, titulo = resto[:m_t.start()], limpiar_titulo(resto[m_t.end():])
+            if not titulo:
+                raise FechaMal("falta el título (ejemplo: /subir 4 sábado 19:00 título: Persigo a Halifax)")
         # También «/subir 3 4 domingo 19:00 y lunes 19:00»: varias fechas en el mismo orden que los números
         trozos = []
         for x in [x for x in re.split(r"[,;\n]", resto) if x.strip()]:
@@ -144,7 +167,9 @@ def interpretar(texto):
                 pedidos.append((nums, cuando))
         if not pedidos:
             raise FechaMal("falta qué idea subir (ejemplo: /subir 1 hoy 19:00)")
-        return "subir", pedidos
+        if titulo and sum(len(n) for n, _ in pedidos) != 1:
+            raise FechaMal("el título solo vale si subes una idea (ejemplo: /subir 4 sábado 19:00 título: …)")
+        return "subir", (pedidos, titulo)
     if orden in ("no", "descartar", "fuera"):
         nums, motivo = numeros(resto)
         return "no", (nums, motivo)
@@ -272,7 +297,7 @@ def mensaje_ideas(vod_id, titulo_vod, ideas):
         extra = f" · racha de {len(i['trozos'])} intentos" if len(i["trozos"]) > 1 else ""
         lineas.append(f"{i['n']}. {i['titulo']}{marca}")
         lineas.append(f"   {hms(i['inicio'])} · {dur:.0f} s{extra} · {enlace_twitch(vod_id, i['inicio'])}")
-        if i.get("vista"):
+        if i.get("vista") and not re.search(r"\b(?:let's|the user)\b", i["vista"], re.I):
             lineas.append(f"   👁 {i['vista'][:220]}")
         lineas.append("")
     lineas.append("Contesta aquí, por ejemplo: /subir 1 hoy 19:00, 3 sábado 19:00 · /no 2 motivo · /ayuda")
@@ -325,6 +350,16 @@ def atender(e, textos, ahora=None):
             respuestas.append(mensaje_ideas(vod_id, v.get("titulo", ""), list(ideas.values())))
         elif orden == "subir":
             hechas = []
+            datos, titulo_nuevo = datos
+            if titulo_nuevo:
+                from .seleccion import palabras_prohibidas
+                n = datos[0][0][0]
+                if palabras_prohibidas(titulo_nuevo):
+                    respuestas.append(f"⚠️ «{palabras_prohibidas(titulo_nuevo)}» no puede ir en el título (YouTube lo castiga).")
+                    continue
+                if n in ideas and ideas[n].get("estado") not in ("subida", "programada"):
+                    ideas[n]["titulo"] = titulo_nuevo
+                    respuestas.append(f"✏️ Título de la {n}: «{titulo_nuevo}»")
             for nums, cuando_txt in datos:
                 try:
                     cuando = leer_cuando(cuando_txt, ahora)

@@ -129,8 +129,9 @@ PREGUNTA = ("Es una imagen con uno o varios fotogramas de un clip de una partida
             "varios, en orden: izquierda a derecha y de arriba abajo). Responde en castellano de "
             "España. «descripcion»: una o dos frases cortas con lo que se ve: quién o qué aparece (personas, "
             "animales, vehículos) y qué está pasando; solo lo que se distingue con claridad, sin suponer. "
-            "«accion»: de 0 a 10, cuánta acción hay (0 = caminar, hablar o un menú; 5 = conducir con prisa o "
-            "esconderse; 10 = tiroteo, ataque, choque o persecución). Responde solo JSON: "
+            "«accion»: de 0 a 10, cuánta acción hay (0 = caminar, hablar o un menú; 3 = solo conducir, aunque "
+            "sea deprisa o de noche, sin que pase nada más; 5 = esconderse o huir a pie; 8 o más = choque, "
+            "vuelco, atropello, robo o bajarse del coche a pelear; 10 = tiroteo, ataque o persecución con golpes). Responde solo JSON: "
             "{\"descripcion\": \"...\", \"accion\": 0}")
 
 
@@ -254,7 +255,10 @@ def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=N
             texto = str(msg.get("content") or "")
             out = ia.extraer_json(texto) or ia.extraer_json(msg.get("reasoning_content") or "")
             if out is None and len(texto.strip()) > 20:   # respondió en prosa: vale como descripción
-                out = {"descripcion": re.sub(r"<think>.*?</think>", "", texto, flags=re.S).strip()}
+                prosa = re.sub(r"<think>.*?</think>", "", texto, flags=re.S).strip()
+                # …salvo que sea el razonamiento en inglés del modelo («Okay, let's see. The user…»)
+                if len(re.findall(r"\b(?:the|let's|okay|user|frames?|panel|I need)\b", prosa, re.I)) < 2:
+                    out = {"descripcion": prosa}
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             out = None
         d = " ".join(str((out or {}).get("descripcion") or "").split())[:700]

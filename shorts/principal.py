@@ -136,7 +136,7 @@ def leer_ordenes(conf, ruta_estado):
             procesar_vod = vod["id"]
             v = e["vods"].get(procesar_vod)
             if v:
-                for k in ("momentos", "reserva", "ideas", "siguiente", "error"):
+                for k in ("momentos", "reserva", "siguiente", "error"):   # las ideas de antes se quedan
                     v.pop(k, None)
                 v.update(estado="pendiente", intentos=0)
             ordenes.mandar(f"⏳ Me pongo con «{vod['titulo']}». Te mando 5 ideas con sus vídeos en unos 30-40 min.")
@@ -346,18 +346,30 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
 
     if modo_ideas:
         # Ideas para Juan por Telegram: él decide cuáles se suben y cuándo (/subir, /no…)
-        v["ideas"] = ordenes.crear_ideas(v["momentos"], conf.get("ideas_por_directo", 7))
-        for idea in v["ideas"]:
+        # Si ya había ideas de este directo (se pidió otra vez con /directo), se quedan con su número
+        # y las nuevas siguen la cuenta (6, 7…), sin repetir momentos ya propuestos.
+        previas = v.get("ideas") or []
+        nuevos = [m for m in v["momentos"] if not any(m["inicio"] < i["fin"] and i["inicio"] < m["fin"] for i in previas)]
+        nuevas = ordenes.crear_ideas(nuevos, conf.get("ideas_por_directo", 7))
+        base = max((i["n"] for i in previas), default=0)
+        for idea in nuevas:
+            idea["n"] += base
+        v["ideas"] = previas + nuevas
+        for idea in nuevas:
             if seleccion.palabras_prohibidas(idea["titulo"]):
                 idea["titulo"] = seleccion.PROHIBIDAS.sub("el encargo", idea["titulo"])
         e["ideas_vod"] = vod_id
         est.marcar(v, "ideas")
         v.pop("siguiente", None)
         guardar()
-        registro(f"[ideas] {len(v['ideas'])} ideas para Telegram")
-        ordenes.mandar(ordenes.mensaje_ideas(vod_id, vod["titulo"], v["ideas"]))
+        registro(f"[ideas] {len(nuevas)} ideas para Telegram")
+        if not nuevas:
+            ordenes.mandar(f"🤷 En «{vod['titulo']}» no encuentro momentos nuevos que no te haya propuesto ya.")
+            guardar()
+            return v
+        ordenes.mandar(ordenes.mensaje_ideas(vod_id, vod["titulo"], nuevas))
         urls = twitch.urls_hls(vod_id)
-        for idea in v["ideas"]:
+        for idea in nuevas:
             archivo = os.path.join(trabajo, "salida", f"idea_{vod_id}_{idea['n']}.mp4")
             try:
                 montaje.montar_trozos(urls["video"], idea["trozos"], idea["titulo"],

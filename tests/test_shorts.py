@@ -711,12 +711,21 @@ class TestOrdenes(unittest.TestCase):
     def test_interpretar(self):
         orden, pedidos = self.o.interpretar("/subir 1 hoy 19:00, 3 5 sábado 19:00, 2 ya")
         self.assertEqual(orden, "subir")
-        self.assertEqual(pedidos, [([1], "hoy 19:00"), ([3, 5], "sábado 19:00"), ([2], "ya")])
+        self.assertEqual(pedidos, ([([1], "hoy 19:00"), ([3, 5], "sábado 19:00"), ([2], "ya")], ""))
+        # Título dentro de /subir, como lo escribe Juan
+        self.assertEqual(self.o.interpretar("/subir 2 Viernes 19:00 titulo incorrecto. Coche volcado, robo bolsas"),
+                         ("subir", ([([2], "Viernes 19:00")], "Coche volcado, robo bolsas")))
+        self.assertEqual(self.o.interpretar("/subir 4 Sabado 19:00 Titulo seria. Persigo a Halifax"),
+                         ("subir", ([([4], "Sabado 19:00")], "Persigo a Halifax")))
+        self.assertEqual(self.o.interpretar("/subir 4 sábado 19:00 título: persigo a Halifax"),
+                         ("subir", ([([4], "sábado 19:00")], "Persigo a Halifax")))
+        with self.assertRaises(self.o.FechaMal):
+            self.o.interpretar("/subir 3 4 sábado 19:00 título: Uno para dos")
         self.assertEqual(self.o.interpretar("/subir 3 y 4 Domingo 19:00 y Lunes 19:00"),
-                         ("subir", [([3], "Domingo 19:00"), ([4], "Lunes 19:00")]))
+                         ("subir", ([([3], "Domingo 19:00"), ([4], "Lunes 19:00")], "")))
         self.assertEqual(self.o.interpretar("/subir 3 domingo 19:00 y 4 lunes 20:00"),
-                         ("subir", [([3], "domingo 19:00"), ([4], "lunes 20:00")]))
-        self.assertEqual(self.o.interpretar("/subir 3 y 4 domingo 19:00"), ("subir", [([3, 4], "domingo 19:00")]))
+                         ("subir", ([([3], "domingo 19:00"), ([4], "lunes 20:00")], "")))
+        self.assertEqual(self.o.interpretar("/subir 3 y 4 domingo 19:00"), ("subir", ([([3, 4], "domingo 19:00")], "")))
         with self.assertRaises(self.o.FechaMal):
             self.o.interpretar("/subir 3 4 5 domingo y lunes")
         self.assertEqual(self.o.interpretar("/no 2 4 tiroteo sin gracia"), ("no", ([2, 4], "tiroteo sin gracia")))
