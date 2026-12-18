@@ -768,3 +768,10 @@ class TestBuscarDirecto(unittest.TestCase):
         self.assertEqual(ordenes.buscar_directo("2958426541", vods)[0]["id"], "2958426541")
         self.assertEqual(ordenes.buscar_directo("resident", vods)[0]["id"], "333")
         self.assertIsNone(ordenes.buscar_directo("30", vods)[0])
+
+
+class TestPalabras(unittest.TestCase):
+    def test_prohibidas(self):
+        self.assertEqual(seleccion.palabras_prohibidas("Pete me la lía: entrego cocaína a ras de mar ✈️"), "cocaína")
+        self.assertEqual(seleccion.palabras_prohibidas("Me estampo en moto y salgo disparado 💀"), "")
+        self.assertEqual(seleccion.palabras_prohibidas("Escapo con la droga"), "droga")

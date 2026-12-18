@@ -204,6 +204,11 @@ def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
             idea["error"] = detalle
             ordenes.mandar(f"⚠️ La {idea['n']}: no pude pasar el filtro de desnudos ({detalle}); lo reintento.")
             continue
+        if seleccion.palabras_prohibidas(idea["titulo"]):
+            idea["estado"] = "frenada"
+            ordenes.mandar(f"⚠️ La {idea['n']} lleva «{seleccion.palabras_prohibidas(idea['titulo'])}» en el título "
+                           f"y no la subo. Cámbialo con /titulo {idea['n']} Nuevo título y vuelve a pedirla.")
+            continue
         m = dict(idea, por_que="elegido por Juan")
         meta = youtube.metadatos(_titulo_youtube(m, etiqueta), _descripcion(m, vod, v, conf, etiqueta, tags),
                                  [etiqueta, vod["juego"], "Directo con Juan", "gameplay en español"],
@@ -337,6 +342,9 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
     if modo_ideas:
         # Ideas para Juan por Telegram: él decide cuáles se suben y cuándo (/subir, /no…)
         v["ideas"] = ordenes.crear_ideas(v["momentos"], conf.get("ideas_por_directo", 7))
+        for idea in v["ideas"]:
+            if seleccion.palabras_prohibidas(idea["titulo"]):
+                idea["titulo"] = seleccion.PROHIBIDAS.sub("el encargo", idea["titulo"])
         e["ideas_vod"] = vod_id
         est.marcar(v, "ideas")
         v.pop("siguiente", None)

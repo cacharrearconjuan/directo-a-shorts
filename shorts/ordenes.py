@@ -354,7 +354,10 @@ def atender(e, textos, ahora=None):
                               + (". Apuntado el motivo para la próxima." if motivo else "."))
         elif orden == "titulo":
             n, titulo = datos
-            if n in ideas:
+            from .seleccion import palabras_prohibidas
+            if palabras_prohibidas(titulo):
+                respuestas.append(f"⚠️ «{palabras_prohibidas(titulo)}» no puede ir en el título (YouTube lo castiga).")
+            elif n in ideas:
                 ideas[n]["titulo"] = titulo
                 respuestas.append(f"✏️ Título de la {n}: «{titulo}»")
             else:
