@@ -119,6 +119,8 @@ def interpretar(texto):
     if not m:
         return None
     orden, resto = _sin_tildes(m.group(1)), m.group(2).strip()
+    if orden in ("sube", "subelo", "subela", "publica", "publicar", "programa", "programar"):
+        orden = "subir"
     if orden == "subir":
         pedidos = []
         # También «/subir 3 4 domingo 19:00 y lunes 19:00»: varias fechas en el mismo orden que los números
