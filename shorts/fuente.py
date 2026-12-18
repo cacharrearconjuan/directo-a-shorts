@@ -13,6 +13,8 @@ Si no hay proxy, el directo no está en YouTube o algo falla, se usa Twitch como
 import glob
 import json
 import os
+import time
+import re
 import shutil
 import subprocess
 import tempfile
@@ -95,7 +97,19 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
         origen = a - desfase
     registro(f"[fuente] YouTube {yt_id} " + (f"{desde:.0f}-{hasta:.0f} s" if desde is not None else "entero")
              + f" a {alto}p por el proxy")
-    _ytdlp([*args, f"https://www.youtube.com/watch?v={yt_id}"], timeout=3600 if desde is None else 900)
+    for intento in range(4):
+        try:
+            _ytdlp([*args, f"https://www.youtube.com/watch?v={yt_id}"], timeout=3600 if desde is None else 900)
+            break
+        except FalloFuente as ex:
+            # 403/429 de googlevideo: suele ser pasajero (varios vídeos a la vez por la misma conexión)
+            if intento == 3 or not re.search(r"\b(403|429)\b|Forbidden|Too Many", str(ex)):
+                raise
+            espera = (45, 120, 240)[intento]
+            registro(f"[fuente] YouTube cortó la descarga ({str(ex)[:80]}); reintento en {espera} s")
+            for x in glob.glob(os.path.join(carpeta, "v.*")):
+                os.remove(x)
+            time.sleep(espera)
     hechos = [x for x in glob.glob(os.path.join(carpeta, "v.*")) if not x.endswith(".part")]
     if not hechos:
         raise FalloFuente("yt-dlp no dejó ningún archivo")

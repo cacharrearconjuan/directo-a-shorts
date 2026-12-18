@@ -56,8 +56,8 @@ Style: Sub,DejaVu Sans,54,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,10
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     fin = _tiempo_ass(duracion)
-    ev = [f"Dialogue: 0,{_tiempo_ass(0)},{fin},Marca,,0,0,0,,{marca}",
-          f"Dialogue: 0,{_tiempo_ass(0)},{fin},Titulo,,0,0,0,,{escapar_ass(titulo)}"]
+    ev = ([f"Dialogue: 0,{_tiempo_ass(0)},{fin},Marca,,0,0,0,,{marca}"] if marca else []) + \
+         [f"Dialogue: 0,{_tiempo_ass(0)},{fin},Titulo,,0,0,0,,{escapar_ass(titulo)}"]
     for s in subtitulos:
         if s["t1"] - s["t0"] < 0.4:
             continue
@@ -82,7 +82,7 @@ def comando(entrada, desplazamiento, duracion, ruta_ass, salida):
             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", salida]
 
 
-def montar(entrada, inicio, duracion, titulo, subtitulos, salida, registro=print, intentos=3):
+def montar(entrada, inicio, duracion, titulo, subtitulos, salida, registro=print, intentos=3, marca=MARCA):
     """Monta el Short leyendo solo ese trozo de la emisión. Reintenta si se corta la red.
     `entrada` es la lista HLS del vídeo (o un hls.Lista ya cargado)."""
     carpeta = os.path.dirname(os.path.abspath(salida))
@@ -91,7 +91,7 @@ def montar(entrada, inicio, duracion, titulo, subtitulos, salida, registro=print
     ruta_ass = os.path.join(carpeta, base_nombre + ".ass")
     ruta_lista = os.path.join(carpeta, base_nombre + ".m3u8")
     with open(ruta_ass, "w", encoding="utf-8") as f:
-        f.write(ass(titulo, subtitulos, duracion))
+        f.write(ass(titulo, subtitulos, duracion, marca))
     ultimo = ""
     for i in range(intentos):
         t0 = time.time()
@@ -130,13 +130,13 @@ def duracion_video(ruta):
         return None
 
 
-def montar_trozos(entrada, trozos, titulo, subtitulos_de, salida, registro=print):
+def montar_trozos(entrada, trozos, titulo, subtitulos_de, salida, registro=print, marca=MARCA):
     """Varios trozos del directo seguidos en un solo Short (una racha de intentos). Cada trozo se
     monta igual que un Short normal y luego se pegan (con los tiempos de cada trozo a cero).
     `subtitulos_de(a, b)` da los subtítulos de cada trozo en tiempos relativos."""
     if len(trozos) == 1:
         a, b = trozos[0]
-        return montar(entrada, a, b - a, titulo, subtitulos_de(a, b), salida, registro)
+        return montar(entrada, a, b - a, titulo, subtitulos_de(a, b), salida, registro, marca=marca)
     salida = os.path.abspath(salida)
     carpeta = os.path.dirname(salida)
     base = os.path.splitext(os.path.basename(salida))[0]
@@ -145,7 +145,7 @@ def montar_trozos(entrada, trozos, titulo, subtitulos_de, salida, registro=print
         lista = hls.cargar(entrada)
         for k, (a, b) in enumerate(trozos):
             parte = os.path.join(carpeta, f"{base}.parte{k}.mp4")
-            montar(lista, a, b - a, titulo, subtitulos_de(a, b), parte, registro)
+            montar(lista, a, b - a, titulo, subtitulos_de(a, b), parte, registro, marca=marca)
             partes.append(parte)
         # Se vuelven a codificar al pegar, con los tiempos de cada trozo puestos a cero: con «-c copy»
         # los trozos de Twitch arrastran su tiempo de origen y el vídeo pegado sale con huecos.

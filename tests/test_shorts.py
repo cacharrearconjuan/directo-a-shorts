@@ -535,7 +535,7 @@ class TestFlujo(ConRed):
         self.p_analisis = mock.patch.object(senales, "analizar", lambda *a, **k: analisis_falso(self.duracion["s"]))
         self.p_analisis.start()
 
-        def montar(entrada, inicio, duracion, titulo, subs, salida, registro=print):
+        def montar(entrada, inicio, duracion, titulo, subs, salida, registro=print, **_):
             os.makedirs(os.path.dirname(salida), exist_ok=True)
             with open(salida, "wb") as f:
                 f.write(b"mp4" * 100)

@@ -278,7 +278,7 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
         archivo = os.path.join(trabajo, "salida", f"idea_{yt_id}_{idea['n']}.mp4")
         try:
             montaje.montar_trozos(lista, idea["trozos"], idea["titulo"],
-                                  lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro)
+                                  lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro, marca="")
         except montaje.FalloMontaje as ex:
             registro(f"[largos] {idea['n']}: no se pudo montar ({ex})")
             continue
@@ -324,7 +324,7 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None):
                 raise montaje.FalloMontaje("el proxy de casa no responde")
             lista = fuente.espejo(yt_id, 0.0, tempfile.mkdtemp(prefix="tramo_"), a - 3, b + 3, registro=registro)
             montaje.montar_trozos(lista, idea["trozos"], idea["titulo"],
-                                  lambda x, y: seleccion.subtitulos_para(analisis, x, y), archivo, registro)
+                                  lambda x, y: seleccion.subtitulos_para(analisis, x, y), archivo, registro, marca="")
         except (montaje.FalloMontaje, fuente.FalloFuente, OSError, subprocess.SubprocessError) as ex:
             fallo(idea, "montar", ex)
             est.guardar(e, ruta_estado)
