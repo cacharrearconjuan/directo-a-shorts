@@ -100,6 +100,44 @@ def mas_vistos(token, anio, n=7, minimo=180):
     return sorted(datos, key=lambda x: -x["vistas"])[:n]
 
 
+def catalogo(token, maximo=1500):
+    """Todas las subidas del canal principal con lo necesario para clasificarlas (diagnóstico)."""
+    cab = {"Authorization": "Bearer " + token}
+    r = red.pedir(f"{youtube.API}/channels?part=contentDetails&mine=true", cabeceras=cab, timeout=30)
+    lista = r.json()["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    ids, pagina = [], ""
+    while len(ids) < maximo:
+        r = red.pedir(f"{youtube.API}/playlistItems?part=contentDetails&maxResults=50&playlistId={lista}"
+                      + (f"&pageToken={pagina}" if pagina else ""), cabeceras=cab, timeout=30)
+        j = r.json() if r.ok else {}
+        ids += [it["contentDetails"]["videoId"] for it in j.get("items") or []]
+        pagina = j.get("nextPageToken")
+        if not pagina:
+            break
+    out = []
+    for k in range(0, len(ids), 50):
+        trozo = ",".join(ids[k:k + 50])
+        r = red.pedir(f"{youtube.API}/videos?part=snippet,statistics,contentDetails,liveStreamingDetails,status"
+                      f"&id={trozo}", cabeceras=cab, timeout=30)
+        ficheros = {}
+        rf = red.pedir(f"{youtube.API}/videos?part=fileDetails&id={trozo}", cabeceras=cab, timeout=30)
+        if rf.ok:
+            ficheros = {v["id"]: (v.get("fileDetails") or {}) for v in rf.json().get("items") or []}
+        for v in (r.json().get("items") or []) if r.ok else []:
+            dur = (v.get("contentDetails") or {}).get("duration") or ""
+            m = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", dur)
+            seg = (int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + int(m.group(3) or 0)) if m else 0
+            ld = v.get("liveStreamingDetails") or {}
+            out.append({"id": v["id"], "titulo": v["snippet"]["title"], "segundos": seg,
+                        "publicado": v["snippet"].get("publishedAt", ""),
+                        "privacidad": (v.get("status") or {}).get("privacyStatus"),
+                        "vistas": int((v.get("statistics") or {}).get("viewCount") or 0),
+                        "vivo": {k2: ld.get(k2, "")[:16] for k2 in ("scheduledStartTime", "actualStartTime", "actualEndTime")} if ld else None,
+                        "fichero": ficheros.get(v["id"], {}).get("fileName", "?") if rf.ok else f"(fileDetails {rf.status})",
+                        "tipo_fichero": ficheros.get(v["id"], {}).get("fileType", "")})
+    return out
+
+
 # --- Lo que se dice (subtítulos automáticos) ------------------------------------------------
 
 def _limpiar_vtt(texto):

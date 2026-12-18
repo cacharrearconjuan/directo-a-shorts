@@ -217,6 +217,14 @@ def _videos_largos(e):
 def lote_largos(conf, ruta_estado, pedido):
     """«top7-2026»: los 7 vídeos largos más vistos de 2026 del canal principal → un trabajo «largo»
     por vídeo, cada uno con su decena de números (11-15, 21-25…). Lo pide Juan a mano."""
+    if pedido.startswith("lista"):                  # diagnóstico: solo lo apunta en el registro
+        todos = largos.catalogo(largos.acceso())
+        publicos = [x for x in todos if x["privacidad"] == "public"]
+        print(f"[lista] {len(todos)} subidas, {len(publicos)} públicas")
+        for x in sorted(publicos, key=lambda x: -x["vistas"])[:60]:
+            print(f"[lista] {x['publicado'][:10]} {x['vistas']:>7} vistas {x['segundos'] // 60:>4} min "
+                  f"vivo={x['vivo']} fichero={x['fichero'][:40]!r} {x['tipo_fichero']} | {x['id']} {x['titulo'][:80]}")
+        return
     m = re.fullmatch(r"top(\d+)-(\d{4})", pedido)
     if not m:
         raise SystemExit("usa top7-2026")
