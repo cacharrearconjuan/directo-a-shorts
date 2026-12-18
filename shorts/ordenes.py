@@ -121,11 +121,25 @@ def interpretar(texto):
     orden, resto = _sin_tildes(m.group(1)), m.group(2).strip()
     if orden == "subir":
         pedidos = []
-        for trozo in [x for x in re.split(r"[,;\n]", resto) if x.strip()]:
+        # También «/subir 3 4 domingo 19:00 y lunes 19:00»: varias fechas en el mismo orden que los números
+        trozos = []
+        for x in [x for x in re.split(r"[,;\n]", resto) if x.strip()]:
+            nums, cuando = numeros(x)
+            partes = re.split(r"\s+y\s+(?=\d+\s+[^\d\s:./h])", cuando)   # «domingo 19:00 y 4 lunes 20:00»
+            trozos.append(" ".join(map(str, nums)) + " " + partes[0])
+            trozos += partes[1:]
+        for trozo in [t for t in trozos if t.strip()]:
             nums, cuando = numeros(trozo)
             if not nums:
                 raise FechaMal(f"no entiendo «{trozo.strip()}» (ejemplo: /subir 1 hoy 19:00, 3 sábado 19:00)")
-            pedidos.append((nums, cuando))
+            fechas = [x.strip() for x in re.split(r"\s+(?:y|e)\s+", cuando) if x.strip()]
+            if len(nums) > 1 and len(fechas) == len(nums):
+                pedidos += [([n], f) for n, f in zip(nums, fechas)]
+            elif len(fechas) > 1:
+                raise FechaMal(f"en «{trozo.strip()}» hay {len(nums)} ideas y {len(fechas)} fechas "
+                               "(ejemplo: /subir 3 domingo 19:00, 4 lunes 19:00)")
+            else:
+                pedidos.append((nums, cuando))
         if not pedidos:
             raise FechaMal("falta qué idea subir (ejemplo: /subir 1 hoy 19:00)")
         return "subir", pedidos

@@ -712,6 +712,13 @@ class TestOrdenes(unittest.TestCase):
         orden, pedidos = self.o.interpretar("/subir 1 hoy 19:00, 3 5 sábado 19:00, 2 ya")
         self.assertEqual(orden, "subir")
         self.assertEqual(pedidos, [([1], "hoy 19:00"), ([3, 5], "sábado 19:00"), ([2], "ya")])
+        self.assertEqual(self.o.interpretar("/subir 3 y 4 Domingo 19:00 y Lunes 19:00"),
+                         ("subir", [([3], "Domingo 19:00"), ([4], "Lunes 19:00")]))
+        self.assertEqual(self.o.interpretar("/subir 3 domingo 19:00 y 4 lunes 20:00"),
+                         ("subir", [([3], "domingo 19:00"), ([4], "lunes 20:00")]))
+        self.assertEqual(self.o.interpretar("/subir 3 y 4 domingo 19:00"), ("subir", [([3, 4], "domingo 19:00")]))
+        with self.assertRaises(self.o.FechaMal):
+            self.o.interpretar("/subir 3 4 5 domingo y lunes")
         self.assertEqual(self.o.interpretar("/no 2 4 tiroteo sin gracia"), ("no", ([2, 4], "tiroteo sin gracia")))
         self.assertEqual(self.o.interpretar("/titulo 3 La osa ataca 🐻"), ("titulo", (3, "La osa ataca 🐻")))
         self.assertIsNone(self.o.interpretar("hola"))
