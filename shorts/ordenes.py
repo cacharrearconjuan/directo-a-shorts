@@ -445,15 +445,16 @@ def mandar_video(ruta, texto, ligero=True):
 
 
 def _administradores(chat):
-    """Ids de los administradores del chat, o None si Telegram no los da (entonces no se filtra)."""
+    """Ids de los administradores del chat. Si Telegram no los da, RuntimeError: esta ronda no se lee nada
+    (ni avanza el offset) y se reintenta en la siguiente. Antes se aceptaban las órdenes de cualquiera del
+    grupo mientras Telegram fallaba (lo vio Gemini el 19-dic)."""
     r = _api("getChatAdministrators", {"chat_id": chat}, token=token_ordenes())
     try:
         j = r.json() if r.ok else {}
     except ValueError:
         j = {}
     if not j.get("ok"):
-        print(f"[ordenes] no pude leer los administradores del grupo ({r.status}); acepto las órdenes")
-        return None
+        raise RuntimeError(f"no pude comprobar los administradores del grupo ({r.status}); lo leo en la siguiente ronda")
     return {str((m.get("user") or {}).get("id")) for m in j.get("result") or []}
 
 
@@ -480,7 +481,8 @@ def mensajes_nuevos(offset):
         if otro != chat:
             # Para cambiar de canal: «/vincular» en el canal nuevo (con el bot de administrador) y el bot
             # contesta allí mismo con su id, sin dejarlo en los registros públicos.
-            if (msg.get("text") or "").strip().lower().startswith("/vincular"):
+            if ((msg.get("text") or "").strip().lower().startswith("/vincular")
+                    and (msg.get("chat") or {}).get("type") in ("group", "supergroup", "channel")):
                 _api("sendMessage", {"chat_id": otro, "text": f"El id de este canal es {otro}\nPonlo en el secreto "
                                      "TELEGRAM_CHAT_ID de directo-a-shorts y los Shorts pasarán a llegar aquí."},
                      token=token_ordenes())
@@ -491,7 +493,7 @@ def mensajes_nuevos(offset):
         if u.get("message") and str((msg.get("sender_chat") or {}).get("id")) != chat:
             if admins == "sin leer":
                 admins = _administradores(chat)
-            if admins is not None and str((msg.get("from") or {}).get("id")) not in admins:
+            if str((msg.get("from") or {}).get("id")) not in admins:
                 ajenos += 1
                 continue
         out.append(texto)
@@ -583,7 +585,7 @@ def es_video(p):
     return bool(seg) and seg > 180
 
 
-def _ocupadas(e, programados, excepto=None, canal=None):
+def _ocupadas(e, programados, excepto=None, canal=None, ahora=None):
     """[(fecha, título, es_vídeo, id)] de lo que ya sale en ese canal: ideas en cola o programadas, y lo
     programado en YouTube (Shorts, vídeos y estrenos)."""
     out = []
@@ -601,8 +603,12 @@ def _ocupadas(e, programados, excepto=None, canal=None):
             continue
         if excepto and excepto.get("youtube") and p.get("id") == excepto.get("youtube"):
             continue
-        if p.get("publicar_en") and (not excepto or p.get("titulo", "").split(" | ")[0] != excepto.get("titulo")):
-            out.append((est.fecha(p["publicar_en"]), p.get("titulo", ""), es_video(p), p.get("id")))
+        cuando = p.get("publicar_en")
+        if not cuando and p.get("privacidad") == "public" and p.get("publicado"):
+            pub = est.fecha(p["publicado"])         # ya salió hoy: también cuenta (p. ej. un vídeo a las 18:00)
+            cuando = p["publicado"] if pub and pub > (ahora or est.ahora()) - timedelta(hours=6) else None
+        if cuando and (not excepto or p.get("titulo", "").split(" | ")[0] != excepto.get("titulo")):
+            out.append((est.fecha(cuando), p.get("titulo", ""), es_video(p), p.get("id")))
     return [x for x in out if x[0]]
 
 
@@ -619,14 +625,14 @@ def sincronizar_horas(e, programados):
     return cambios
 
 
-def choque_detalle(e, programados, cuando, excepto=None, canal=None, margen_short=None, margen_video=None):
+def choque_detalle(e, programados, cuando, excepto=None, canal=None, margen_short=None, margen_video=None, ahora=None):
     """Lo que sale en el mismo canal demasiado cerca de `cuando` (un Short nuevo): a menos de 2 h si es un
     vídeo largo o un estreno, a menos de 1 h si es otro Short. {titulo, video, cuando} o None."""
     c = est.fecha(cuando)
     ms = MARGEN_SHORT_MIN if margen_short is None else margen_short
     mv = MARGEN_VIDEO_MIN if margen_video is None else margen_video
     cerca = []
-    for f, t, video, _ in _ocupadas(e, programados, excepto, canal):
+    for f, t, video, _ in _ocupadas(e, programados, excepto, canal, ahora):
         dist = abs((f - c).total_seconds())
         if dist < (mv if video else ms + 1) * 60:
             cerca.append((not video, dist, {"titulo": t, "video": video, "cuando": est.iso(f)}))
@@ -645,30 +651,31 @@ def hora_short(e, programados, cuando, idea=None, canal="principal", ahora=None)
     después. Devuelve (iso, vídeo que obligó a moverlo o None), o (None, motivo) si no hay hueco."""
     c = est.fecha(cuando)
     ahora = ahora or datetime.now(timezone.utc)
-    cerca = choque_detalle(e, programados, cuando, excepto=idea, canal=canal)
+    cerca = choque_detalle(e, programados, cuando, excepto=idea, canal=canal, ahora=ahora)
     if not cerca or not cerca["video"]:
         return cuando, None
-    videos = sorted(f for f, _, video, _ in _ocupadas(e, programados, idea, canal)
+    videos = sorted(f for f, _, video, _ in _ocupadas(e, programados, idea, canal, ahora)
                     if video and abs((f - c).total_seconds()) < MARGEN_VIDEO_MIN * 60)
     for propuesta in (videos[0] - timedelta(minutes=MARGEN_VIDEO_MIN), videos[-1] + timedelta(minutes=MARGEN_VIDEO_MIN)):
         mismo_dia = propuesta.astimezone(MADRID).date() == c.astimezone(MADRID).date()
         if mismo_dia and propuesta > ahora + timedelta(minutes=20) and \
-                not choque_detalle(e, programados, est.iso(propuesta), excepto=idea, canal=canal):
+                not choque_detalle(e, programados, est.iso(propuesta), excepto=idea, canal=canal, ahora=ahora):
             return est.iso(propuesta), cerca
     return None, cerca
 
 
-def choques_short_video(e, programados, horas=2):
+def choques_short_video(e, programados, horas=2, ahora=None):
     """Parejas (Short, vídeo) del mismo canal a menos de `horas` (para avisar aunque nadie use /subir:
     p. ej. si Juan programa un vídeo en Studio encima de un Short). [(canal, short, vídeo)]"""
     out = []
     for canal in NOMBRE_CANAL:
-        cosas = _ocupadas(e, programados, canal=canal)
+        cosas = _ocupadas(e, programados, canal=canal, ahora=ahora)
         shorts = [x for x in cosas if not x[2]]
         videos = [x for x in cosas if x[2]]
         for s_ in shorts:
             for v in videos:
-                if abs((s_[0] - v[0]).total_seconds()) < horas * 3600:
+                # (lo que ya salió entero no se avisa: ahí no hay nada que cambiar)
+                if abs((s_[0] - v[0]).total_seconds()) < horas * 3600 and max(s_[0], v[0]) > (ahora or est.ahora()):
                     out.append((canal, s_, v))
     return out
 
@@ -786,7 +793,7 @@ def texto_calendario(e, programados, dias=14, ahora=None):
                               f"{ejemplo.day}/{ejemplo.month} 19:00")
         else:
             lineas.append("✅ Todos los días tienen al menos uno.")
-    choques = choques_short_video(e, programados)
+    choques = choques_short_video(e, programados, ahora=ahora)
     if choques:
         lineas.append("\n⚠️ Short y vídeo a menos de 2 horas (cambia la hora del Short):")
         for canal, s_, v in choques:
@@ -831,7 +838,7 @@ def atender(e, textos, ahora=None, programados=None):
         except FechaMal as ex:
             respuestas.append(f"⚠️ {ex}")
         except Exception as ex:                     # nunca se queda atascado en un mensaje
-            print(f"[ordenes] fallo con una orden: {type(ex).__name__}: {ex}")
+            print(f"[ordenes] fallo con una orden: {type(ex).__name__}: {red.sin_urls(ex)}")
             respuestas.append(f"⚠️ No he podido con «{texto.strip()[:60]}» ({type(ex).__name__}). "
                               "Revisa cómo está escrita o prueba otra vez; /ayuda tiene ejemplos.")
     return respuestas
@@ -941,7 +948,9 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
                 respuestas.append(f"⚠️ No sé si el {dudosos[0]} es una idea o el día, así que no subo nada de esta "
                                   f"orden. Escribe la fecha así: /subir {otra} {dudosos[0]}/{mes} 19:00")
                 continue
+            pedida = cuando
             for n in nums:
+                cuando = pedida               # la de la orden, aunque a la anterior se le moviera
                 i = idea(n)
                 if not i:
                     continue

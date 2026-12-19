@@ -207,10 +207,11 @@ def tiempos_clip(ini, fin, fijos=(), n=9, final_s=12.0, finales=3):
     return sorted(fijos + out)[:n]
 
 
-def distintos(fotos, n=9, umbral=6.0):
+def distintos(fotos, n=9, umbral=3.5, minimo=4):
     """Quita los fotogramas casi iguales al anterior que se queda (una pantalla quieta en un tutorial):
     se queda siempre el primero y el último y, si sobran, los reparte por igual. Diferencia media en gris
-    a 64×36, de 0 a 255."""
+    a 64×36, de 0 a 255. Con 6 se quedaban en 2 las pantallas oscuras en las que solo cambia texto (terminal,
+    menús): ahora 3,5 y, si quedan menos de `minimo`, se completan repartidos."""
     fotos = [f for f in fotos if f is not None]
     if len(fotos) <= 2:
         return fotos
@@ -222,6 +223,8 @@ def distintos(fotos, n=9, umbral=6.0):
             quedan.append(k)
     if len(fotos) - 1 not in quedan:
         quedan.append(len(fotos) - 1)
+    if len(quedan) < min(minimo, n, len(fotos)):
+        quedan = sorted(set(quedan) | {round(k * (len(fotos) - 1) / (minimo - 1)) for k in range(minimo)})
     if len(quedan) > n:
         quedan = [quedan[round(k * (len(quedan) - 1) / (n - 1))] for k in range(n)]
     return [fotos[k] for k in quedan]
@@ -257,13 +260,13 @@ def fotogramas_video(ruta, n=9):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-COMPROBAR = ("Es una imagen con 4 fotogramas en orden (izquierda a derecha, arriba abajo) de un Short de un "
+COMPROBAR = ("Es una imagen con varios fotogramas en orden (izquierda a derecha, arriba abajo) de un Short de un "
              "videojuego. Di en castellano de España, en dos frases, qué se ve en concreto: lugar, personajes, "
              "animales o vehículos y qué hacen. Solo lo que se ve con claridad. Responde solo JSON: "
              "{\"descripcion\": \"...\", \"accion\": 0}")
 
 
-EXPLORAR = ("Es una imagen con 4 fotogramas seguidos (izquierda a derecha, arriba abajo) de un minuto de una "
+EXPLORAR = ("Es una imagen con varios fotogramas seguidos (izquierda a derecha, arriba abajo) de un minuto de una "
             "partida de GTA 6. Responde en castellano de España. «descripcion»: qué pasa en concreto, en una o "
             "dos frases: dónde están, quién o qué aparece y qué hace. Fíjate sobre todo en lo que haría único "
             "este minuto: animales, vehículos raros (avión, helicóptero, barco, moto de agua…), lugares "
@@ -303,17 +306,24 @@ def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=N
     if not [x for x in intentos if x[0] + "/" + x[3] not in caidos]:
         registro("[vision] no hay ningún modelo con visión disponible; el título se hace sin mirar la imagen")
         return None
+    def clave(x):
+        return x[0] + "/" + x[3]
     for vuelta in range(vueltas):
-        libres = [x for x in intentos if x[0] + "/" + x[3] not in caidos
-                  and _enfriando.get(x[0] + "/" + x[3], 0) <= time.time()]
+        vivos = [x for x in intentos if clave(x) not in caidos]
+        if not vivos:
+            break
+        libres = [x for x in vivos if _enfriando.get(clave(x), 0) <= time.time()]
+        if not libres and vueltas == 1:
+            break                                   # modo rápido (tras dos fallos seguidos): sin esperar
         if not libres:
-            vivos = [x for x in intentos if x[0] + "/" + x[3] not in caidos]
-            if not vivos or vuelta == vueltas - 1:
-                break
-            espera = min(90.0, max(5.0, min(_enfriando.get(x[0] + "/" + x[3], 0) for x in vivos) - time.time()))
-            registro(f"[vision] ningún modelo libre ahora; espero {espera:.0f} s (vuelta {vuelta + 2} de {vueltas})")
+            # Antes se dormía y se gastaba la vuelta sin probar nada (y a la siguiente seguían enfriándose):
+            # ahora se espera al primero que se libera y se prueba en esta misma vuelta (lo vio Gemini)
+            falta = min(_enfriando.get(clave(x), 0) for x in vivos) - time.time()
+            espera = min(90.0, max(1.0, falta))
+            registro(f"[vision] ningún modelo libre ahora; espero {espera:.0f} s (vuelta {vuelta + 1} de {vueltas})")
             time.sleep(espera)
-            continue
+            libres = ([x for x in vivos if _enfriando.get(clave(x), 0) <= time.time()]
+                      or [min(vivos, key=lambda x: _enfriando.get(clave(x), 0))])
         hecho = _probar_modelos(libres, contenido, excluir, caidos, enfriar, pregunta, registro)
         if hecho:
             return hecho

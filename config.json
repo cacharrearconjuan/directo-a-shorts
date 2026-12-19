@@ -111,7 +111,7 @@
       "glm-4.6v-flash"
     ],
     "vueltas": 3,
-    "enfriar_s": 180
+    "enfriar_s": 90
   },
   "personajes": {
     "Jason": "protagonista",

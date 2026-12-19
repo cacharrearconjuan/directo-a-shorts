@@ -45,12 +45,17 @@ CRITERIOS = {
     ),
 }
 
-# Ejemplos de cómo decide Juan (los títulos con comillas son ideas reales que eligió o descartó)
+# Ejemplos de cómo decide Juan (los títulos con comillas son ideas reales que eligió o descartó; los
+# de 7 y 6, sin comillas, marcan dónde está el listón)
 ANCLAS = {
     "directo": (
         "- subir, 9: «Me infiltro en la planta: sigilo y pistola en la nuca». Entra a escondidas, encañona a un "
         "guardia y sale: concreto, tenso y con final.\n"
         "- subir, 9: «Me estampo en moto y salgo disparado». Un choque espectacular que se entiende al momento.\n"
+        "- subir, 7 (justo en el listón): una huida que se entiende y acaba bien, aunque no sea de las que se "
+        "recuerdan.\n"
+        "- flojo, 6 (se queda fuera): un momento con gracia que tarda en arrancar, o cuyo final se intuye pero no "
+        "se ve claro.\n"
         "- flojo, 5: un tiroteo en un almacén que se entiende, pero igual que tantos otros: nada especial.\n"
         "- descartar, 3: «Conduciendo por la ciudad en GTA 6». Solo conducción.\n"
         "- descartar, 3: «Me lanzo a la persecución nocturna por la ciudad». Una persecución en coche sin nada más."
@@ -60,6 +65,10 @@ ANCLAS = {
         "alternativa.\n"
         "- subir, 9: «Error fantasma: «refrescar» miente, hay que relanzar nano DNS». Un error típico con su "
         "arreglo.\n"
+        "- subir, 7 (justo en el listón): un paso útil que se entiende solo, plantea el problema al empezar y se "
+        "ve funcionando, aunque no tenga nada especial.\n"
+        "- flojo, 6 (se queda fuera): un consejo correcto que necesita un poco de lo de antes, o que no llega a "
+        "enseñar el resultado.\n"
         "- flojo, 5: un paso intermedio del tutorial («ahora le damos a instalar y esperamos») que se entiende "
         "pero no engancha.\n"
         "- descartar, 3: un trozo que empieza con «como os dije antes» y no se entiende sin el resto del vídeo.\n"
@@ -99,17 +108,27 @@ TOPE_SIN_IMAGEN = {"directo": 6, "principal": 7}
 
 
 def _corto(texto, maximo=700, cabeza=420, cola=260):
-    """El principio y el final de un texto largo (lo que decide si engancha y si se resuelve)."""
+    """El principio y el final de un texto largo (lo que decide si engancha y si se resuelve). Con cola=0,
+    solo el principio (antes, t[-0:] repetía el texto entero: lo vio Gemini el 19-dic)."""
     t = " ".join(str(texto or "").split())
-    return t if len(t) <= maximo else t[:cabeza].rsplit(" ", 1)[0] + " … " + t[-cola:].split(" ", 1)[-1]
+    if len(t) <= maximo:
+        return t
+    ini = t[:cabeza].rsplit(" ", 1)[0]
+    return ini + " …" if cola <= 0 else ini + " … " + t[-cola:].split(" ", 1)[-1]
 
 
 def ficha(k, c):
     """El candidato k, tal como lo lee el juez."""
-    dur = (c.get("fin") or 0) - (c.get("inicio") or 0)
+    trozos = c.get("trozos") or [[c.get("inicio") or 0, c.get("fin") or 0]]
+    dur = sum(b - a for a, b in trozos)
     lineas = [f"[{k}] {dur:.0f} s" + (f" · carteles: {', '.join(c['carteles'])}" if c.get("carteles") else "")]
+    if len(trozos) > 1:
+        lineas.append(f"Tipo: racha de {len(trozos)} intentos seguidos que acaban igual, montados uno detrás de otro")
     lineas.append("Se ve: " + (_corto(c.get("vista"), 320, 320, 0) if c.get("vista") else
                                "(no hay descripción de la imagen)"))
+    if c.get("cambia_pantalla") is not None:
+        lineas.append("La pantalla cambia a lo largo del clip: " + ("sí" if c["cambia_pantalla"] else "no, casi siempre "
+                                                                                                     "la misma"))
     if c.get("se_ve_lo_que_explica") is not None:
         lineas.append("La imagen acompaña a lo que se dice: " + ("sí" if c["se_ve_lo_que_explica"] else "no"))
     if c.get("dicho"):
@@ -174,7 +193,9 @@ def leer(out, ids):
         except (TypeError, ValueError):
             nota = None
         decision = _sin_tildes(x.get("decision") or "")
-        decision = next((d for d in ("subir", "flojo", "descartar") if d in decision), "")
+        # «no subir» contiene «subir»: primero lo que resta (antes se leía como «subir»)
+        decision = ("descartar" if "descart" in decision or re.search(r"\bno\b", decision) else
+                    "flojo" if "flojo" in decision else "subir" if "subir" in decision else "")
         try:
             repetido = int(x.get("repetido_de")) if x.get("repetido_de") not in (None, "", "null") else None
         except (TypeError, ValueError):
@@ -244,7 +265,7 @@ def juzgar(conf, canal, candidatos, ctx, registro=print, que="", gustos=""):
         ids = {k for k, _ in tanda}
         texto = "<candidatos>\n" + "\n\n".join(f for _, f in tanda) + "\n</candidatos>"
         # ~110 tokens por candidato en el JSON y el razonamiento (gpt-oss) cuenta aparte: con margen
-        salida = min(int(cj.get("tokens_respuesta", 2500)), 500 + 160 * len(tanda))
+        salida = min(int(cj.get("tokens_respuesta", 2500)), 700 + 170 * len(tanda))
         out = ia.pedir(conf, sistema, texto, ctx, validar=validar, orden=orden, max_tokens=salida)
         res = leer(out, ids)
         if len(res) * 2 < len(ids):
@@ -274,6 +295,7 @@ def juzgar(conf, canal, candidatos, ctx, registro=print, que="", gustos=""):
 
     for tanda in tandas(fichas, sistema, int(cj.get("tokens_entrada", 4800))):
         juzgar_tanda(tanda)
+    resolver_repetidos(veredictos, candidatos, canal)
     for k, c in enumerate(candidatos, 1):
         v = veredictos.get(k)
         c["juez"] = v
@@ -285,6 +307,26 @@ def juzgar(conf, canal, candidatos, ctx, registro=print, que="", gustos=""):
             registro(f"[juez] {k}. «{str(c.get('titulo'))[:60]}»: {v['decision'] or '?'} {v['nota']} → "
                      f"{c['juez_nota']}{f' ({tope})' if tope else ''} · {v['que_pasa'][:110]} · {v['motivo'][:110]}")
     return any(c.get("juez_nota") is not None for c in candidatos)
+
+
+def resolver_repetidos(veredictos, candidatos, canal):
+    """«repetido_de» solo cuenta si el bueno sigue vivo: si el otro se cae por otra razón (relleno, no se
+    entiende…), no se juzgó o los dos se señalan el uno al otro, se queda el mejor de los dos (antes caían
+    los dos)."""
+    def base(k):
+        v = veredictos.get(k)
+        c = candidatos[k - 1] if 0 < k <= len(candidatos) else {}
+        return nota_final(dict(v, repetido_de=None), canal, bool(c.get("vista"))) if v else None
+    for k in sorted(veredictos):
+        v = veredictos[k]
+        t = v.get("repetido_de")
+        if not t:
+            continue
+        if not base(t):                             # el «bueno» no se juzgó o también se cae
+            v["repetido_de"] = None
+        elif (veredictos[t].get("repetido_de") == k
+              and ((base(k) or 0), -k) > ((base(t) or 0), -t)):
+            v["repetido_de"] = None                 # se señalan el uno al otro: se queda el mejor
 
 
 def _titulo_vale(t):
@@ -323,28 +365,33 @@ def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2
 
 
 def gancho(frases, ini, fin, empieza_en, dmin, max_recorte=10.0, margen=0.35):
-    """Nuevo inicio si el juez dice que el clip arranca con muletillas: la frase (de las finas de los
-    subtítulos) que empieza con `empieza_en`, en los primeros `max_recorte` segundos, menos un margen. None si
-    no se encuentra, si el clip quedaría corto o si la nueva primera frase es una referencia ciega («esto»,
-    «aquí», «como os dije»…), que sin lo de antes no se entiende."""
+    """Nuevo inicio si el juez dice que el clip arranca con muletillas: donde empiezan las palabras de
+    `empieza_en` (aunque crucen de una línea de los subtítulos a la siguiente), en los primeros `max_recorte`
+    segundos, menos un margen. None si no se encuentra, si el clip quedaría corto o si la nueva primera frase
+    es una referencia ciega («esto», «aquí», «como os dije»…), que sin lo de antes no se entiende."""
     buscadas = _palabras(empieza_en)[:6]
     if len(buscadas) < 3:
         return None
     clave = buscadas[:3]
+    plano = []                                      # (palabra, instante estimado) de todas las líneas cercanas
     for t0, t1, texto in frases:
-        if t1 < ini or t0 > ini + max_recorte:
+        if t1 < ini - 1 or t0 > ini + max_recorte + 8:
             continue
         pal = _palabras(texto)
-        pos = next((i for i in range(len(pal) - 2) if pal[i:i + 3] == clave), None)
-        if pos is None:
+        plano += [(p, t0 + (t1 - t0) * i / max(1, len(pal))) for i, p in enumerate(pal)]
+    palabras = [p for p, _ in plano]
+    for i in range(len(plano) - 2):
+        if palabras[i:i + 3] != clave:
             continue
-        # La frase buena puede empezar a mitad de una línea de los subtítulos: se estima el instante
-        inicio = t0 + (t1 - t0) * pos / max(1, len(pal)) if pos else t0
+        inicio = plano[i][1]
+        if inicio < ini - 0.5:
+            continue                                # la misma frase dicha antes del clip
+        if inicio > ini + max_recorte:
+            break
         if inicio <= ini + 0.5:
             return None                             # ya empieza ahí: no hay nada que recortar
-        resto = " ".join(pal[pos:])
         if re.match(r"(esto|eso|esta|este|ese|esa|aqui|ahi|alli|como os dije|como os he dicho|lo de antes|"
-                    r"ahora le damos|le damos aqui)\b", resto):
+                    r"ahora le damos|le damos aqui)\b", " ".join(palabras[i:i + 8])):
             return None
         nuevo = max(ini, round(inicio - margen, 2))
         return nuevo if fin - nuevo >= dmin else None

@@ -1412,8 +1412,9 @@ class TestMargenShortVideo(unittest.TestCase):
         prog = [{"id": "s1", "titulo": "Short", "publicar_en": "2026-12-20T16:00:00Z", "segundos": 40, "canal": "principal"},
                 {"id": "v1", "titulo": "Vídeo", "publicar_en": "2026-12-20T17:00:00Z", "segundos": 900, "canal": "principal",
                  "estreno": True}]
-        c = o.choques_short_video(e, prog)
+        c = o.choques_short_video(e, prog, ahora=datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc))
         self.assertEqual(len(c), 1)
+        self.assertEqual(o.choques_short_video(e, prog, ahora=datetime(2026, 12, 20, 18, 0, tzinfo=timezone.utc)), [])
         self.assertEqual((c[0][1][3], c[0][2][3]), ("s1", "v1"))
 
 
@@ -1424,7 +1425,7 @@ class TestHoraMovidaEnStudio(unittest.TestCase):
                                           "publicar_en": "2026-12-21T18:00:00Z"}]}}}
         prog = [{"id": "s1", "titulo": "Y2JB", "publicar_en": "2026-12-21T20:00:00Z", "segundos": 40, "canal": "principal"},
                 {"id": "v1", "titulo": "Vídeo", "publicar_en": "2026-12-21T18:00:00Z", "segundos": 900, "canal": "principal"}]
-        self.assertEqual(o.choques_short_video(e, prog), [])          # Juan lo movió a las 21:00: ya no choca
+        self.assertEqual(o.choques_short_video(e, prog, ahora=datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)), [])
         self.assertEqual(o.sincronizar_horas(e, prog), 1)
         self.assertEqual(e["vods"]["yt:A"]["ideas"][0]["publicar_en"], "2026-12-21T20:00:00Z")
 
@@ -1920,7 +1921,10 @@ class TestSoloAdministradores(unittest.TestCase):
                                                  "sender_chat": {"id": -100}, "text": "/cola"}},
                     {"update_id": 4, "message": {"chat": {"id": -100}, "from": {"id": 22}, "text": "hola"}},
                     {"update_id": 5, "channel_post": {"chat": {"id": -100}, "text": "/ideas"}},
-                    {"update_id": 6, "message": {"chat": {"id": 555}, "from": {"id": 22}, "text": "/vincular"}}]})
+                    {"update_id": 6, "message": {"chat": {"id": 555, "type": "supergroup"}, "from": {"id": 22},
+                                                 "text": "/vincular"}},
+                    {"update_id": 7, "message": {"chat": {"id": 777, "type": "private"}, "from": {"id": 33},
+                                                 "text": "/vincular"}}]})
             if metodo == "getChatAdministrators":
                 return resp(200, {"ok": True, "result": [{"user": {"id": 11}}]}) if admins_ok else resp(500, {"ok": False})
             return resp(200, {"ok": True})
@@ -1935,17 +1939,20 @@ class TestSoloAdministradores(unittest.TestCase):
                 mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "t", "TELEGRAM_CHAT_ID": "-100"}):
             textos, siguiente = o.mensajes_nuevos(0)
         self.assertEqual(textos, ["/subir 1 ya", "/cola", "/ideas"])
-        self.assertEqual(siguiente, 7)
+        self.assertEqual(siguiente, 8)
         avisos = [d for m, d in self.llamadas if m == "sendMessage"]
         self.assertTrue(any("administradores" in d["text"] and d["chat_id"] == "-100" for d in avisos))
-        self.assertTrue(any(d["chat_id"] == "555" for d in avisos))           # /vincular sigue contestando allí
+        self.assertTrue(any(d["chat_id"] == "555" for d in avisos))           # /vincular sigue contestando en un grupo
+        self.assertFalse(any(d["chat_id"] == "777" for d in avisos))          # por privado, no
 
-    def test_si_telegram_no_da_la_lista_no_se_pierde_nada(self):
+    def test_si_telegram_no_da_la_lista_no_se_atiende_a_nadie(self):
+        """Falla cerrado (Gemini, 19-dic): esta ronda no se lee nada y el offset no avanza, así que las órdenes
+        siguen ahí para la siguiente; antes se aceptaban las de cualquiera del grupo."""
         from shorts import ordenes as o
         with mock.patch.object(o, "_api", self._updates(admins_ok=False)), \
                 mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "t", "TELEGRAM_CHAT_ID": "-100"}):
-            textos, _ = o.mensajes_nuevos(0)
-        self.assertEqual(textos, ["/subir 1 ya", "/no 3 feo", "/cola", "/ideas"])
+            with self.assertRaises(RuntimeError):
+                o.mensajes_nuevos(0)
 
 
 class TestVideoDelCanal(unittest.TestCase):
@@ -2260,14 +2267,44 @@ class TestDirectosConJuez(unittest.TestCase):
                 if k == 4:
                     c["titulo_juez"] = "Me estampo con la moto contra el muelle 💀"
             return True
+        titulados = []
         with mock.patch.object(juez, "juzgar", juzgar), \
-                mock.patch.object(seleccion, "titular", lambda c, *a, **k: c.update(vista="se ve algo", cartel=[])):
+                mock.patch.object(seleccion, "mirar_clip", lambda c, *a, **k: c.update(vista="se ve algo", cartel=[])), \
+                mock.patch.object(seleccion, "poner_titulo", lambda c, *a, **k: titulados.append(c["inicio"])):
             elegidos, resto = seleccion.revisar_y_elegir(cands, a, dict(CONF, shorts_por_directo=5), {},
                                                          lambda t: None, lambda *_: None, gustos="me gusta lo concreto")
         # dos de los tres con fallo (el tercero se queda fuera aunque tenga un 9), el de 8 y el de 7
         self.assertEqual([c["inicio"] for c in elegidos], [310, 560, 1060, 1310])
         self.assertEqual(elegidos[2]["titulo"], "Me estampo con la moto contra el muelle 💀")
         self.assertEqual(len(resto), 3)
+        self.assertEqual(sorted(titulados), [310, 560, 1060, 1310])         # el título, solo para los elegidos
+
+    def test_sin_accion_ni_llega_al_juez(self):
+        from shorts import juez
+        a = analisis_falso(1200)
+        cands = [dict(momento(60 + 250 * k, 100 + 250 * k), puntos=100 - k) for k in range(3)]
+        juzgados = []
+
+        def mirar(c, *a, **k):
+            c.update(vista="se ve algo", cartel=[], accion=1 if c["inicio"] == 310 else 7)
+
+        def juzgar(conf, canal, revisar, ctx, registro=print, que="", gustos=""):
+            juzgados.extend(c["inicio"] for c in revisar)
+            for c in revisar:
+                c["juez_nota"] = 8
+            return True
+        with mock.patch.object(juez, "juzgar", juzgar), mock.patch.object(seleccion, "mirar_clip", mirar), \
+                mock.patch.object(seleccion, "poner_titulo", lambda c, *a, **k: None):
+            elegidos, resto = seleccion.revisar_y_elegir(cands, a, dict(CONF, shorts_por_directo=5), {},
+                                                         lambda t: None, lambda *_: None)
+        self.assertEqual(juzgados, [60, 560])
+        self.assertIn(310, [c["inicio"] for c in resto])
+
+    def test_racha_mira_solo_dentro_de_los_intentos(self):
+        trozos = [[1800, 1830], [1980, 2010], [2160, 2190]]
+        t = seleccion.tiempos_racha(trozos, [1828, 2008, 2188])
+        self.assertEqual(len(t), 9)
+        self.assertTrue(all(any(a <= x <= b for a, b in trozos) for x in t))
 
 
 class TestYouTubeLimitaCasa(unittest.TestCase):
@@ -2432,3 +2469,285 @@ class TestJuezRegistro(unittest.TestCase):
         self.assertEqual(juez.nota_final(v, "principal", False), 3)
         self.assertEqual(juez.por_que_tope(v, "principal", False), "sin gancho, sin imagen")
         self.assertNotIn("corto", juez.SISTEMA)
+
+
+class TestVisionReintentaDeVerdad(unittest.TestCase):
+    """Gemini, 19-dic: con todos los modelos enfriándose, se dormía 90 s y salía sin volver a probar."""
+
+    def test_espera_y_prueba_en_la_misma_vuelta(self):
+        import numpy as np
+        from shorts import vision
+        intentos = [("a", "https://a.example/v1/chat", "k", "m1", None)]
+        llamadas, dormido = [], []
+
+        def probar(libres, *a, **k):
+            llamadas.append([x[0] for x in libres])
+            return None if len(llamadas) == 1 else {"descripcion": "ok", "accion": 5}
+        vision._enfriando.clear()
+        conf = {"vision": {"vueltas": 3, "enfriar_s": 90}}
+        with mock.patch.object(vision, "_intentos", lambda conf: (list(intentos), set())), \
+             mock.patch.object(vision, "_probar_modelos", side_effect=lambda libres, *a: (
+                 vision._enfriar("a/m1", 90) or probar(libres)) if not llamadas else probar(libres)), \
+             mock.patch("time.sleep", lambda s: dormido.append(s)):
+            v = vision.mirar([np.zeros((90, 160, 3), np.uint8)], conf, lambda *_: None, set())
+        vision._enfriando.clear()
+        self.assertEqual(v["descripcion"], "ok")
+        self.assertEqual(llamadas, [["a"], ["a"]])                # el segundo intento es de verdad
+        self.assertEqual(len(dormido), 1)
+        self.assertLessEqual(dormido[0], 90)
+
+    def test_distintos_no_se_queda_en_dos(self):
+        import numpy as np
+        from shorts import vision
+        base = np.full((90, 160, 3), 20, dtype=np.uint8)
+        casi = [base.copy() for _ in range(24)]
+        for k, f in enumerate(casi):                              # terminal oscura: solo cambia un poco de texto
+            f[10:12, 10:10 + k * 4] = 200
+        self.assertGreaterEqual(len(vision.distintos(casi)), 4)
+
+
+class TestIaRobusta(unittest.TestCase):
+    def test_extraer_json_con_llaves_sueltas(self):
+        from shorts import ia
+        self.assertEqual(ia.extraer_json('Vale {ojo} aquí va: {"a": 1, "b": [2]} y fin }'), {"a": 1, "b": [2]})
+        self.assertEqual(ia.extraer_json('```json\n{"momentos": []}\n```'), {"momentos": []})
+        self.assertEqual(ia.extraer_json('{"x": {"y": 2}}'), {"x": {"y": 2}})
+        self.assertIsNone(ia.extraer_json("sin json"))
+
+    def test_429_del_proveedor_pedido_espera_una_vez(self):
+        from shorts import ia
+        p = {"nombre": "groq-directo", "modelo": "m", "separacion": 65}
+        llamadas, dormido = [], []
+
+        def llamar(prov, s, c):
+            llamadas.append(prov["nombre"])
+            if len(llamadas) == 1:
+                raise ia.FalloIA("cupo agotado (429)")
+            return {"ok": 1}
+        with mock.patch.object(ia, "proveedores", lambda conf: [dict(p)]), \
+             mock.patch.object(ia, "_llamar", llamar), mock.patch("time.sleep", dormido.append):
+            self.assertEqual(ia.pedir({}, "s", "c", {}, orden=["groq-directo"]), {"ok": 1})
+            llamadas.clear()
+            with self.assertRaises(ia.FalloIA):                   # sin «orden», no se espera: al siguiente
+                ia.pedir({}, "s", "c", {})
+        self.assertEqual(dormido[0], 65.0)
+
+
+class TestSubirVariosSinArrastrar(unittest.TestCase):
+    def test_la_hora_movida_de_una_no_arrastra_a_la_otra(self):
+        from shorts import ordenes as o
+        e = {"ideas_vod": "2955", "ideas_vod_principal": "yt:X",
+             "vods": {"2955": {"actualizado": "2026-12-18T10:00:00Z",
+                               "ideas": [{"n": 3, "titulo": "Tigre", "estado": "propuesta"}]},
+                      "yt:X": {"actualizado": "2026-12-18T22:00:00Z",
+                               "ideas": [{"n": 171, "titulo": "ZSTD", "estado": "propuesta"}]}}}
+        video = {"id": "v1", "titulo": "Vídeo de Directo con Juan", "privacidad": "private",
+                 "publicar_en": "2026-12-19T18:30:00Z", "segundos": 900, "canal": "directo"}
+        ahora = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
+        o.atender(e, ["/subir 3 171 sábado 19:00"], ahora=ahora, programados=[video])
+        tres, ciento71 = e["vods"]["2955"]["ideas"][0], e["vods"]["yt:X"]["ideas"][0]
+        self.assertEqual(tres["publicar_en"], "2026-12-19T16:30:00Z")     # 2 h antes del vídeo de su canal
+        self.assertEqual(ciento71["publicar_en"], "2026-12-19T18:00:00Z")  # la otra, a las 19:00 como se pidió
+
+
+class TestGeminiCanalPrincipal(unittest.TestCase):
+    """Arreglos del canal principal tras la auditoría de Gemini (19-dic)."""
+
+    def test_montar_sin_cache_saca_los_subtitulos_del_tramo(self):
+        from shorts import largos, fuente, montaje
+        d = tempfile.mkdtemp()
+        lista = os.path.join(d, "lista.m3u8")
+        with open(lista, "w") as f:
+            f.write("#EXTM3U\n#X-ORIGEN:57.000\n#EXT-X-VERSION:3\n")
+        vistos = []
+
+        def montar_trozos(lst, trozos, titulo, subs, archivo, registro, marca=""):
+            vistos.append(subs(58, 62))
+        with mock.patch.object(fuente, "proxy", lambda: "http://proxy"), \
+             mock.patch.object(fuente, "espejo", lambda *a, **k: lista), \
+             mock.patch.object(largos, "transcribir", lambda l, c, r=print: [(1.5, 4.0, "hola, hoy vamos a ver esto")]), \
+             mock.patch.object(montaje, "montar_trozos", montar_trozos):
+            largos._montar_idea("VeoHzFHckiA", {"trozos": [[60, 100]], "titulo": "T"}, {}, os.path.join(d, "s.mp4"),
+                                lambda *_: None)
+        self.assertEqual(len(vistos), 1)
+        # 57 + 1,5 = 58,5 en tiempos del vídeo; subtitulos_para los da desde el principio del trozo (58)
+        self.assertEqual([round(s["t0"], 1) for s in vistos[0]], [0.5])
+        self.assertTrue(vistos[0][0]["texto"].startswith("Hola"))
+
+    def test_sin_subtitulos_ni_whisper_falla_con_motivo(self):
+        from shorts import largos, fuente, montaje
+        d = tempfile.mkdtemp()
+        lista = os.path.join(d, "lista.m3u8")
+        open(lista, "w").write("#EXTM3U\n")
+        with mock.patch.object(fuente, "proxy", lambda: "http://proxy"), \
+             mock.patch.object(fuente, "espejo", lambda *a, **k: lista), \
+             mock.patch.object(largos, "transcribir", lambda l, c, r=print: []):
+            with self.assertRaises(montaje.FalloMontaje):
+                largos._montar_idea("X", {"trozos": [[60, 100]], "titulo": "T"}, {}, os.path.join(d, "s.mp4"),
+                                    lambda *_: None)
+
+    def test_cache_de_la_ronda_tambien_para_el_canal_principal(self):
+        from shorts import principal
+        idea = lambda n, estado="en_cola": {"n": n, "titulo": "t", "estado": estado, "publicar_en": "2026-12-25T18:00:00Z"}
+        e = {"vods": {"yt:A": {"ideas": [idea(171)]}}}
+        self.assertEqual(principal._vod_para_analisis(e), "yt:A")
+        e["vods"]["2955"] = {"ideas": [idea(3)]}
+        self.assertEqual(principal._vod_para_analisis(e), "2955")               # un directo, primero
+
+    def test_relanzar_no_repite_numeros(self):
+        from shorts import largos, ordenes as o, estado as est
+        d = tempfile.mkdtemp()
+        ruta = os.path.join(d, "estado.json")
+        e = est.cargar(ruta)
+        v = largos.entrada(e, {"id": "VKhhkHn636M", "titulo": "Kstuff", "segundos": 460})
+        v["base"] = 270
+        v["ideas"] = [{"n": 271, "inicio": 90, "fin": 122, "titulo": "a", "estado": "propuesta"},
+                      {"n": 272, "inicio": 304, "fin": 335, "titulo": "b", "estado": "propuesta"}]
+        est.guardar(e, ruta)
+        frases = [(t, t + 4.0, f"frase {t}") for t in range(0, 460, 5)]
+        nuevos = [{"inicio": 150.0 + 40 * k, "fin": 185.0 + 40 * k, "titulo": f"Nueva {k}", "nota": 8} for k in range(2)]
+        mensajes = []
+        with mock.patch.object(largos, "subtitulos_del_video", lambda *a, **k: frases), \
+             mock.patch.object(largos, "proponer", lambda *a, **k: list(nuevos)), \
+             mock.patch.object(largos, "bajar_para_mirar", lambda *a, **k: None), \
+             mock.patch.object(largos, "mirar_y_juzgar", lambda conf, v, fr, cands, lista, ctx, reg, g: (cands, False)), \
+             mock.patch.object(o, "mandar", mensajes.append), \
+             mock.patch("shorts.fuente.proxy", lambda: "http://proxy"):
+            largos.procesar({}, ruta, "VKhhkHn636M", tempfile.mkdtemp(), registro=lambda *_: None, base=270)
+        ns = [i["n"] for i in est.cargar(ruta)["vods"]["yt:VKhhkHn636M"]["ideas"]]
+        self.assertEqual(ns, [271, 272, 273, 274])
+
+    def test_recortar_muletillas_devuelve_los_2_puntos(self):
+        from shorts import largos, juez
+        frases = [(100.0, 104.0, "bueno pues ahora lo que vamos a hacer"),
+                  (104.0, 108.0, "para que el router repita la señal hay que"),
+                  (108.0, 150.0, "entrar en la configuración y cambiar el modo")]
+        cand = {"inicio": 100.0, "fin": 150.0, "titulo": "Router repetidor", "nota": 8}
+
+        def juzgar(conf, canal, cands, ctx, registro, que="", gustos=""):
+            v = {"nota": 8, "decision": "subir", "relleno": False, "se_entiende_solo": True, "tiene_final": True,
+                 "gancho_inicio": False, "repetido_de": None, "empieza_en": "para que el router repita",
+                 "titulo": "", "que_pasa": "x", "motivo": "y"}
+            for c in cands:
+                c["juez"], c["juez_nota"] = v, juez.nota_final(v, "principal", bool(c.get("vista")))
+            return True
+        with mock.patch.object(juez, "juzgar", juzgar):
+            elegidos, flojas = largos.mirar_y_juzgar({"juez": {"umbral": 7}}, {"segundos": 600}, frases, [cand], None,
+                                                     {}, lambda *_: None)
+        self.assertFalse(flojas)
+        self.assertEqual(len(elegidos), 1)
+        self.assertGreater(elegidos[0]["inicio"], 103.0)                      # sin «bueno pues ahora…»
+        self.assertEqual(elegidos[0]["juez_nota"], 7)                         # 8 sin los −2 (tope 7 sin imagen)
+
+
+class TestGeminiJuez(unittest.TestCase):
+    """Arreglos del juez tras la auditoría de Gemini (19-dic)."""
+
+    def _v(self, **kw):
+        v = {"nota": 8, "decision": "subir", "relleno": False, "se_entiende_solo": True, "tiene_final": True,
+             "gancho_inicio": True, "repetido_de": None, "titulo": "", "empieza_en": "", "que_pasa": "x", "motivo": "y"}
+        v.update(kw)
+        return v
+
+    def test_corto_sin_cola_no_repite_el_texto(self):
+        from shorts import juez
+        largo = " ".join(f"palabra{k}" for k in range(120))
+        r = juez._corto(largo, 320, 320, 0)
+        self.assertLessEqual(len(r), 325)
+        self.assertEqual(r.count("palabra5 "), 1)
+
+    def test_no_subir_es_descartar(self):
+        from shorts import juez
+        out = {"candidatos": [{"id": 1, "decision": "no subir", "nota": 3}, {"id": 2, "decision": "Subir", "nota": 8},
+                              {"id": 3, "decision": "flojo", "nota": 6}]}
+        r = juez.leer(out, {1, 2, 3})
+        self.assertEqual([r[k]["decision"] for k in (1, 2, 3)], ["descartar", "subir", "flojo"])
+
+    def test_repetido_de_uno_que_se_cae_no_tumba_a_los_dos(self):
+        from shorts import juez
+        cands = [{"vista": "x"}, {"vista": "x"}, {"vista": "x"}, {"vista": "x"}]
+        ver = {1: self._v(relleno=True), 2: self._v(repetido_de=1),           # el «bueno» es relleno
+               3: self._v(nota=7, repetido_de=4), 4: self._v(nota=9, repetido_de=3)}   # se señalan el uno al otro
+        juez.resolver_repetidos(ver, cands, "principal")
+        notas = {k: juez.nota_final(v, "principal", True) for k, v in ver.items()}
+        self.assertEqual(notas, {1: 0, 2: 8, 3: 0, 4: 9})
+
+    def test_ficha_dice_si_es_racha_y_si_cambia_la_pantalla(self):
+        from shorts import juez
+        f = juez.ficha(1, {"inicio": 100, "fin": 400, "trozos": [[100, 130], [250, 280], [370, 400]],
+                           "vista": "Una moto", "cambia_pantalla": False, "titulo": "t"})
+        self.assertIn("90 s", f)                                               # lo que dura montado, no 300 s
+        self.assertIn("racha de 3 intentos", f)
+        self.assertIn("casi siempre la misma", f)
+
+    def test_gancho_que_cruza_dos_lineas(self):
+        from shorts import juez
+        frases = [(100.0, 103.0, "bueno pues ahora para"), (103.0, 106.0, "que el router repita la señal"),
+                  (106.0, 160.0, "hay que entrar en la configuración")]
+        nuevo = juez.gancho(frases, 100.0, 160.0, "para que el router repita", 30)
+        self.assertIsNotNone(nuevo)
+        self.assertGreater(nuevo, 101.5)
+        self.assertLess(nuevo, 103.5)
+
+
+class TestGeminiOrdenes(unittest.TestCase):
+    """Arreglos de órdenes y horarios tras la auditoría de Gemini (19-dic)."""
+
+    def _leer(self, textos, subidas, e=None, falla=None):
+        d = tempfile.mkdtemp()
+        ruta = os.path.join(d, "estado.json")
+        est.guardar(e or est.cargar(ruta), ruta)
+        llamadas, mandados = [], []
+
+        def mensajes(offset):
+            if falla:
+                raise RuntimeError(falla)
+            return list(textos), offset + len(textos)
+        with mock.patch.object(principal.ordenes, "mensajes_nuevos", mensajes), \
+                mock.patch.object(principal, "_subidas_youtube", lambda n=20, e=None: llamadas.append(n) or subidas), \
+                mock.patch.object(principal, "_videos_largos", lambda e, conf=None: None), \
+                mock.patch.object(principal.ordenes, "mandar", mandados.append), \
+                mock.patch.object(principal, "salida_github", lambda *a: None), \
+                mock.patch.dict(os.environ, {"TELEGRAM_TOKEN": "t", "TELEGRAM_CHAT_ID": "-100"}):
+            principal.leer_ordenes({}, ruta)
+        return est.cargar(ruta), llamadas, mandados
+
+    def test_calendario_lee_youtube_y_ve_el_short_ya_publicado_hoy(self):
+        from shorts import ordenes as o
+        ahora = est.ahora()
+        empieza_hoy = ahora.astimezone(o.MADRID).replace(hour=0, minute=0, second=0, microsecond=0)
+        publicado = max(empieza_hoy.astimezone(timezone.utc), ahora - timedelta(minutes=30))   # hoy en España
+        hoy = {"id": "s1", "titulo": "Short de hoy", "privacidad": "public", "publicar_en": None, "segundos": 40,
+               "publicado": est.iso(publicado), "canal": "principal", "bloqueo": ""}
+        e = {"vods": {}, "latido": {"youtube": est.iso(ahora)}}             # recién revisado: antes no se leía
+        _, llamadas, mandados = self._leer(["/calendario 3"], [hoy], e=e)
+        self.assertEqual(len(llamadas), 1)
+        texto = next(m for m in mandados if "Shorts por día" in m)
+        self.assertIn("Short de hoy", texto)
+
+    def test_una_hora_sin_poder_leer_telegram_avisa_una_vez(self):
+        e = {"vods": {}, "latido": {"fallos_ordenes": 5}}
+        e2, _, mandados = self._leer([], [], e=e, falla="getUpdates falló (502)")
+        self.assertEqual(e2["latido"]["fallos_ordenes"], 6)
+        self.assertTrue(any("una hora sin poder leer" in m for m in mandados))
+        e3, _, mandados = self._leer([], [], e=e2, falla="getUpdates falló (502)")
+        self.assertFalse(mandados)                                             # una vez, no cada ronda
+
+    def test_token_caducado_avisa_una_vez_al_dia(self):
+        e = {"vods": {}}
+        mandados = []
+        with mock.patch.object(youtube, "token_acceso", side_effect=youtube.FalloYouTube("invalid_grant")), \
+                mock.patch.object(principal.ordenes, "mandar", mandados.append), \
+                mock.patch.dict(os.environ, {"YT_REFRESH_TOKEN": "x"}):
+            self.assertIsNone(principal._subidas_youtube(n=5, e=e))
+            self.assertIsNone(principal._subidas_youtube(n=5, e=e))
+        self.assertEqual(len(mandados), 1)
+        self.assertIn("aviso_invalid_grant", e["latido"])
+
+    def test_video_publicado_hace_un_rato_cuenta_para_las_2_horas(self):
+        from shorts import ordenes as o
+        ahora = est.ahora()
+        video = {"id": "v", "titulo": "Vídeo", "privacidad": "public", "publicar_en": None, "segundos": 900,
+                 "publicado": est.iso(ahora - timedelta(minutes=20)), "canal": "principal"}
+        d = o.choque_detalle({"vods": {}}, [video], est.iso(ahora + timedelta(minutes=40)), canal="principal")
+        self.assertTrue(d and d["video"])

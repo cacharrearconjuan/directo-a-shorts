@@ -171,6 +171,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
+      - name: Salir de la tailnet (el nodo efímero no se queda esperando a caducar)
+        if: always() && steps.tsproxy.outcome == 'success'
+        run: sudo tailscale logout || true
 
   # Órdenes de Juan por Telegram (/subir, /no, /titulo…), después de cada ronda.
   ordenes:
@@ -287,6 +290,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
+      - name: Salir de la tailnet (el nodo efímero no se queda esperando a caducar)
+        if: always() && steps.tsproxy.outcome == 'success'
+        run: sudo tailscale logout || true
 
   # /directo N: ideas de un directo concreto, aparte de las rondas (las órdenes no esperan).
   directo:
@@ -373,6 +379,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
+      - name: Salir de la tailnet (el nodo efímero no se queda esperando a caducar)
+        if: always() && steps.tsproxy.outcome == 'success'
+        run: sudo tailscale logout || true
 
   # Vídeo largo nuevo de Cacharrear con Juan (o /video): ideas de Shorts, aparte de las rondas.
   largo:
@@ -463,6 +472,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
+      - name: Salir de la tailnet (el nodo efímero no se queda esperando a caducar)
+        if: always() && steps.tsproxy.outcome == 'success'
+        run: sudo tailscale logout || true
 
   # Lote a mano: los N vídeos largos más vistos de un año (vod=top7-2026) → un trabajo «largo» por vídeo.
   lote:
@@ -587,6 +599,9 @@ jobs:
           path: trabajo/salida/
           retention-days: 1
           if-no-files-found: ignore
+      - name: Salir de la tailnet (el nodo efímero no se queda esperando a caducar)
+        if: always() && steps.tsproxy.outcome == 'success'
+        run: sudo tailscale logout || true
 
   # Prueba del proxy solo-YouTube del OMV (tailnet aparte): una web cualquiera debe dar 403 y YouTube
   # debe dejar bajar subtítulos sin el aviso de «no eres un bot». En «vod», una URL de YouTube (opcional).
@@ -605,7 +620,7 @@ jobs:
         id: proxy
         run: |
           IP=$(tailscale ip -4 omv-yt-proxy 2>/dev/null | head -1)
-          if [ -z "$IP" ]; then tailscale status; echo "::error::No veo omv-yt-proxy en la tailnet"; exit 1; fi
+          if [ -z "$IP" ]; then echo "::error::No veo omv-yt-proxy en la tailnet"; exit 1; fi
           echo "::add-mask::$IP"
           echo "url=http://$IP:8888" >> "$GITHUB_OUTPUT"
           echo "proxy encontrado en la tailnet"
@@ -624,10 +639,11 @@ jobs:
           pip install -q -U "yt-dlp[default,curl-cffi]"
           URL="https://www.youtube.com/@DirectoconJuan/videos"
           yt-dlp --proxy "$P" --js-runtimes node --playlist-items 1 -f "bv*[height<=360]+ba/b[height<=360]" \
-                 --download-sections "*00:10:00-00:10:10" -o "trozo.%(ext)s" "$URL" 2>&1 | tail -15
+                 --download-sections "*00:10:00-00:10:10" -o "trozo.%(ext)s" "$URL" 2>&1 \
+            | sed -E 's#https?://[^ ]+#[enlace]#g' | tail -15
           ls -la trozo.* 2>/dev/null && echo "✅ Vídeo de YouTube descargado por el proxy" || { echo "❌ sin vídeo"; exit 1; }
           yt-dlp --proxy "$P" --js-runtimes node --playlist-items 1 --write-auto-subs --sub-langs "es.*" \
-                 --skip-download -o "subs.%(ext)s" "$URL" 2>&1 | tail -5 || true
+                 --skip-download -o "subs.%(ext)s" "$URL" 2>&1 | sed -E 's#https?://[^ ]+#[enlace]#g' | tail -5 || true
           ls subs.* 2>/dev/null && echo "✅ subtítulos" || echo "⚠️ subtítulos no (no es imprescindible)"
       - name: "Con un vídeo concreto (vod): qué formatos da cada cliente de YouTube y si baja 10 s en 1080p"
         if: inputs.vod != ''

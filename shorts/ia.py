@@ -53,17 +53,30 @@ def proveedores(conf):
 
 
 def extraer_json(txt):
+    """El objeto JSON de la respuesta. Primero, del primer «{» al último «}»; si eso no vale (una llave suelta
+    en el texto de antes o de después, lo vio Gemini), el primer objeto que se pueda leer entero."""
     txt = re.sub(r"<think>.*?</think>", "", str(txt or ""), flags=re.S)
+    bloques = re.findall(r"```(?:json)?\s*(.*?)```", txt, flags=re.S)
     txt = re.sub(r"```(?:json)?", "", txt)
-    ini, fin = txt.find("{"), txt.rfind("}")
-    if ini < 0 or fin <= ini:
-        return None
-    for trozo in (txt[ini:fin + 1], txt[ini:fin + 1].replace("\n", " ")):
-        try:
-            out = json.loads(trozo, strict=False)
-            return out if isinstance(out, dict) else None
-        except ValueError:
+    for t in bloques + [txt]:
+        ini, fin = t.find("{"), t.rfind("}")
+        if ini < 0 or fin <= ini:
             continue
+        for trozo in (t[ini:fin + 1], t[ini:fin + 1].replace("\n", " ")):
+            try:
+                out = json.loads(trozo, strict=False)
+                if isinstance(out, dict):
+                    return out
+            except ValueError:
+                continue
+        lector = json.JSONDecoder(strict=False)
+        for m in re.finditer(r"\{", t):
+            try:
+                out, _ = lector.raw_decode(t, m.start())
+            except ValueError:
+                continue
+            if isinstance(out, dict):
+                return out
     return None
 
 
@@ -177,7 +190,18 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
                 time.sleep(espera)
         ctx["ultima"][p.get("cupo") or nombre] = time.time()
         try:
-            out = _llamar(p, sistema, contenido)
+            try:
+                out = _llamar(p, sistema, contenido)
+            except FalloIA as e:
+                # El proveedor que se pide expresamente (el juez, para que las notas se comparen) con el cupo
+                # del minuto lleno: se espera una vez en vez de pasar a otro modelo (lo propuso Gemini)
+                if not (orden and nombre in orden and "429" in str(e)):
+                    raise
+                espera = min(65.0, float(p.get("separacion") or 30))
+                print(f"[ia] {nombre}: cupo del minuto lleno; espero {espera:.0f} s y lo intento otra vez")
+                time.sleep(espera)
+                ctx["ultima"][p.get("cupo") or nombre] = time.time()
+                out = _llamar(p, sistema, contenido)
             if validar:
                 validar(out)
             ctx.setdefault("usados", []).append(nombre)

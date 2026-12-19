@@ -139,18 +139,27 @@ def leer_ordenes(conf, ruta_estado):
     try:
         textos, siguiente = ordenes.mensajes_nuevos(int(tg.get("offset") or 0))
     except RuntimeError as ex:
-        print(f"[ordenes] {ex}")
+        # No se lee nada (ni avanza el offset): las órdenes siguen ahí para la siguiente ronda. Si pasa una
+        # hora seguida (6 rondas), se avisa una vez.
+        print(f"[ordenes] {red.sin_urls(ex)}")
+        lat = e.setdefault("latido", {})
+        lat["fallos_ordenes"] = int(lat.get("fallos_ordenes") or 0) + 1
+        if lat["fallos_ordenes"] == 6:
+            ordenes.mandar(f"⚠️ Llevo una hora sin poder leer las órdenes de Telegram ({red.sin_urls(ex)[:120]}). "
+                           "Lo sigo intentando; lo que escribas no se pierde.")
+        est.guardar(e, ruta_estado)
         salida_github("montar", "no")
         return
     print(f"[ordenes] {len(textos)} órdenes nuevas")
     _latido(e)
     _pedidos_colgados(e)
     lat = e.setdefault("latido", {})
-    hace_falta_yt = any(_orden_de(t) in ("subir", "cola") for t in textos)
+    lat.pop("fallos_ordenes", None)
+    hace_falta_yt = any(_orden_de(t) in ("subir", "cola", "calendario") for t in textos)
     toca_revisar = (est.fecha(lat.get("youtube")) or est.ahora() - timedelta(days=1)) < est.ahora() - timedelta(minutes=55)
     programados = None
     if hace_falta_yt or toca_revisar:
-        subidas = _subidas_youtube(n=50)
+        subidas = _subidas_youtube(n=50, e=e)
         if subidas is not None:
             lat["youtube"] = est.iso(est.ahora())
             _avisar_bloqueos(e, subidas)
@@ -165,8 +174,9 @@ def leer_ordenes(conf, ruta_estado):
                                "proyecto en «Prueba»). Pasa «Autorizar YouTube.bat» en el Windows y pon el token nuevo "
                                "en YT_REFRESH_TOKEN; con el proyecto ya «En producción», el nuevo no caduca.")
                 lat["aviso_token"] = est.iso(est.ahora())
-            programados = [x for x in subidas if x["privacidad"] == "private" and x["publicar_en"]
-                           and est.fecha(x["publicar_en"]) and est.fecha(x["publicar_en"]) > est.ahora()]
+            # Todo, también lo ya publicado: /calendario cuenta el Short que ya salió hoy, y un vídeo
+            # publicado hace un rato también cuenta para las 2 horas (antes solo pasaba lo programado)
+            programados = subidas
     respuestas = ordenes.atender(e, textos, programados=programados)
     tg["offset"] = siguiente
     est.guardar(e, ruta_estado)
@@ -181,9 +191,9 @@ def leer_ordenes(conf, ruta_estado):
         ordenes.mandar(f"⚠️ /directo {pedido}: algo ha fallado al buscarlo ({type(ex).__name__}). "
                        "Pídelo otra vez en un rato.")
     try:
-        _videos_largos(e)
+        _videos_largos(e, conf)
     except Exception as ex:                         # el canal principal nunca tumba las órdenes
-        print(f"[largos] fallo: {type(ex).__name__}: {ex}")
+        print(f"[largos] fallo: {type(ex).__name__}: {red.sin_urls(ex)}")
     est.guardar(e, ruta_estado)
     vod_id, cola = ordenes.en_cola(e, _vod_para_analisis(e))
     salida_github("montar", "si" if ordenes.vods_en_cola(e) or ordenes.tiktok_pendientes(e) else "no")
@@ -192,12 +202,19 @@ def leer_ordenes(conf, ruta_estado):
 
 
 def _vod_para_analisis(e):
-    """El directo cuya caché de análisis trae esta ronda: el primero con cola (los vídeos 🔧 no la
-    necesitan: sus subtítulos se vuelven a leer de YouTube)."""
-    pend = [k for k in ordenes.vods_en_cola(e) if not largos.es_largo(k)]
-    if e.get("ideas_vod") in pend:
+    """El vídeo cuya caché de análisis trae esta ronda (solo cabe una). Primero un directo con cola, que sin
+    ella no se puede montar; si no hay, un vídeo 🔧 en cola o con TikTok pendiente (sin su caché, sus
+    subtítulos salen con Whisper del tramo que se baja)."""
+    cola = ordenes.vods_en_cola(e)
+    directos = [k for k in cola if not largos.es_largo(k)]
+    if e.get("ideas_vod") in directos:
         return e["ideas_vod"]
-    return pend[0] if pend else None
+    if directos:
+        return directos[0]
+    principal = [k for k in cola if largos.es_largo(k)] + [k for k, _ in ordenes.tiktok_pendientes(e)]
+    if e.get("ideas_vod_principal") in principal:
+        return e["ideas_vod_principal"]
+    return principal[0] if principal else None
 
 
 def _directos_youtube():
@@ -341,7 +358,7 @@ def _lanzar_largo(e, video, aviso):
     return True
 
 
-def _videos_largos(e):
+def _videos_largos(e, conf=None):
     """Vídeos largos nuevos de Cacharrear con Juan (cada 30 min), los pedidos con /video y los que
     esperaban (estreno sin emitir, subtítulos aún no listos, proxy caído)."""
     if not largos.credenciales():
@@ -394,7 +411,7 @@ def _videos_largos(e):
                 _lanzar_largo(e, elegido, f"⏳ 🔧 Me pongo con «{elegido['titulo']}». Te mando ideas de Shorts en "
                                           "unos minutos.")
         except Exception as ex:
-            print(f"[largos] /video falló: {type(ex).__name__}: {ex}")
+            print(f"[largos] /video falló: {type(ex).__name__}: {red.sin_urls(ex)}")
             ordenes.mandar(f"⚠️ /video: algo falló al buscarlo ({type(ex).__name__}). Pídelo otra vez en un rato.")
     for k in esperando:                             # reintentos (cada uno ya avisó la primera vez)
         v = e["vods"][k]
@@ -403,7 +420,7 @@ def _videos_largos(e):
     if not toca:
         return
     try:
-        lista = largos.nuevos(e, cargar_conf(), token)
+        lista = largos.nuevos(e, conf or cargar_conf(), token)
         lat["principal"] = est.iso(est.ahora())
     except Exception as ex:
         print(f"[largos] no pude mirar el canal principal: {type(ex).__name__}")
@@ -456,7 +473,7 @@ def lote_largos(conf, ruta_estado, pedido):
         # La decena se aparta en el estado ANTES de lanzar (solo se toca «principal.reservas»: al mezclar
         # no pisa lo que guarden los trabajos de cada vídeo)
         base = largos.siguiente_decena(e, reservar_para=x["id"])
-        lanzado = lanzar_directo(x["id"], modo="largo", base=base, espera=75 * k_lanzado)
+        lanzado = lanzar_directo(x["id"], modo="largo", base=base, espera=300 * k_lanzado)
         if lanzado is False:
             del e["principal"]["reservas"][str(base)]
             lineas.append(f"{k}. «{x['titulo'][:70]}» ({vistas}): ⚠️ no pude lanzarlo (GitHub no respondió)")
@@ -466,7 +483,7 @@ def lote_largos(conf, ruta_estado, pedido):
             lineas.append(f"{k}. «{x['titulo'][:70]}» ({vistas}) → ideas {base + 1}-{base + 5}")
         print(f"[lote] {x['id']} {x['vistas']} vistas → base {base}: {'lanzado' if lanzado is not False else 'NO lanzado'}")
     est.guardar(e, ruta_estado)
-    pie = (f"\n\nTe irán llegando las ideas con sus vídeos en los próximos {max(10, 2 * k_lanzado + 8)} min. Pide con "
+    pie = (f"\n\nTe irán llegando las ideas con sus vídeos en los próximos {max(10, 5 * k_lanzado + 10)} min. Pide con "
            f"su número, p. ej. /subir {primero} domingo 19:00") if primero else ""
     ordenes.mandar("\n".join(lineas) + pie)
 
@@ -523,17 +540,21 @@ def calendario(conf, ruta_estado, dias=14):
     ordenes.mandar(ordenes.texto_calendario(e, programados, dias))
 
 
-def _subidas_youtube(n=20):
+def _subidas_youtube(n=20, e=None):
+    """Las últimas subidas de los dos canales. Con `e`, avisa (como mucho una vez al día) si Google ha
+    caducado el permiso: antes se apuntaba en memoria, que se pierde en cada ronda, y avisaba cada hora."""
     if not os.environ.get("YT_REFRESH_TOKEN"):
         return None
     try:
         acceso = youtube.token_acceso()
     except Exception as ex:                         # sin YouTube, las órdenes siguen
         print(f"[ordenes] YouTube no contesta: {type(ex).__name__}")
-        if "invalid_grant" in str(ex) and not getattr(_subidas_youtube, "avisado", False):
+        lat = (e or {}).setdefault("latido", {}) if e is not None else None
+        if "invalid_grant" in str(ex) and lat is not None and \
+                (est.fecha(lat.get("aviso_invalid_grant")) or est.ahora() - timedelta(days=2)) < est.ahora() - timedelta(days=1):
             ordenes.mandar("⚠️ Google ha caducado el permiso de YouTube: no puedo subir Shorts. Hay que pasar "
                            "«Autorizar YouTube.bat» en el Windows y poner el token nuevo en YT_REFRESH_TOKEN.")
-            _subidas_youtube.avisado = True
+            lat["aviso_invalid_grant"] = est.iso(est.ahora())
         return None
     if youtube.CADUCA_EN:
         print(f"[ordenes] el permiso de YouTube caduca en {int(youtube.CADUCA_EN) // 3600} h")
@@ -546,8 +567,8 @@ def _subidas_youtube(n=20):
     if largos.credenciales():
         caduca = youtube.CADUCA_EN                  # que la clave del principal no tape el aviso de caducidad
         try:
-            subidas += [dict(x, canal="principal") for x in youtube.listar_subidas(largos.acceso(), n=n)
-                        if not x.get("directo")]
+            # Con los directos y los estrenos largos: un Short no puede caer a menos de 2 h de ellos
+            subidas += [dict(x, canal="principal") for x in youtube.listar_subidas(largos.acceso(), n=n)]
         except Exception as ex:
             print(f"[ordenes] YouTube (canal principal) no contesta: {type(ex).__name__}")
         youtube.CADUCA_EN = caduca

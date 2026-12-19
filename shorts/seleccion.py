@@ -517,24 +517,51 @@ def _personajes_del_tramo(conf, frases):
             + "; ".join(n + (f" ({d})" if d else "") for n, d in hay))
 
 
-def titular(m, analisis, conf, ctx, fotograma, registro=print, etiqueta="", vueltas=None):
-    """Mira la imagen y pone (o corrige) el título de un clip que acaba en fallo o de una racha."""
+def tiempos_racha(trozos, fallos, n=9):
+    """Hasta n instantes solo DENTRO de los intentos de una racha (lo que sale en el Short): 1,5 s antes de
+    cada fallo y, por orden, el principio y la mitad de cada intento. Antes se repartían entre el primero y
+    el último, y salían los minutos de entre intento e intento, que no entran (lo vio Gemini el 19-dic)."""
+    out = []
+    for t in [f - 1.5 for f in fallos] + [a + 1.0 for a, _ in trozos] + [(a + b) / 2 for a, b in trozos]:
+        if len(out) >= n:
+            break
+        if any(a <= t <= b for a, b in trozos) and all(abs(t - x) > 0.4 for x in out):
+            out.append(round(t, 2))
+    return sorted(out)
+
+
+def mirar_clip(m, analisis, conf, ctx, fotograma, registro=print, vueltas=None):
+    """Mira la imagen del clip (mosaico de hasta 9 fotogramas) y lee los carteles de fallo: deja «vista»,
+    «accion» y «cartel» en m. False si no hay fotogramas."""
     from . import vision  # noqa: WPS433 (cv2/tesseract solo en el runner)
-    fallos_clip = m.get("fallos") or ([m["fallo"]] if m.get("fallo") is not None else [])
     if fotograma is None:
         return False
+    fallos_clip = m.get("fallos") or ([m["fallo"]] if m.get("fallo") is not None else [])
     carteles, tiempos = [], []
     for f in fallos_clip:
         carteles.append(vision.cartel(fotograma(f + 0.8)) or "pantalla roja")
         tiempos.append(f - 1.5)
-    if len(tiempos) == 1:
-        tiempos.insert(0, max(m["inicio"], fallos_clip[0] - 8))
-    # Hasta 9 fotogramas (mosaico 3×3): los del fallo, uno al principio, tres en los últimos 12 s (el
-    # desenlace, que es lo que decide si el clip vale) y el resto por el medio
-    fotos = [fotograma(t) for t in vision.tiempos_clip(m["inicio"], m["fin"], fijos=tiempos)]
-    v = vision.mirar(fotos, conf, registro, ctx.setdefault("vision_caidos", set()), vueltas=vueltas)
-    vista = v["descripcion"] if v else ""
+    trozos = m.get("trozos") or [[m["inicio"], m["fin"]]]
+    if len(trozos) > 1:
+        instantes = tiempos_racha(trozos, fallos_clip)
+    else:
+        if len(tiempos) == 1:
+            tiempos.insert(0, max(m["inicio"], fallos_clip[0] - 8))
+        # Hasta 9 fotogramas (mosaico 3×3): los del fallo, uno al principio, tres en los últimos 12 s (el
+        # desenlace, que es lo que decide si el clip vale) y el resto por el medio
+        instantes = vision.tiempos_clip(m["inicio"], m["fin"], fijos=tiempos)
+    v = vision.mirar([fotograma(t) for t in instantes], conf, registro, ctx.setdefault("vision_caidos", set()),
+                     vueltas=vueltas)
     m["accion"] = v["accion"] if v else None
+    m["cartel"], m["vista"] = carteles, (v["descripcion"] if v else "")
+    return True
+
+
+def poner_titulo(m, analisis, conf, ctx, registro=print, etiqueta=""):
+    """El título del clip con lo que se ve (m["vista"]), los carteles y los subtítulos: una llamada de texto.
+    Desde el 19-dic solo para los que se eligen (antes, para los 12 revisados: hasta 13 min si super-ia
+    estaba apagada y todo iba por Groq)."""
+    carteles, vista = m.get("cartel") or [], m.get("vista") or ""
     trozos = m.get("trozos") or [[m["inicio"], m["fin"]]]
     frases = []
     for a, b in trozos:
@@ -552,7 +579,6 @@ def titular(m, analisis, conf, ctx, fotograma, registro=print, etiqueta="", vuel
                                     "la tensión)"),
              "Subtítulos: " + (" / ".join(frases)[:1200] or "(ninguno)"),
              _personajes_del_tramo(conf, frases)]
-    m["cartel"], m["vista"] = carteles, vista
     try:
         out = ia.pedir(conf, TITULAR, "\n".join(x for x in datos if x), ctx)
         titulo = " ".join(str(out.get("titulo") or "").split())
@@ -572,12 +598,19 @@ def titular(m, analisis, conf, ctx, fotograma, registro=print, etiqueta="", vuel
     return True
 
 
+def titular(m, analisis, conf, ctx, fotograma, registro=print, etiqueta="", vueltas=None):
+    """Mira la imagen y pone (o corrige) el título de un clip que acaba en fallo o de una racha."""
+    if not mirar_clip(m, analisis, conf, ctx, fotograma, registro, vueltas):
+        return False
+    return poner_titulo(m, analisis, conf, ctx, registro, etiqueta)
+
+
 def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print, etiqueta="", gustos=""):
-    """Los mejores candidatos (por puntos) se miran antes de quedárselos, como haría una persona: visión y
-    título con lo que se ve. Después, el juez los compara con los gustos de Juan y se eligen por su nota,
-    con listón y como mucho 2 que acaben en muerte o fallo. Si el juez no responde, como antes: de más a
-    menos puntos, cambiando los que la visión dice que no tienen acción (las rachas no: el fallo ya es la
-    acción)."""
+    """Los mejores candidatos (por puntos) se miran antes de quedárselos, como haría una persona. Los que la
+    visión dice que casi no tienen acción se quedan fuera antes de juzgar (las rachas no: el fallo ya es la
+    acción). Después, el juez compara los demás con los gustos de Juan y se eligen por su nota, con listón y
+    como mucho 2 que acaben en muerte o fallo, y solo a los elegidos se les pone el título con lo que se ve.
+    Si el juez no responde, como antes: de más a menos puntos."""
     from . import juez  # noqa: WPS433
     n, separacion = conf.get("shorts_por_directo", 2), conf.get("separacion", 150)
     cv, cj = conf.get("vision") or {}, conf.get("juez") or {}
@@ -586,32 +619,41 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
     sin_vista = 0
     for c in revisar:
         try:
-            titular(c, analisis, conf, ctx, fotograma, registro, etiqueta, vueltas=1 if sin_vista >= 2 else None)
-        except Exception as e:  # sin revisión, se queda como estaba
-            registro(f"[titulo] no se pudo revisar ({type(e).__name__}: {str(e)[:100]})")
+            mirar_clip(c, analisis, conf, ctx, fotograma, registro, vueltas=1 if sin_vista >= 2 else None)
+        except Exception as e:  # sin mirarlo, se queda como estaba
+            registro(f"[vision] no se pudo mirar ({type(e).__name__}: {str(e)[:100]})")
         sin_vista = 0 if c.get("vista") else sin_vista + 1
         c["carteles"] = [x for x in (c.get("cartel") or []) if x]
         c["dicho"] = " / ".join(dict.fromkeys(s["texto"] for a, b in (c.get("trozos") or [[c["inicio"], c["fin"]]])
                                               for s in subtitulos_para(analisis, a, b)))
     sin_accion = [c for c in revisar if c.get("accion") is not None and c["accion"] < cv.get("accion_minima", 4)
                   and c.get("tipo") != "racha"]
-    if fotograma is not None and juez.juzgar(conf, "directo", revisar, ctx, registro,
-                                             que="del mismo directo de GTA 6", gustos=gustos):
-        for c in revisar:
-            if c.get("titulo_juez"):
-                c["titulo"] = c["titulo_juez"]
-            if c in sin_accion and c.get("juez_nota") is not None:
-                registro(f"[vision] {hms(c['inicio'])} fuera: casi no hay acción ({c['accion']}/10)")
-                c["juez_nota"] = 0
-        elegidos, resto, flojas = juez.seleccionar(revisar, n, umbral=int(cj.get("umbral", 7)), separacion=separacion,
-                                                   max_fallos=int(cj.get("max_fallos_directo", 2)))
+    for c in sin_accion:
+        registro(f"[vision] {hms(c['inicio'])} fuera: casi no hay acción ({c['accion']}/10)")
+    a_juzgar = [c for c in revisar if all(c is not x for x in sin_accion)]
+
+    def titulos(elegidos):
         for c in elegidos:
+            if fotograma is not None:
+                try:
+                    poner_titulo(c, analisis, conf, ctx, registro, etiqueta)
+                except Exception as e:  # sin título nuevo, se queda el que tenía
+                    registro(f"[titulo] no se pudo poner ({type(e).__name__}: {str(e)[:100]})")
             if not c.get("titulo"):
                 c["titulo"] = f"{len(c.get('trozos') or [1])} intentos… y ninguno sale bien 💀"
-        registro(f"[juez] elegidos {len(elegidos)} de {len(revisar)} revisados" + (" (flojos)" if flojas else ""))
+
+    if fotograma is not None and a_juzgar and juez.juzgar(conf, "directo", a_juzgar, ctx, registro,
+                                                          que="del mismo directo de GTA 6", gustos=gustos):
+        for c in a_juzgar:
+            if c.get("titulo_juez"):
+                c["titulo"] = c["titulo_juez"]
+        elegidos, resto, flojas = juez.seleccionar(a_juzgar, n, umbral=int(cj.get("umbral", 7)), separacion=separacion,
+                                                   max_fallos=int(cj.get("max_fallos_directo", 2)))
+        titulos(elegidos)
+        registro(f"[juez] elegidos {len(elegidos)} de {len(a_juzgar)} juzgados" + (" (flojos)" if flojas else ""))
         for c in revisar:                           # los subtítulos ya no hacen falta: que no engorden el estado
             c.pop("dicho", None)
-        return elegidos, resto + orden[len(revisar):]
+        return elegidos, resto + sin_accion + orden[len(revisar):]
     for c in revisar:
         c.pop("dicho", None)
     elegidos, resto = [], []
@@ -620,12 +662,10 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
         if len(elegidos) >= n or not libre:
             resto.append(c)
             continue
-        if c in sin_accion:
-            registro(f"[vision] {hms(c['inicio'])} fuera: casi no hay acción ({c['accion']}/10)")
+        if any(c is x for x in sin_accion):
             continue
-        if not c.get("titulo"):
-            c["titulo"] = f"{len(c.get('trozos') or [1])} intentos… y ninguno sale bien 💀"
         elegidos.append(c)
+    titulos(elegidos)
     return sorted(elegidos, key=lambda c: c["inicio"]), resto
 
 

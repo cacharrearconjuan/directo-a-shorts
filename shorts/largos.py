@@ -424,21 +424,6 @@ def eventos(frases):
     return out
 
 
-def transcripcion(frases, cada=10):
-    """Texto con marcas de tiempo cada ~10 s para la IA."""
-    lineas, bloque, t_bloque = [], [], None
-    for a, _, t in frases:
-        if t_bloque is None:
-            t_bloque = a
-        bloque.append(t)
-        if a - t_bloque >= cada:
-            lineas.append(f"[{seleccion.hms(t_bloque)}] " + " ".join(bloque))
-            bloque, t_bloque = [], None
-    if bloque:
-        lineas.append(f"[{seleccion.hms(t_bloque)}] " + " ".join(bloque))
-    return "\n".join(lineas)
-
-
 # --- Elegir momentos ------------------------------------------------------------------------
 
 ELEGIR = (
@@ -624,7 +609,7 @@ def proponer(conf, v, frases, ctx, registro=print, gustos=""):
                f"{seleccion.hms(dur)})")
         try:
             out = ia.pedir(conf, ELEGIR.format(que=que, k=k, dmin=dmin, dmax=dmax, gustos=extra),
-                           transcripcion(trozo)[:20000], ctx,
+                           transcripcion(trozo)[:13000], ctx,
                            validar=_comprobar_trozo(t0, t1, hablado=len(trozo) >= 12), orden=orden)
         except ia.FalloIA as ex:
             registro(f"[largos] la IA no pudo con {seleccion.hms(t0)}-{seleccion.hms(t1)}: {ex}")
@@ -710,6 +695,9 @@ def mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro=print, gust
         if nuevo is not None:
             registro(f"[juez] {seleccion.hms(c['inicio'])}: empieza en {seleccion.hms(nuevo)}, sin las muletillas")
             c["inicio"] = nuevo
+            v_j = c.get("juez")
+            if v_j and v_j.get("gancho_inicio") is False:   # recortado, ya engancha (lo vio Gemini)
+                c["juez_nota"] = juez.nota_final(dict(v_j, gancho_inicio=True), "principal", bool(c.get("vista")))
     elegidos, _, flojas = juez.seleccionar(revisar, n, umbral=int(cj.get("umbral", 7)))
     registro(f"[juez] elegidos {len(elegidos)} de {len(revisar)} revisados" + (" (flojos)" if flojas else ""))
     return elegidos, flojas
@@ -810,8 +798,14 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
         ordenes.mandar(f"🤷 🔧 «{v.get('titulo')}»: lo que veo ya te lo propuse antes ({', '.join(str(i['n']) for i in previas)}).")
         return v
     nuevas = ordenes.crear_ideas(nuevos_m, len(nuevos_m))
-    for i in nuevas:
-        i["n"] += base
+    # Si el vídeo ya tenía ideas en su decena, las nuevas siguen la cuenta (antes se repetían los números);
+    # si no caben, otra decena
+    desde = max([base] + [i["n"] for i in previas if base < i["n"] <= base + 9])
+    if desde + len(nuevas) > base + 9:
+        base = siguiente_decena(e, reservar_para=yt_id)
+        v["base"], desde = base, base
+    for k, i in enumerate(nuevas, 1):
+        i["n"] = desde + k
     v["ideas"] = previas + nuevas
     v.pop("reintentos", None)
     e["ideas_vod_principal"] = clave                # «ideas_vod» es de los directos (números 1-100)
@@ -848,27 +842,46 @@ def descripcion(v, idea):
 
 
 def _montar_idea(yt_id, idea, analisis, archivo, registro=print):
-    """Baja por el proxy solo el tramo de la idea (1080p) y monta el Short vertical con sus subtítulos."""
+    """Baja por el proxy solo el tramo de la idea (1080p) y monta el Short vertical con sus subtítulos. Si la
+    caché del vídeo no viene en esta ronda (solo cabe una), lo que se dice sale con Whisper del propio tramo:
+    sin volver a pedirle los subtítulos a YouTube, que los limita (lo vio Gemini el 19-dic)."""
     a, b = min(x[0] for x in idea["trozos"]), max(x[1] for x in idea["trozos"])
     if not fuente.proxy():
         raise montaje.FalloMontaje("el proxy de casa no responde")
-    lista = fuente.espejo(yt_id, 0.0, tempfile.mkdtemp(prefix="tramo_"), a - 3, b + 3, registro=registro)
+    carpeta = tempfile.mkdtemp(prefix="tramo_")
+    lista = fuente.espejo(yt_id, 0.0, carpeta, a - 3, b + 3, registro=registro)
+    if not (analisis or {}).get("subtitulos"):
+        analisis = subtitulos_tramo(lista, carpeta, registro)
+    if not analisis.get("subtitulos"):
+        raise montaje.FalloMontaje("no tengo lo que se dice en ese trozo (ni la caché ni Whisper)")
     montaje.montar_trozos(lista, idea["trozos"], idea["titulo"],
                           lambda x, y: seleccion.subtitulos_para(analisis, x, y), archivo, registro, marca="")
 
 
+def _origen_lista(lista):
+    """Segundo del vídeo en el que empieza una lista local de fuente.espejo (#X-ORIGEN)."""
+    try:
+        with open(lista, encoding="utf-8") as f:
+            m = re.search(r"#X-ORIGEN:(-?[\d.]+)", f.read(4000))
+        return float(m.group(1)) if m else 0.0
+    except (OSError, ValueError):
+        return 0.0
+
+
+def subtitulos_tramo(lista, carpeta, registro=print):
+    """Los subtítulos de un tramo ya bajado, con Whisper, en tiempos del vídeo entero."""
+    try:
+        frases = transcribir(lista, carpeta, registro)
+    except SinVoz:
+        frases = []
+    origen = _origen_lista(lista)
+    return {"subtitulos": eventos([(round(origen + t0, 2), round(origen + t1, 2), t) for t0, t1, t in frases])}
+
+
 def _subtitulos(ruta_estado, clave, v, registro=print):
-    """El análisis (subtítulos) del vídeo: de la caché o, si no viene en esta ronda, otra vez de YouTube."""
-    analisis = est.cargar_analisis(ruta_estado, clave) or {}
-    if not analisis.get("subtitulos") and fuente.proxy():
-        try:
-            frases = subtitulos_del_video(v["youtube_largo"], tempfile.mkdtemp(prefix="subs_"), registro, intentos=2)
-        except (AunNoSale, Limitado):
-            frases = []
-        if frases:
-            analisis = {"subtitulos": eventos(frases), "duracion": v.get("segundos") or frases[-1][1]}
-            est.guardar_analisis(ruta_estado, clave, analisis)
-    return analisis
+    """El análisis (subtítulos) del vídeo, de la caché; si no viene en esta ronda, {} y _montar_idea los saca
+    con Whisper del tramo que baja."""
+    return est.cargar_analisis(ruta_estado, clave) or {}
 
 
 def _paquete_tiktok(conf, archivo, idea, v):
@@ -896,8 +909,6 @@ def paquetes_tiktok(conf, ruta_estado, trabajo, registro=print):
         archivo = os.path.join(trabajo, "salida", f"tiktok_{v['youtube_largo']}_{idea['n']}.mp4")
         try:
             analisis = _subtitulos(ruta_estado, clave, v, registro)
-            if not analisis.get("subtitulos"):
-                raise montaje.FalloMontaje("YouTube no ha dado los subtítulos ahora")
             _montar_idea(v["youtube_largo"], idea, analisis, archivo, registro)
             ok = tiktok.mandar(archivo, idea, v, tk.get("mb_telegram", tiktok.TOPE_MB))
         except Exception as ex:
@@ -922,17 +933,13 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
             fallo(idea, "subir (YouTube del canal principal)", ex)
         est.guardar(e, ruta_estado)
         return
-    # Sin la caché de este vídeo (la ronda solo trae una), los subtítulos se vuelven a leer de YouTube
+    # Sin la caché de este vídeo (la ronda solo trae una), los subtítulos salen con Whisper de cada tramo
     analisis = _subtitulos(ruta_estado, clave, v, registro)
     for idea in cola:
         if seleccion.palabras_prohibidas(idea["titulo"]):      # antes de bajar nada
             idea["estado"] = "frenada"
             ordenes.mandar(f"⚠️ La {idea['n']} lleva «{seleccion.palabras_prohibidas(idea['titulo'])}» en el título "
                            f"y no la subo. Cámbialo con /titulo {idea['n']} Nuevo título y vuelve a pedirla.")
-            est.guardar(e, ruta_estado)
-            continue
-        if not analisis.get("subtitulos"):
-            fallo(idea, "leer los subtítulos para", "YouTube no los ha dado ahora")
             est.guardar(e, ruta_estado)
             continue
         archivo = os.path.join(trabajo, "salida", f"idea_{yt_id}_{idea['n']}.mp4")
