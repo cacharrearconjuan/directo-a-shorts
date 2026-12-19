@@ -1273,8 +1273,8 @@
      "inicio": 270.9,
      "n": 171,
      "publicar_en": "2026-12-20T18:00:00Z",
-     "tiktok": "pedido",
-     "tiktok_fallos": 0,
+     "tiktok": "mandado",
+     "tiktok_en": "2026-12-19T17:54:16Z",
      "tipo": "largo",
      "titulo": "⚙️ DNS de prueba: cómo saber si tu router bloquea el exploit",
      "trozos": [
@@ -1571,8 +1571,8 @@
      "inicio": 80.6,
      "n": 182,
      "publicar_en": "2026-12-22T18:00:00Z",
-     "tiktok": "pedido",
-     "tiktok_fallos": 0,
+     "tiktok": "mandado",
+     "tiktok_en": "2026-12-19T18:00:41Z",
      "tipo": "largo",
      "titulo": "Primer paso. SOLO si NO tienes Exploit. DNS 45.56.67.85, Guia de usuario",
      "trozos": [
@@ -1655,7 +1655,8 @@
      "n": 162,
      "publicar_en": "2026-12-19T18:00:00Z",
      "tiktok": "pedido",
-     "tiktok_fallos": 0,
+     "tiktok_fallos": 1,
+     "tiktok_reintentar": "2026-12-19T18:22:51Z",
      "tipo": "largo",
      "titulo": "⚠️ AVISO CRÍTICO: tu PS5 se actualiza sola si instalas FPKG sin bloquear DNS",
      "trozos": [
@@ -1963,8 +1964,8 @@
      "inicio": 699.4,
      "n": 225,
      "publicar_en": "2026-12-21T16:00:00Z",
-     "tiktok": "pedido",
-     "tiktok_fallos": 0,
+     "tiktok": "mandado",
+     "tiktok_en": "2026-12-19T17:56:01Z",
      "tipo": "largo",
      "titulo": "⚠️ Cuidado: Internet actualiza YouTube y rompe el Exploit",
      "trozos": [
