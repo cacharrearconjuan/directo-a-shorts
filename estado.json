@@ -1,0 +1,2129 @@
+{
+ "avisos_yt": [],
+ "desde": "2026-12-16T15:10:51Z",
+ "gustos": {
+  "no": [
+   "«Conduciendo por la ciudad en GTA 6 🚗» — es solo conducción",
+   "«Mi madre me corta la línea y me quedo en la calle 📵» — es solo conducción",
+   "«Llevo un cuerpo en el maletero y charlo tranquilo» — es solo conducción",
+   "«Me han jodido con la entrega de la estatua en GTA 6 😱» — es solo conducción",
+   "«Me escapo en taxi amarillo entre el caos de la ciudad 🚓» — es de conducción, y ademas no es un taxis",
+   "«Me lanzo a la persecución nocturna por la ciudad 🚗» — Es de conducción",
+   "«Me pierdo en la charla mientras manejo el descapotable verde 🚗» — Es de conducción"
+  ],
+  "si": [
+   "Me infiltro en la planta: sigilo y pistola en la nuca",
+   "Me estampo en moto y salgo disparado 💀",
+   "Pete me la lía: escapo y entrego cocaína a ras de mar ✈️",
+   "Huyo de la poli con la caja fuerte en GTA 6 🚗",
+   "Escapo en moto de agua bajo la noche mientras me persiguen 🚤"
+  ]
+ },
+ "gustos_principal": {
+  "no": [],
+  "si": [
+   "⚠️ AVISO CRÍTICO: tu PS5 se actualiza sola si instalas FPKG sin bloquear DNS",
+   "Enviar APKs al Fire Stick sin cable ni USB 📱",
+   "Primer paso. SOLO si NO tienes Exploit. DNS 45.56.67.85, Guia de usuario",
+   "⚠️ Cuidado: Internet actualiza YouTube y rompe el Exploit",
+   "⚠️ No comprimas en PS5: Hazlo en PC (Ahorra vida útil)",
+   "✅ Juega a tus físicos actualizados SIN exploit tras reiniciar",
+   "⚙️ DNS de prueba: cómo saber si tu router bloquea el exploit",
+   "Cambio importante: eliminar/bloquear payloads ya no está donde era 📍",
+   "Instalar Juego + Update PKG a la vez desde NAS en PS5 🎮",
+   "Actualizar Y2JB sin reinstalar: cambia solo el download0.dat por FTP 🔧",
+   "Error fantasma: «refrescar» miente, hay que relanzar nano DNS 🔁",
+   "DNS 127.0.0.1 + nano DNS: requisito clave para actualizar Payload Manager 🛜"
+  ]
+ },
+ "ideas_vod": "2955517776",
+ "ideas_vod_principal": "yt:JmN2TupXad4",
+ "latido": {
+  "cron": "2026-12-19T14:20:50Z",
+  "principal": "2026-12-19T14:10:49Z",
+  "youtube": "2026-12-19T14:01:17Z"
+ },
+ "principal": {
+  "desde": "2026-12-18T23:41:01Z",
+  "reservas": {
+   "170": {
+    "en": "2026-12-19T00:07:41Z",
+    "id": "HTYCXKcycYM"
+   },
+   "180": {
+    "en": "2026-12-19T00:07:42Z",
+    "id": "VMCEpp2b09k"
+   },
+   "190": {
+    "en": "2026-12-19T00:07:43Z",
+    "id": "3vFmtU2TPR0"
+   },
+   "200": {
+    "en": "2026-12-19T00:07:44Z",
+    "id": "NPWbb1R4Z3s"
+   },
+   "210": {
+    "en": "2026-12-19T00:07:46Z",
+    "id": "-AMV7ZAM4Ys"
+   },
+   "220": {
+    "en": "2026-12-19T00:07:47Z",
+    "id": "rnUfgH8GoO0"
+   },
+   "230": {
+    "en": "2026-12-19T00:07:48Z",
+    "id": "dFLM0ZtEPJU"
+   }
+  },
+  "vistos": [
+   "qBd27RUu-D4",
+   "v583zxT0Kfs",
+   "nzVgYBsbrl0",
+   "f59UaZeTAdE"
+  ]
+ },
+ "telegram": {
+  "offset": 166282922
+ },
+ "version": 1,
+ "vods": {
+  "2955517776": {
+   "actualizado": "2026-12-18T14:57:13Z",
+   "creado": "2026-12-11T10:34:29Z",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": 5,
+     "estado": "propuesta",
+     "fin": 1202.0,
+     "gancho": "La entrega más tensa de la autopista.",
+     "inicio": 1112.0,
+     "n": 1,
+     "tipo": "accion",
+     "titulo": "Entrego el paquete siguiendo al taxi en GTA 6 🚕",
+     "trozos": [
+      [
+       1112.0,
+       1202.0
+      ]
+     ],
+     "vista": "Vista desde el interior de un coche siguiendo a un taxi amarillo por una autopista urbana, y una mano sosteniendo un teléfono móvil con la pantalla encendida."
+    },
+    {
+     "accion": 9,
+     "estado": "frenada",
+     "fin": 4306.0,
+     "gancho": "La situación se puso tensa dentro de la vivienda.",
+     "inicio": 4264.0,
+     "n": 2,
+     "tipo": "accion",
+     "titulo": "Defiendo a mi madre en casa con una pistola 🔫",
+     "trozos": [
+      [
+       4264.0,
+       4306.0
+      ]
+     ],
+     "vista": "Una mujer con una pistola apunta a un hombre que está en el suelo, mientras otras dos personas se agachan junto a una ventana de una casa."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 4762.0,
+     "gancho": "Un encargo de valor incalculable acaba en tensión pura.",
+     "inicio": 4721.0,
+     "n": 3,
+     "tipo": "accion",
+     "titulo": "Entregué la estatua y me amenazan: «Amigos poderosos»",
+     "trozos": [
+      [
+       4721.0,
+       4762.0
+      ]
+     ],
+     "vista": "Okay, let's see. The user provided an image with four panels, which are frames from a video game clip. The task is to describe what's happening in Spanish, focusing only on what's clearly visible, and then give an action score from 0 to 10. First, I need to analyze each panel. All panels show a vehicle, a dark-colored SUV or van, driving on a road. The top left and top right panels show the car on a two-lane road with yellow lines. The top left has palm trees and a guardrail, while the top right has more greenery. The bottom left panel shows a speed limit sign (40) and a different road section with more trees. The bottom right is black, so probably not relevant. The key elements are the vehi"
+    },
+    {
+     "accion": 5,
+     "estado": "propuesta",
+     "fin": 5702.0,
+     "gancho": "Ni idea de en qué me he metido, solo sé que hay que correr.",
+     "inicio": 5656.0,
+     "n": 4,
+     "tipo": "tension",
+     "titulo": "Voy a toda pastilla con un 'paquete' en el maletero 🚗",
+     "trozos": [
+      [
+       5656.0,
+       5702.0
+      ]
+     ],
+     "vista": "Un automóvil negro circula a alta velocidad en diferentes tramos viales, incluyendo una carretera con curvas y un puente sobre agua, con mensajes en español en pantalla."
+    },
+    {
+     "accion": 5,
+     "estado": "propuesta",
+     "fin": 8850.0,
+     "gancho": "El neón pasa rápido mientras aprieto el acelerador.",
+     "inicio": 8785.0,
+     "n": 5,
+     "tipo": "accion",
+     "titulo": "Conducción nocturna a fondo por la ciudad 🌃",
+     "trozos": [
+      [
+       8785.0,
+       8850.0
+      ]
+     ],
+     "vista": "Un vehículo rojo circula por diferentes carreteras nocturnas en un videojuego, con escenas de tráfico y carreteras iluminadas."
+    }
+   ],
+   "intentos": 0,
+   "juego": "Grand Theft Auto VI",
+   "momentos": [
+    {
+     "accion": 5,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 1202.0,
+     "gancho": "La entrega más tensa de la autopista.",
+     "hud": 0.99,
+     "inicio": 1112.0,
+     "nota": 9,
+     "por_que": "Partida (P) continua casi 2 minutos con volumen y movimiento máximos; la misión 'Cocer el pack' se anuncia en el menú previo (0:15:40) y aquí se ejecuta la huida/entrega.",
+     "puntos": 122.7,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Entrego el paquete siguiendo al taxi en GTA 6 🚕",
+     "vista": "Vista desde el interior de un coche siguiendo a un taxi amarillo por una autopista urbana, y una mano sosteniendo un teléfono móvil con la pantalla encendida."
+    },
+    {
+     "accion": 9,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 4306.0,
+     "gancho": "La situación se puso tensa dentro de la vivienda.",
+     "hud": 0.9,
+     "inicio": 4264.0,
+     "nota": 9,
+     "por_que": "Gameplay puro (P) con volumen y movimiento máximos (v8-m9). Secuencia completa de acción: empieza la emboscada (\"Protege a\", \"Aguanta ahí, madre\"), avanza el tiroteo (\"Ya llegamos\", \"Compacto\") y cier",
+     "puntos": 120.0,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Defiendo a mi madre en casa con una pistola 🔫",
+     "vista": "Una mujer con una pistola apunta a un hombre que está en el suelo, mientras otras dos personas se agachan junto a una ventana de una casa."
+    },
+    {
+     "accion": null,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 4762.0,
+     "gancho": "Un encargo de valor incalculable acaba en tensión pura.",
+     "hud": 0.98,
+     "inicio": 4721.0,
+     "nota": 7,
+     "por_que": "Arranca la partida (P) con diálogo tenso sobre el valor de la estatua y un «gran error»; a los 40 segundos sube el volumen (↑) y el movimiento salta a m8-m9, marcando el inicio de la acción real antes",
+     "puntos": 98.4,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Entregué la estatua y me amenazan: «Amigos poderosos»",
+     "vista": "Okay, let's see. The user provided an image with four panels, which are frames from a video game clip. The task is to describe what's happening in Spanish, focusing only on what's clearly visible, and then give an action score from 0 to 10. First, I need to analyze each panel. All panels show a vehicle, a dark-colored SUV or van, driving on a road. The top left and top right panels show the car on a two-lane road with yellow lines. The top left has palm trees and a guardrail, while the top right has more greenery. The bottom left panel shows a speed limit sign (40) and a different road section with more trees. The bottom right is black, so probably not relevant. The key elements are the vehi"
+    },
+    {
+     "accion": 5,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 5702.0,
+     "gancho": "Ni idea de en qué me he metido, solo sé que hay que correr.",
+     "hud": 1.0,
+     "inicio": 5656.0,
+     "nota": 8,
+     "por_que": "Partida pura (P) con picos de volumen (v9↑) y movimiento (m8), arranca con la orden de ganar distancia, sigue la huida con más perseguidores y remata con el hallazgo en el maletero; historia completa",
+     "puntos": 110.1,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "tension",
+     "titulo": "Voy a toda pastilla con un 'paquete' en el maletero 🚗",
+     "vista": "Un automóvil negro circula a alta velocidad en diferentes tramos viales, incluyendo una carretera con curvas y un puente sobre agua, con mensajes en español en pantalla."
+    },
+    {
+     "accion": 5,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 8850.0,
+     "gancho": "El neón pasa rápido mientras aprieto el acelerador.",
+     "hud": 1.0,
+     "inicio": 8785.0,
+     "nota": 8,
+     "por_que": "Tramo 100% partida (P) con picos de volumen v9↑ y movimiento m7/m6 durante 3 min 20 s; los subtítulos finales («Serás falso», «No me jodas») confirman enfrentamiento directo. Sin fallo ni spoilers, hi",
+     "puntos": 107.9,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Conducción nocturna a fondo por la ciudad 🌃",
+     "vista": "Un vehículo rojo circula por diferentes carreteras nocturnas en un videojuego, con escenas de tráfico y carreteras iluminadas."
+    }
+   ],
+   "reserva": [
+    {
+     "cinematica": false,
+     "fin": 6850.0,
+     "gancho": "Intentando llegar al objetivo con la policía encima.",
+     "hud": 1.0,
+     "inicio": 6760.0,
+     "nota": 7,
+     "por_que": "Es un tramo de partida (P) con volumen alto (v8-v9) y movimiento constante. Cumple el criterio de 'huida/persecución' y tiene un objetivo claro (llegar a la casa), evitando el relleno de conducción si",
+     "puntos": 98.4,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Me persigue la poli mientras voy a casa de Maryam 🚓"
+    },
+    {
+     "cinematica": false,
+     "fin": 7180.0,
+     "gancho": "La pelea se tuerce y la visibilidad es nula",
+     "hud": 0.98,
+     "inicio": 7125.0,
+     "nota": 7,
+     "por_que": "Es el único tramo claro de partida (P) con alto movimiento (m9) y diálogo de acción inmediata antes de pasar a cinemáticas. Captura la tensión del combate cuerpo a cuerpo.",
+     "puntos": 90.4,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Me lian a palos y no veo una mierda 😤"
+    },
+    {
+     "cinematica": false,
+     "fin": 8975.0,
+     "gancho": "Juan se encara a un NPC y la cosa se pone fea.",
+     "hud": 1.0,
+     "inicio": 8925.0,
+     "nota": 3,
+     "por_que": "Único tramo de partida (P) del fragmento: 40 s con volumen alto (v7-v8) y movimiento (m3). Los subtítulos muestran confrontación («Serás falso», «la culona», «No me jodas»), pero corta a cinemática si",
+     "puntos": 53.0,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "tension",
+     "titulo": "Discusión tensa en la misión: «No me jodas"
+    }
+   ],
+   "segundos": 9023,
+   "titulo": "GTA 6 Modo Historia #18 | CAPITULO 3 | PS5",
+   "yt_directo": "b_0CGN12gbU"
+  },
+  "2955610182": {
+   "actualizado": "2026-12-18T02:27:58Z",
+   "creado": "2026-12-11T13:47:39Z",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": 5,
+     "estado": "propuesta",
+     "fin": 1182.0,
+     "gancho": "Un momento tranquilo que se complica en la ciudad.",
+     "inicio": 1136.0,
+     "n": 1,
+     "tipo": "accion",
+     "titulo": "Conduciendo en GTA 6: ¿qué es ese coche rojo? 🚗",
+     "trozos": [
+      [
+       1136.0,
+       1182.0
+      ]
+     ],
+     "vista": "Vista desde la parte trasera de un coche negro que conduce por una calle urbana y luego se detiene junto a un coche rojo."
+    },
+    {
+     "accion": 7,
+     "estado": "propuesta",
+     "fin": 3601.0,
+     "gancho": "El caos total en la pista.",
+     "inicio": 3560.0,
+     "n": 2,
+     "tipo": "accion",
+     "titulo": "Destrozo rivales en la carrera nocturna 🏎️",
+     "trozos": [
+      [
+       3560.0,
+       3601.0
+      ]
+     ],
+     "vista": "Un coche con luces traseras moradas conduce de noche por una pista de carreras, con otros vehículos a la distancia y el texto 'Chócate contra otros participantes'."
+    },
+    {
+     "accion": 5,
+     "estado": "propuesta",
+     "fin": 3951.0,
+     "gancho": "La poli bloquea la entrada y el río está al lado... fin de la partida.",
+     "inicio": 3866.0,
+     "n": 3,
+     "tipo": "susto",
+     "titulo": "Me matan huyendo en moto entre moteros y poli",
+     "trozos": [
+      [
+       3866.0,
+       3951.0
+      ]
+     ],
+     "vista": "Vista en primera persona de una persona conduciendo una motocicleta por una carretera urbana de noche, con el manillar y el faro visibles en primer plano."
+    },
+    {
+     "accion": 7,
+     "estado": "frenada",
+     "fin": 4622.0,
+     "gancho": "Cuando la cosa se pone fea y toca disparar.",
+     "inicio": 4532.0,
+     "n": 4,
+     "tipo": "accion",
+     "titulo": "Me escondo en la tienda y suelto el Duke 556 🔫",
+     "trozos": [
+      [
+       4532.0,
+       4622.0
+      ]
+     ],
+     "vista": "Un hombre calvo con una mochila se esconde tras una mesa en una tienda, apuntando con un arma hacia una puerta donde se ve a otra persona."
+    },
+    {
+     "accion": 5,
+     "estado": "programada",
+     "filtro": "filtro de desnudos: ok (98 fotogramas)",
+     "fin": 6220.0,
+     "gancho": "Tráfico denso y la policía de VC a mis talones.",
+     "inicio": 6171.0,
+     "n": 5,
+     "publicar_en": "2026-12-23T18:00:00Z",
+     "se_ve": "En una calle residencial con palmeras y casas, un personaje conduce un camión de mudanzas que arrastra un gran contenedor. Detrás, una furgoneta oscura persigue al camión mientras ambos vehículos avanzan por la carretera.",
+     "tipo": "accion",
+     "titulo": "Huyo de la poli con la caja fuerte en GTA 6 🚗",
+     "trozos": [
+      [
+       6171.0,
+       6220.0
+      ]
+     ],
+     "vista": "Vista desde el interior de un vehículo que conduce por una carretera urbana con palmeras al atardecer. Se ven otros coches circulando por delante y a los lados, y una caja en el asiento trasero.",
+     "youtube": "Hnvea8Ft7zk"
+    }
+   ],
+   "intentos": 0,
+   "juego": "Grand Theft Auto VI",
+   "momentos": [
+    {
+     "accion": 5,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 1182.0,
+     "gancho": "Un momento tranquilo que se complica en la ciudad.",
+     "hud": 0.93,
+     "inicio": 1136.0,
+     "nota": 8,
+     "por_que": "Transición de cinemática a partida con subidón brusco de volumen (v0↑ a v8↑) y máximo movimiento (m9). Es un momento de alta acción y tensión que engancha, sin spoilers de trama ni violencia gratuita",
+     "puntos": 110.2,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Conduciendo en GTA 6: ¿qué es ese coche rojo? 🚗",
+     "vista": "Vista desde la parte trasera de un coche negro que conduce por una calle urbana y luego se detiene junto a un coche rojo."
+    },
+    {
+     "accion": 7,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 3601.0,
+     "gancho": "El caos total en la pista.",
+     "hud": 1.0,
+     "inicio": 3560.0,
+     "nota": 8,
+     "por_que": "Acción intensa de conducción con alto volumen y movimiento, mostrando el objetivo de la misión (choque contra participantes) sin spoilers de trama ni cinemáticas.",
+     "puntos": 109.5,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Destrozo rivales en la carrera nocturna 🏎️",
+     "vista": "Un coche con luces traseras moradas conduce de noche por una pista de carreras, con otros vehículos a la distancia y el texto 'Chócate contra otros participantes'."
+    },
+    {
+     "accion": 5,
+     "cartel": [
+      "ELIMINADO"
+     ],
+     "cinematica": false,
+     "fallo": 3947.9,
+     "fin": 3951.0,
+     "gancho": "La poli bloquea la entrada y el río está al lado... fin de la partida.",
+     "hud": 0.98,
+     "inicio": 3866.0,
+     "nota": 9,
+     "por_que": "Clásico momento de 'HAS FALLADO' con persecución en moto, giros bruscos y diálogo de pánico. El clip termina justo tras el fallo, cumpliendo la regla de acción que engancha.",
+     "puntos": 140.9,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "susto",
+     "titulo": "Me matan huyendo en moto entre moteros y poli",
+     "vista": "Vista en primera persona de una persona conduciendo una motocicleta por una carretera urbana de noche, con el manillar y el faro visibles en primer plano."
+    },
+    {
+     "accion": 7,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 4622.0,
+     "gancho": "Cuando la cosa se pone fea y toca disparar.",
+     "hud": 0.99,
+     "inicio": 4532.0,
+     "nota": 9,
+     "por_que": "Acción pura con subidón de volumen y movimiento; empieza la emboscada y acaba la huida",
+     "puntos": 113.2,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Me escondo en la tienda y suelto el Duke 556 🔫",
+     "vista": "Un hombre calvo con una mochila se esconde tras una mesa en una tienda, apuntando con un arma hacia una puerta donde se ve a otra persona."
+    },
+    {
+     "accion": 5,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 6220.0,
+     "gancho": "Tráfico denso y la policía de VC a mis talones.",
+     "hud": 1.0,
+     "inicio": 6171.0,
+     "nota": 8,
+     "por_que": "Es el clímax de la misión 'Palabra de seguridad'. Incluye la acción de asegurar la caja fuerte, la conducción frenética para evitar el tráfico y el caos final. Es un momento de alta intensidad (v9) y",
+     "puntos": 112.0,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Huyo de la poli con la caja fuerte en GTA 6 🚗",
+     "vista": "Vista desde el interior de un vehículo que conduce por una carretera urbana con palmeras al atardecer. Se ven otros coches circulando por delante y a los lados, y una caja en el asiento trasero."
+    }
+   ],
+   "reserva": [
+    {
+     "cinematica": false,
+     "fin": 5342.0,
+     "gancho": "Enganchar, arrancar y pirar bajo fuego",
+     "hud": 0.95,
+     "inicio": 5257.0,
+     "nota": 8,
+     "por_que": "Misión de robo completa con mecánica de cabrestante y escape tenso",
+     "puntos": 109.0,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Robo a lo bestia: cabrestante, caja fuerte y huida 🚛"
+    },
+    {
+     "cinematica": false,
+     "fin": 2253.0,
+     "gancho": "Infiltración extrema: se activan drones y minas antipersona nada más cruzar la valla.",
+     "hud": 0.92,
+     "inicio": 2204.0,
+     "nota": 8,
+     "por_que": "Tramo P con picos de volumen (v8↑) y movimiento (m7), defensas letales activadas según subtítulos ('Drones activados', 'Mina antipersona activada'), clímax de la fase de sigilo antes de la cinemática.",
+     "puntos": 107.1,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "tension",
+     "titulo": "Drones y minas me esperan al traspasar el perímetro ⚠️"
+    },
+    {
+     "cinematica": false,
+     "fin": 3549.0,
+     "gancho": "La distracción perfecta para el atraco empieza con un choque brutal.",
+     "hud": 1.0,
+     "inicio": 3519.0,
+     "nota": 8,
+     "por_que": "Es el único tramo de partida (P) con volumen alto (v9) y movimiento intenso (m7-m8). Muestra la acción concreta de la misión (romper cosas, embestir coches) que se mencionó en la cinemática previa, cu",
+     "puntos": 105.5,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Caos total en el circuito: choquea a todos 💥"
+    },
+    {
+     "cinematica": false,
+     "fin": 4795.0,
+     "gancho": "Juan pierde los papeles con el timador",
+     "hud": 1.0,
+     "inicio": 4745.0,
+     "nota": 8,
+     "por_que": "Diálogo desternillante en partida; encaja en el humor que busca el canal",
+     "puntos": 103.5,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "humor",
+     "titulo": "Troleando al estafador: «Te pego un tiro en el disco duro» 🤣"
+    },
+    {
+     "cinematica": false,
+     "fin": 6263.0,
+     "gancho": "Fuga trepidante con la caja fuerte a cuestas y la policía pisando los talones.",
+     "hud": 1.0,
+     "inicio": 6232.0,
+     "nota": 8,
+     "por_que": "Acción pura con persecución, valla derribada a toda velocidad y tensión máxima (volumen 9 constante); arranca en el objetivo y acaba antes de la cinemática.",
+     "puntos": 100.5,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Escapo con la caja fuerte y derribo la valla 🚧"
+    },
+    {
+     "cinematica": false,
+     "fin": 2181.0,
+     "gancho": "Traspaso el perímetro y un NPC suelta: '¿Es que vienes del apocalipsis?'.",
+     "hud": 0.95,
+     "inicio": 2125.0,
+     "nota": 6,
+     "por_que": "Gameplay (P) con hito 'Perimetro traspasado' y diálogo absurdo en subtítulos, momento de humor espontáneo en medio de la infiltración.",
+     "puntos": 78.2,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "humor",
+     "titulo": "Me cuelo en la base y un guardia flipa con mi aspecto 😂"
+    }
+   ],
+   "segundos": 6525,
+   "titulo": "GTA 6 Modo Historia #19 | CAPITULO 3 | PS5",
+   "yt_directo": "5CTV6lvsHU4"
+  },
+  "2955685119": {
+   "actualizado": "2026-12-17T22:41:21Z",
+   "creado": "2026-12-11T15:43:43Z",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": 6,
+     "estado": "propuesta",
+     "fin": 5082.0,
+     "gancho": "El personaje alucina con la cantidad de patrullas que le pisan los talones.",
+     "inicio": 5024.0,
+     "n": 1,
+     "tipo": "tension",
+     "titulo": "Me persiguen a full: ¡cuántos polis! 🚔",
+     "trozos": [
+      [
+       5024.0,
+       5082.0
+      ]
+     ],
+     "vista": "Un coche deportivo gris circula por calles urbanas seguido por otros vehículos, entre ellos un deportivo blanco y un turismo oscuro, en lo que parece una persecución o conducción con prisa."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 5982.0,
+     "gancho": "Disparos por todo el edificio y toca salir pitando.",
+     "inicio": 5911.0,
+     "n": 2,
+     "tipo": "accion",
+     "titulo": "Mack 7 y yo atrapados en un tiroteo en Rockridge 🔫",
+     "trozos": [
+      [
+       5911.0,
+       5982.0
+      ]
+     ],
+     "vista": "Okay, let's break this down. The user provided a four-panel image from a video game clip. I need to describe what's happening in each panel and determine the action level. First, looking at the top left panel: It's a red-tinted scene, maybe night vision. A character with \"MACK 7\" on their back is holding a gun. There's a message in Spanish about agents being dispatched in Rockridge. So, someone is in a tense situation, possibly preparing for combat. Top right panel: Darker scene. The same character (MACK 7) is lying down, maybe taking cover. The message says \"Vienen más. Pégate a mí.\" which translates to \"More are coming. Hide with me.\" So they're hiding, waiting for enemies. Bottom left pan"
+    },
+    {
+     "accion": 10,
+     "estado": "propuesta",
+     "fin": 6437.0,
+     "gancho": "Ni huyendo me salvo.",
+     "inicio": 6402.0,
+     "n": 3,
+     "tipo": "tension",
+     "titulo": "Me matan escapando de los apartamentos Yenture 💀",
+     "trozos": [
+      [
+       6402.0,
+       6437.0
+      ]
+     ],
+     "vista": "Escena nocturna con coches de policía y civiles en una calle, con destellos de disparos y explosiones. En primer plano, un coche de policía recibe impactos de bala."
+    },
+    {
+     "accion": 8,
+     "estado": "propuesta",
+     "fin": 8691.0,
+     "gancho": "El saqueo se alarga y la pantalla roja llega antes que el chófer.",
+     "inicio": 8656.0,
+     "n": 4,
+     "tipo": "tension",
+     "titulo": "Me matan en el atraco: no doy a basto 💀",
+     "trozos": [
+      [
+       8656.0,
+       8691.0
+      ]
+     ],
+     "vista": "Una mujer se apoya en un mostrador iluminado en rojo mientras, en el plano siguiente, un hombre apunta con un arma de fuego hacia una entrada donde se distinguen varias figuras y una persona caída en el suelo."
+    },
+    {
+     "accion": 5,
+     "estado": "propuesta",
+     "fin": 9104.0,
+     "gancho": "Dos siluetas armadas en la penumbra y la misión se va al traste.",
+     "inicio": 9069.0,
+     "n": 5,
+     "tipo": "accion",
+     "titulo": "Me eliminan en un pasillo oscuro 💀",
+     "trozos": [
+      [
+       9069.0,
+       9104.0
+      ]
+     ],
+     "vista": "Un personaje en silueta con arma en la izquierda y otro personaje con arma en un pasillo oscuro a la derecha"
+    }
+   ],
+   "intentos": 1,
+   "juego": "Grand Theft Auto VI",
+   "momentos": [
+    {
+     "accion": 6,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 5082.0,
+     "gancho": "El personaje alucina con la cantidad de patrullas que le pisan los talones.",
+     "hud": 0.93,
+     "inicio": 5024.0,
+     "nota": 8,
+     "por_que": "Partida pura (P) con movimiento máximo (m9) y subidones de volumen; los subtítulos confirman la tensión policial; arco completo de huida hasta que baja la intensidad.",
+     "puntos": 111.3,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "tension",
+     "titulo": "Me persiguen a full: ¡cuántos polis! 🚔",
+     "vista": "Un coche deportivo gris circula por calles urbanas seguido por otros vehículos, entre ellos un deportivo blanco y un turismo oscuro, en lo que parece una persecución o conducción con prisa."
+    },
+    {
+     "accion": null,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 5982.0,
+     "gancho": "Disparos por todo el edificio y toca salir pitando.",
+     "hud": 0.97,
+     "inicio": 5911.0,
+     "nota": 9,
+     "por_que": "Secuencia de partida pura con subidón de volumen y movimiento: emboscada, tiroteo contra policía y huida desesperada por el edificio.",
+     "puntos": 122.2,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Mack 7 y yo atrapados en un tiroteo en Rockridge 🔫",
+     "vista": "Okay, let's break this down. The user provided a four-panel image from a video game clip. I need to describe what's happening in each panel and determine the action level. First, looking at the top left panel: It's a red-tinted scene, maybe night vision. A character with \"MACK 7\" on their back is holding a gun. There's a message in Spanish about agents being dispatched in Rockridge. So, someone is in a tense situation, possibly preparing for combat. Top right panel: Darker scene. The same character (MACK 7) is lying down, maybe taking cover. The message says \"Vienen más. Pégate a mí.\" which translates to \"More are coming. Hide with me.\" So they're hiding, waiting for enemies. Bottom left pan"
+    },
+    {
+     "accion": 10,
+     "cartel": [
+      "ELIMINADO"
+     ],
+     "cinematica": false,
+     "fallo": 6433.4,
+     "fin": 6437.0,
+     "gancho": "Ni huyendo me salvo.",
+     "hud": 0.94,
+     "inicio": 6402.0,
+     "nota": 8,
+     "por_que": "30 s de persecución intensa con volumen alto y movimiento, culmina en pantalla roja de fallo.",
+     "puntos": 127.7,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "tension",
+     "titulo": "Me matan escapando de los apartamentos Yenture 💀",
+     "vista": "Escena nocturna con coches de policía y civiles en una calle, con destellos de disparos y explosiones. En primer plano, un coche de policía recibe impactos de bala."
+    },
+    {
+     "accion": 8,
+     "cartel": [
+      "pantalla roja"
+     ],
+     "cinematica": false,
+     "fallo": 8729.7,
+     "fin": 8691.0,
+     "gancho": "El saqueo se alarga y la pantalla roja llega antes que el chófer.",
+     "hud": 1.0,
+     "inicio": 8656.0,
+     "nota": 9,
+     "por_que": "Muestra la tensión del robo con movimiento y volumen alto, culmina en el fallo de misión que cierra la historia.",
+     "puntos": 143.5,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "tension",
+     "titulo": "Me matan en el atraco: no doy a basto 💀",
+     "vista": "Una mujer se apoya en un mostrador iluminado en rojo mientras, en el plano siguiente, un hombre apunta con un arma de fuego hacia una entrada donde se distinguen varias figuras y una persona caída en el suelo."
+    },
+    {
+     "accion": 5,
+     "cartel": [
+      "HAS FALLADO"
+     ],
+     "cinematica": false,
+     "fallo": 9100.1,
+     "fin": 9104.0,
+     "gancho": "Dos siluetas armadas en la penumbra y la misión se va al traste.",
+     "hud": 0.94,
+     "inicio": 9069.0,
+     "nota": 7,
+     "por_que": "Tramo de partida (P) con objetivo claro ('Vamos al muelle de entregas'), subida de volumen y movimiento en 2:31:20, y culmina en la pantalla de [HAS FALLADO] a las 2:31:40. Historia completa con final",
+     "puntos": 110.2,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Me eliminan en un pasillo oscuro 💀",
+     "vista": "Un personaje en silueta con arma en la izquierda y otro personaje con arma en un pasillo oscuro a la derecha"
+    }
+   ],
+   "reserva": [
+    {
+     "cinematica": false,
+     "fin": 2262.0,
+     "gancho": "Roban un deportivo y la liada empieza al volante.",
+     "hud": 0.91,
+     "inicio": 2172.0,
+     "nota": 8,
+     "por_que": "Subidón de volumen y acción al robar el coche objetivo; misión clara, arma nueva y persecución inmediata sin cinemáticas.",
+     "puntos": 109.8,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Robando el Coquette D10 y huyendo a toda pastilla 🚗"
+    },
+    {
+     "cinematica": false,
+     "fin": 8859.0,
+     "gancho": "El equipo se sube al vehículo y se prepara para huir mientras la policía los persigue.",
+     "hud": 1.0,
+     "inicio": 8829.0,
+     "nota": 8,
+     "por_que": "Acción rápida con mucho movimiento y subidón de volumen, cuenta una mini‑historia completa de escape.",
+     "puntos": 105.2,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "¡Escapada en furgón blindado! 🚚💥"
+    },
+    {
+     "cinematica": false,
+     "fin": 3202.0,
+     "gancho": "Infiltración pura: ponemos las cargas y saqueamos antes de que salte la alarma.",
+     "hud": 1.0,
+     "inicio": 3130.0,
+     "nota": 8,
+     "por_que": "Partida continua con picos de volumen y movimiento (v5↑ m9), objetivo claro 'COGER 3 SAQUEAR' y acción de colocación de explosivos sin cinemáticas.",
+     "puntos": 104.5,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Colocando cargas y saqueando la torre 💣"
+    },
+    {
+     "cinematica": false,
+     "fin": 5262.0,
+     "gancho": "Conducción salvaje acaba en choque y el peatón reclama los daños.",
+     "hud": 0.96,
+     "inicio": 5187.0,
+     "nota": 7,
+     "por_que": "Partida (P) con picos de volumen y movimiento alto; diálogo gracioso subtitulado ('Ay, mi madre', 'esos daños cuestan lo suyo'); momento concreto y recordable que cierra antes de la cinemática.",
+     "puntos": 103.6,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "humor",
+     "titulo": "Choque brutal y bronca: '¡Ay, mi madre, qué hacéis!' 😅"
+    },
+    {
+     "cinematica": false,
+     "fin": 1602.0,
+     "gancho": "Lucía limpia la zona de yonquis y se enfrenta a la policía para hacerse con una furgoneta de Cellerica.",
+     "hud": 0.98,
+     "inicio": 1512.0,
+     "nota": 8,
+     "por_que": "Mejor tramo de partida pura del directo: acción intensa con subidón de volumen, diálogos de misión claros y objetivo cumplido (subir al vehículo) sin cinemáticas.",
+     "puntos": 102.4,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Tiroteo y robo de furgoneta: «Los azules son míos» 🚐"
+    },
+    {
+     "cinematica": false,
+     "fin": 7170.0,
+     "gancho": "Los jugadores se lanzan a la carretera con gritos y música a tope.",
+     "hud": 0.99,
+     "inicio": 7080.0,
+     "nota": 7,
+     "por_que": "Secuencia de alta energía con subidón de volumen y mucho movimiento, termina cuando llegan al club.",
+     "puntos": 102.0,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "¡A toda velocidad hacia el club! 🏎️"
+    }
+   ],
+   "segundos": 11430,
+   "titulo": "GTA 6 Modo Historia #20 | CAPITULO 3 | PS5"
+  },
+  "2957478836": {
+   "actualizado": "2026-12-17T23:20:55Z",
+   "creado": "2026-12-13T09:14:09Z",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": 5,
+     "estado": "propuesta",
+     "fin": 1850.0,
+     "gancho": "Rumbo al objetivo entre el tráfico y el mal tiempo.",
+     "inicio": 1794.0,
+     "n": 1,
+     "tipo": "accion",
+     "titulo": "Conduzco hasta el séptimo con lluvia y tráfico",
+     "trozos": [
+      [
+       1794.0,
+       1850.0
+      ]
+     ],
+     "vista": "Un coche rojo circula por calles urbanas en diferentes condiciones climáticas, con tráfico y señalización visible."
+    },
+    {
+     "accion": 8,
+     "estado": "propuesta",
+     "fin": 5678.0,
+     "gancho": "Aguanto el tipo entre balazos y chispas.",
+     "inicio": 5623.0,
+     "n": 2,
+     "tipo": "accion",
+     "titulo": "Me emboscan en la oficina: tiroteo brutal 😱",
+     "trozos": [
+      [
+       5623.0,
+       5678.0
+      ]
+     ],
+     "vista": "Personajes armados en un interior oscuro tipo oficina; uno dispara con chispas visibles mientras otros avanzan agachados por los pasillos."
+    },
+    {
+     "accion": 5,
+     "estado": "programada",
+     "filtro": "filtro de desnudos: ok (114 fotogramas)",
+     "fin": 5950.0,
+     "gancho": "Avanzo agachado entre neones y controlo al objetivo.",
+     "inicio": 5893.0,
+     "n": 3,
+     "publicar_en": "2026-12-20T18:00:00Z",
+     "se_ve": "En un interior con pasillos iluminados de morado, se ve a un personaje en silueta agachado. El personaje apunta con una pistola hacia un pasillo donde hay un cartel en la pared.",
+     "tipo": "accion",
+     "titulo": "Me infiltro en la planta: sigilo y pistola en la nuca",
+     "trozos": [
+      [
+       5893.0,
+       5950.0
+      ]
+     ],
+     "vista": "Un jugador con un arma de fuego apunta a una persona de pie en una habitación iluminada, mientras en otros planos el personaje se agacha y se cubre en un pasillo con luces de neón.",
+     "youtube": "2cD3lLzIDUI"
+    },
+    {
+     "accion": 5,
+     "estado": "programada",
+     "filtro": "filtro de desnudos: ok (180 fotogramas)",
+     "fin": 8842.0,
+     "gancho": "Vuelo bajo para burlar radares y tiro los fardos al mar.",
+     "inicio": 8752.0,
+     "n": 4,
+     "publicar_en": "2026-12-22T18:00:00Z",
+     "se_ve": "En el primer fotograma, un personaje con mochila y chaleco se ve de espaldas asomado a una abertura de un almacén lleno de cajas y palés. En los tres siguientes, un avión de ala larga vuela a baja altura sobre una playa, el mar y una ciudad costera bajo un cielo soleado.",
+     "tipo": "tension",
+     "titulo": "Pete me la lía: escapo y entrego cocaína a ras de mar ✈️",
+     "trozos": [
+      [
+       8752.0,
+       8842.0
+      ]
+     ],
+     "vista": "Un personaje se acerca a un avión rojo estacionado en un hangar y, en los fotogramas siguientes, el avión vuela sobre el mar y una ciudad costera.",
+     "youtube": "CEcrGL3or3M"
+    },
+    {
+     "accion": 9,
+     "estado": "programada",
+     "filtro": "filtro de desnudos: ok (68 fotogramas)",
+     "fin": 9378.0,
+     "gancho": "Un volantazo y a volar por los aires.",
+     "inicio": 9344.0,
+     "n": 5,
+     "publicar_en": "2026-12-21T18:00:00Z",
+     "se_ve": "Se ve a un personaje montando una moto por una carretera asfaltada de zona rural y urbana, con postes eléctricos, árboles, edificios y otros vehículos como un camión y coches al fondo. El personaje conduce la moto avanzando por el centro de la calzada, pasando junto a señales de tráfico e intersecciones.",
+     "tipo": "humor",
+     "titulo": "Me estampo en moto y salgo disparado 💀",
+     "trozos": [
+      [
+       9344.0,
+       9378.0
+      ]
+     ],
+     "vista": "Un personaje conduce una moto por una carretera y en el segundo fotograma aparece volando por los aires tras una caída, con la moto cayendo a un lado.",
+     "youtube": "dy8ljDlm7d0"
+    }
+   ],
+   "intentos": 0,
+   "juego": "Grand Theft Auto VI",
+   "momentos": [
+    {
+     "accion": 5,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 1850.0,
+     "gancho": "Rumbo al objetivo entre el tráfico y el mal tiempo.",
+     "hud": 1.0,
+     "inicio": 1794.0,
+     "nota": 8,
+     "por_que": "Tramo de partida (P) con picos de volumen (↑) y movimiento máximo (m8-m9); arranca la orden de coger el alijo y termina comprobando si les han seguido, historia completa sin cinemáticas ni menús.",
+     "puntos": 111.6,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Conduzco hasta el séptimo con lluvia y tráfico",
+     "vista": "Un coche rojo circula por calles urbanas en diferentes condiciones climáticas, con tráfico y señalización visible."
+    },
+    {
+     "accion": 8,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 5678.0,
+     "gancho": "Aguanto el tipo entre balazos y chispas.",
+     "hud": 0.98,
+     "inicio": 5623.0,
+     "nota": 7,
+     "por_que": "Transición brusca a partida (P) con pico de movimiento (m9) y volumen (v9↑), recogida de arma ('PISTOLA GIRARDI ES9') y avance inmediato. Muy visual y autosuficiente.",
+     "puntos": 102.9,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Me emboscan en la oficina: tiroteo brutal 😱",
+     "vista": "Personajes armados en un interior oscuro tipo oficina; uno dispara con chispas visibles mientras otros avanzan agachados por los pasillos."
+    },
+    {
+     "accion": 5,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 5950.0,
+     "gancho": "Avanzo agachado entre neones y controlo al objetivo.",
+     "hud": 0.93,
+     "inicio": 5893.0,
+     "nota": 8,
+     "por_que": "Secuencia completa de partida (P) con objetivo claro ('Elimina a los tiradores'), subida de tensión progresiva (volumen ↑, movimiento 7-9) y resolución explícita ('Estan todos kaput'). Sin cinemáticas",
+     "puntos": 96.3,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Me infiltro en la planta: sigilo y pistola en la nuca",
+     "vista": "Un jugador con un arma de fuego apunta a una persona de pie en una habitación iluminada, mientras en otros planos el personaje se agacha y se cubre en un pasillo con luces de neón."
+    },
+    {
+     "accion": 5,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 8842.0,
+     "gancho": "Vuelo bajo para burlar radares y tiro los fardos al mar.",
+     "hud": 0.99,
+     "inicio": 8752.0,
+     "nota": 8,
+     "por_que": "Muestra la acción de sobrevolar y lanzar el fardo, con mucho movimiento y subidón de volumen, y termina cuando se completa la entrega.",
+     "puntos": 108.5,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "tension",
+     "titulo": "Pete me la lía: escapo y entrego cocaína a ras de mar ✈️",
+     "vista": "Un personaje se acerca a un avión rojo estacionado en un hangar y, en los fotogramas siguientes, el avión vuela sobre el mar y una ciudad costera."
+    },
+    {
+     "accion": 9,
+     "cartel": [
+      "ELIMINADO"
+     ],
+     "cinematica": false,
+     "fallo": 9383.4,
+     "fin": 9378.0,
+     "gancho": "Un volantazo y a volar por los aires.",
+     "hud": 0.97,
+     "inicio": 9344.0,
+     "nota": 9,
+     "por_que": "Diálogo absurdo con mapaches, subidón de volumen y acción que acaba en pantalla roja de [HAS FALLADO]; historia completa con final claro.",
+     "puntos": 146.1,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "humor",
+     "titulo": "Me estampo en moto y salgo disparado 💀",
+     "vista": "Un personaje conduce una moto por una carretera y en el segundo fotograma aparece volando por los aires tras una caída, con la moto cayendo a un lado."
+    }
+   ],
+   "reserva": [
+    {
+     "cinematica": false,
+     "fin": 447.0,
+     "gancho": "Se revela la promesa de una fortuna digital en medio de una fiesta misteriosa.",
+     "hud": 1.0,
+     "inicio": 400.0,
+     "nota": 7,
+     "por_que": "Aunque sin acción física, el diálogo genera gran expectativa y el volumen creciente (v6↑) mantiene la tensión.",
+     "puntos": 90.0,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "tension",
+     "titulo": "El futuro del dinero en la fiesta – Oferta tentadora"
+    },
+    {
+     "cinematica": false,
+     "fin": 2982.0,
+     "gancho": "¡Una rápida distracción y la puerta se abre!",
+     "hud": 1.0,
+     "inicio": 2944.0,
+     "nota": 7,
+     "por_que": "Muestra la táctica de distraer al personal y entrar, con mucho movimiento y tensión.",
+     "puntos": 88.5,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Distracción a la recepcionista para entrar al edificio 🕵️‍♂️"
+    },
+    {
+     "cinematica": false,
+     "fin": 3282.0,
+     "gancho": "¡Descubre el plan para deshacerse del dinero y la tensión del enfrentamiento!",
+     "hud": 1.0,
+     "inicio": 3229.0,
+     "nota": 6,
+     "por_que": "Diálogo intenso con volumen alto y movimiento, muestra un momento clave sin spoilers.",
+     "puntos": 85.2,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "humor",
+     "titulo": "Confrontación con Kordell y el plan de dinero 💰"
+    }
+   ],
+   "segundos": 11476,
+   "titulo": "GTA 6 Modo Historia #21 | CAPITULO 4 | PS5",
+   "yt_directo": "byKs3ibpt0g"
+  },
+  "yt:-AMV7ZAM4Ys": {
+   "actualizado": "2026-12-19T00:15:06Z",
+   "base": 210,
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "programada",
+     "fin": 134.4,
+     "gancho": "Sin esta DNS no hay internet en el exploit y el repo no carga",
+     "inicio": 72.2,
+     "n": 211,
+     "publicar_en": "2026-12-27T16:00:00Z",
+     "tipo": "largo",
+     "titulo": "DNS 127.0.0.1 + nano DNS: requisito clave para actualizar Payload Manager 🛜",
+     "trozos": [
+      [
+       72.2,
+       134.4
+      ]
+     ],
+     "vista": "En la pantalla de un navegador se muestra una interfaz web oscura de administración de payloads con listas de herramientas de red (Hydra, Aircrack-ng, Nmap, etc.). Se ve cómo se selecciona e instala un payload con una barra de progreso y, en el último fotograma, una ventana de consola con código.",
+     "youtube": "xhDcxXRWNs4"
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 276.4,
+     "gancho": "Nueva versión, nuevos iconos, pero dos botones clave no funcionan",
+     "inicio": 231.2,
+     "n": 212,
+     "tipo": "largo",
+     "titulo": "⚠️ Payload Manager 0.6.0: los botones lftp y FTP fallan",
+     "trozos": [
+      [
+       231.2,
+       276.4
+      ]
+     ],
+     "vista": "En la pantalla se muestra la interfaz del programa Payload Manager v0.6.0, con la pestaña PLUGAR y una cuadrícula de iconos de distintos payloads. El cursor del ratón se desplaza sobre los iconos mientras se alternan los botones Iniciar Payload y Eliminar payload."
+    },
+    {
+     "accion": null,
+     "estado": "programada",
+     "fin": 344.9,
+     "gancho": "El gestor dice que hay payloads, pero están en caché; sin internet real no instalas nada",
+     "inicio": 276.4,
+     "n": 213,
+     "publicar_en": "2026-12-26T18:00:00Z",
+     "tipo": "largo",
+     "titulo": "Error fantasma: «refrescar» miente, hay que relanzar nano DNS 🔁",
+     "trozos": [
+      [
+       276.4,
+       344.9
+      ]
+     ],
+     "vista": "Se ve la pantalla de un ordenador con una ventana del programa Payload Manager (v0.6.0 by PXL) sobre un navegador que muestra la página 'Payload Administración'. En los fotogramas se navega por la lista de iconos de payloads disponibles y se lanza la instalación de uno de ellos, apareciendo una ventana de 'INSTALANDO PAYLOAD' con barra de progreso.",
+     "youtube": "NTrHssq2N-8"
+    },
+    {
+     "accion": null,
+     "estado": "programada",
+     "fin": 586.6,
+     "gancho": "En la 0.6.0 las opciones de borrar y bloquear se mueven a un botón nuevo",
+     "inicio": 555.4,
+     "n": 214,
+     "publicar_en": "2026-12-25T18:00:00Z",
+     "tipo": "largo",
+     "titulo": "Cambio importante: eliminar/bloquear payloads ya no está donde era 📍",
+     "trozos": [
+      [
+       555.4,
+       586.6
+      ]
+     ],
+     "vista": "Se ve la pantalla de un programa llamado Payload Manager con una lista de payloads y botones como 'Iniciar Payload' o 'Eliminar payload'. En los últimos fotogramas aparecen botones rojos de 'Suscríbete' de YouTube y una campana de notificaciones.",
+     "youtube": "6N9jpz_cJvo"
+    }
+   ],
+   "intentos": 0,
+   "segundos": 600,
+   "titulo": "Cómo ACTUALIZAR Payload Manager a 0.6.0 en PS5 Fácilmente (Con Mi Propio Payload) 🚀",
+   "youtube_largo": "-AMV7ZAM4Ys"
+  },
+  "yt:3vFmtU2TPR0": {
+   "actualizado": "2026-12-19T00:13:48Z",
+   "base": 190,
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 205.4,
+     "gancho": "¿Por qué no te sale el Payload Manager al hacer el exploit?",
+     "inicio": 157.0,
+     "n": 191,
+     "tipo": "largo",
+     "titulo": "⚠️ Payload Manager no se abre solo: la opción que faltaba",
+     "trozos": [
+      [
+       157.0,
+       205.4
+      ]
+     ],
+     "vista": "En la pantalla de un ordenador se ve un navegador web con una aplicación de interfaz oscura llamada PLUMAGER, con pestañas de Ajustes, Iniciar Payload y Análisis que muestran tarjetas de payloads para consolas (PS3/PS5) como Andarix, vshx, pkg manager o PS3 AutoUpdate. En los últimos fotogramas aparece una sección de instalación directa con una ventana de explorador de archivos del sistema."
+    },
+    {
+     "accion": null,
+     "estado": "programada",
+     "fin": 394.4,
+     "gancho": "El PKG Manager detecta la base y la actualización y las instala seguidas solo.",
+     "inicio": 330.4,
+     "n": 192,
+     "publicar_en": "2026-12-28T16:00:00Z",
+     "tipo": "largo",
+     "titulo": "Instalar Juego + Update PKG a la vez desde NAS en PS5 🎮",
+     "trozos": [
+      [
+       330.4,
+       394.4
+      ]
+     ],
+     "vista": "En la pantalla de un ordenador se ve un navegador web con una página de tema oscuro que muestra botones de 'Install Now' y 'Update' junto a una lista de actualizaciones. En uno de los fotogramas aparece un menú desplegable de permisos con opciones como '(Base)' y 'No Title'.",
+     "youtube": "KmjeTfZbg0o"
+    }
+   ],
+   "intentos": 0,
+   "segundos": 453,
+   "titulo": "PS5 PKG MANAGER: Cómo Instalar PKG por Navegador, NAS (SMB) o Directo 🚀",
+   "youtube_largo": "3vFmtU2TPR0"
+  },
+  "yt:HTYCXKcycYM": {
+   "actualizado": "2026-12-19T00:15:21Z",
+   "base": 170,
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "programada",
+     "fin": 301.9,
+     "gancho": "¿Error al cambiar DNS? Eso indica que vas bien",
+     "inicio": 270.9,
+     "n": 171,
+     "publicar_en": "2026-12-20T16:00:00Z",
+     "tipo": "largo",
+     "titulo": "⚙️ DNS de prueba: cómo saber si tu router bloquea el exploit",
+     "trozos": [
+      [
+       270.9,
+       301.9
+      ]
+     ],
+     "vista": "En la pantalla de un ordenador se ve el menú de Ajustes de Windows con secciones como Red, Usuarios y cuentas o Sistema, y después la pantalla de inicio del juego Relapse con los botones 'Jugar' y 'Payloads'. También se aprecia una ventana en blanco y una lista de texto sobre fondo negro.",
+     "youtube": "Ya8Hd3WIml0"
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 339.6,
+     "gancho": "Un clic y ya tienes acceso FTP a tu PS5",
+     "inicio": 308.6,
+     "n": 172,
+     "tipo": "largo",
+     "titulo": "🚀 Lanzar payload y abrir FTP en segundos",
+     "trozos": [
+      [
+       308.6,
+       339.6
+      ]
+     ],
+     "vista": "En la pantalla se ve la interfaz oscura de la herramienta Relapse con los botones Failbreak y Payloads y varios paneles de módulos, y en otros fotogramas el escritorio de Kali Linux con la ventana de WebKit Autoloader v0.5.2."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 562.3,
+     "gancho": "¿No aparece la carpeta de YouTube? Aprende a crearla en 30 s",
+     "inicio": 514.5,
+     "n": 173,
+     "tipo": "largo",
+     "titulo": "Cómo crear la carpeta necesaria para instalar YouTube en PS5 📂",
+     "trozos": [
+      [
+       514.5,
+       562.3
+      ]
+     ],
+     "vista": "Se ve una pantalla de ordenador con una consola o gestor de paquetes que muestra listas de software y barras de progreso de descarga o instalación. En uno de los fotogramas aparece además una ventana del mensajero Telegram con un canal de YouTube."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 661.1,
+     "gancho": "Activa el lanzamiento automático del payload con un solo zip",
+     "inicio": 630.3,
+     "n": 174,
+     "tipo": "largo",
+     "titulo": "Payload Manager se lanza solo: el truco que lo hace automático",
+     "trozos": [
+      [
+       630.3,
+       661.1
+      ]
+     ],
+     "vista": "Se ve la pantalla de un decodificador o TV box mostrando la interfaz de 'Contenido multimedia' con iconos de YouTube y Netflix, junto a ventanas de consola de arranque. También aparecen las ventanas de 'Configurar conexión a Internet' y 'Ajustes avanzados' de red, con un teclado numérico para introducir datos."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 703.2,
+     "gancho": "Recupera internet en segundos con nano DNS",
+     "inicio": 672.2,
+     "n": 175,
+     "tipo": "largo",
+     "titulo": "Solución al bloqueo de internet por DNS en el exploit de PS5",
+     "trozos": [
+      [
+       672.2,
+       703.2
+      ]
+     ],
+     "vista": "Se ve la pantalla de un ordenador mostrando un escritorio en español con ventanas y un mensaje de «Reiniciando tu PSS...», seguido de barras de color de prueba. No aparece ningún aparato, placa ni herramienta, solo la imagen en pantalla."
+    }
+   ],
+   "intentos": 0,
+   "segundos": 808,
+   "titulo": "NUEVO MÉTODO YOUTUBE en Segundos 🚀 PS5 hasta 13.60 OFFLINE (Y2JB Autoloader)",
+   "youtube_largo": "HTYCXKcycYM"
+  },
+  "yt:JmN2TupXad4": {
+   "actualizado": "2026-12-19T14:14:54Z",
+   "base": 240,
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 121.7,
+     "gancho": "El truco para que tus payloads se actualicen solos sin tocar nada.",
+     "inicio": 72.7,
+     "n": 241,
+     "tipo": "largo",
+     "titulo": "Cómo añadir un repo externo en Payload Manager PS5",
+     "trozos": [
+      [
+       72.7,
+       121.7
+      ]
+     ],
+     "vista": "Se observa la interfaz de la herramienta de ciberseguridad PLZMACK en un navegador web, mostrando la configuración de opciones de autenticación y la selección de un payload de tipo 'meterpreter/reverse_tcp'."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 188.7,
+     "gancho": "Si no ves tus 9 payloads, no es un error: es porque ya están instalados.",
+     "inicio": 121.7,
+     "n": 242,
+     "tipo": "largo",
+     "titulo": "¿Por qué no aparecen todos tus payloads en PS5?",
+     "trozos": [
+      [
+       121.7,
+       188.7
+      ]
+     ],
+     "vista": "Se observa una interfaz web de administración con tema oscuro, donde se gestionan usuarios y se instala un payload de software mediante ventanas emergentes."
+    }
+   ],
+   "intentos": 0,
+   "segundos": 259,
+   "titulo": "¡NUEVO! 🔥 Cómo Añadir un Repositorio Externo en Payload Manager PS5 (¡Con Mi Repo Propio!)",
+   "youtube_largo": "JmN2TupXad4"
+  },
+  "yt:NPWbb1R4Z3s": {
+   "actualizado": "2026-12-19T00:15:59Z",
+   "base": 200,
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "programada",
+     "fin": 196.0,
+     "gancho": "Tu consola te lo agradecerá.",
+     "inicio": 76.9,
+     "n": 201,
+     "publicar_en": "2026-12-24T18:00:00Z",
+     "tipo": "largo",
+     "titulo": "⚠️ No comprimas en PS5: Hazlo en PC (Ahorra vida útil)",
+     "trozos": [
+      [
+       76.9,
+       196.0
+      ]
+     ],
+     "vista": "Se ve la pantalla de un ordenador con un navegador web mostrando la interfaz de administración de payload (PLDMGR) y, a continuación, la ventana de Odm Forge v1.4.4. En ella se configuran las opciones de origen y destino para elegir una imagen de juego, sin que aparezca ningún aparato físico ni herramienta.",
+     "youtube": "lXiK4jgT8cI"
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 291.2,
+     "gancho": "Olvídete de la terminal, solo siguiente-siguiente.",
+     "inicio": 197.3,
+     "n": 202,
+     "tipo": "largo",
+     "titulo": "Comprime juegos PS5 a ZSTD en 3 clics (Sin comandos)",
+     "trozos": [
+      [
+       197.3,
+       291.2
+      ]
+     ],
+     "vista": "Se ve una pantalla con un programa de clonado o empaquetado de discos en modo oscuro, donde se configura el disco de origen (S Talon Two) y se pulsa el botón de empaquetar, tras una intro animada con componentes informáticos y una vista previa de correo."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 365.9,
+     "gancho": "Menos espacio, más velocidad, mismo juego.",
+     "inicio": 309.6,
+     "n": 203,
+     "tipo": "largo",
+     "titulo": "📉 De 41 GB a 1 GB: Compresión ZSTD real en PS5",
+     "trozos": [
+      [
+       309.6,
+       365.9
+      ]
+     ],
+     "vista": "En la pantalla de un ordenador se ve una interfaz oscura de un programa de emulación o bot, el Explorador de archivos de Windows con ventanas de propiedades de carpetas y la tienda Steam con el juego It Takes Two. A continuación aparece la pantalla de carga del propio juego."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 436.3,
+     "gancho": "El error técnico que todos cometen al hablar de ZSTD.",
+     "inicio": 393.2,
+     "n": 204,
+     "tipo": "largo",
+     "titulo": "🛑 ZSTD no es un formato: Es un empaquetador (Clave)",
+     "trozos": [
+      [
+       393.2,
+       436.3
+      ]
+     ],
+     "vista": "En los fotogramas nítidos se ve una pantalla de ordenador mostrando una interfaz de programa de tema oscuro, dividida en varios paneles con textos, listas y botones como 'Copiar', 'Play', 'Stop' y 'Reiniciar'. Los fotogramas 1 a 3 aparecen desenfocados o en negro, sin contenido legible."
+    }
+   ],
+   "intentos": 0,
+   "segundos": 457,
+   "titulo": "🚀 Nuevo Formato ZSTD en PS5: Comprime Juegos al MÁXIMO y Carga MÁS RÁPIDO | PS5 Dump Forge",
+   "youtube_largo": "NPWbb1R4Z3s"
+  },
+  "yt:SeK9zV1EYko": {
+   "actualizado": "2026-12-18T22:29:49Z",
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 319.0,
+     "gancho": "Copias el juego del disco externo, creas la carpeta 'home view' en data y pegas: así de rápido pasa a la memoria interna.",
+     "inicio": 229.0,
+     "n": 131,
+     "tipo": "largo",
+     "titulo": "Mover juegos de USB a interno en PS5 con PlayStation Explorer 🎮",
+     "trozos": [
+      [
+       229.0,
+       319.0
+      ]
+     ],
+     "vista": ""
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 411.0,
+     "gancho": "La app marca 'duplicado', quitas el USB externo y el juego tira de la memoria interna a la primera.",
+     "inicio": 338.0,
+     "n": 132,
+     "tipo": "largo",
+     "titulo": "Prueba real: el juego arranca sin el disco externo conectado ✅",
+     "trozos": [
+      [
+       338.0,
+       411.0
+      ]
+     ],
+     "vista": ""
+    }
+   ],
+   "intentos": 0,
+   "pedido_en": "2026-12-18T22:27:06Z",
+   "segundos": 0,
+   "titulo": "",
+   "youtube_largo": "SeK9zV1EYko"
+  },
+  "yt:VMCEpp2b09k": {
+   "actualizado": "2026-12-19T00:12:27Z",
+   "base": 180,
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 50.7,
+     "gancho": "Exploit offline ya en tu consola",
+     "inicio": 15.3,
+     "n": 181,
+     "tipo": "largo",
+     "titulo": "NUEVO Webkit OFFLINE PS5 13.60: sin internet ni DNS 🚀",
+     "trozos": [
+      [
+       15.3,
+       50.7
+      ]
+     ],
+     "vista": "Se ve una pantalla de un ordenador con un programa de edición de texto, concretamente Google Docs, mostrando una tabla con versiones y enlaces de descarga."
+    },
+    {
+     "accion": null,
+     "estado": "programada",
+     "fin": 185.0,
+     "gancho": "Consola sin exploit? Así arrancas el webkit",
+     "inicio": 80.6,
+     "n": 182,
+     "publicar_en": "2026-12-20T18:00:00Z",
+     "tipo": "largo",
+     "titulo": "Primer paso. SOLO si NO tienes Exploit. DNS 45.56.67.85, Guia de usuario",
+     "trozos": [
+      [
+       80.6,
+       185.0
+      ]
+     ],
+     "vista": "Se ve la configuración de red en una consola PlayStation, mostrando la pantalla de ajustes avanzados de red y la conexión a Internet.",
+     "youtube": "KSvlpTN9J_U"
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 291.6,
+     "gancho": "Una vez en PC y tu PS5 ya no necesita DNS",
+     "inicio": 185.0,
+     "n": 183,
+     "tipo": "largo",
+     "titulo": "Paso único en PC: envía payload al puerto 9021 y queda offline para siempre",
+     "trozos": [
+      [
+       185.0,
+       291.6
+      ]
+     ],
+     "vista": "Se ve una pantalla de un ordenador con un navegador web abierto, mostrando una página de descarga de un archivo y una carpeta con varios archivos. También se ven ventanas de configuración de red avanzada."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 449.8,
+     "gancho": "El error típico: sin Nano DNS no baja el repo",
+     "inicio": 342.8,
+     "n": 184,
+     "tipo": "largo",
+     "titulo": "Hazlo automático al encender: instala 'Webkit Autoloader' vía Payload Manager (ojo: antes pon N",
+     "trozos": [
+      [
+       342.8,
+       449.8
+      ]
+     ],
+     "vista": "Se ve una pantalla de un ordenador con un programa llamado Payload Manager y varios payloads listados."
+    }
+   ],
+   "intentos": 0,
+   "segundos": 509,
+   "titulo": "NUEVO EXPLOIT PS5 HASTA FW 13.60 🚀 Webkit Autoloader OFFLINE (Sin DNS)",
+   "youtube_largo": "VMCEpp2b09k"
+  },
+  "yt:YsynSQfoLAE": {
+   "actualizado": "2026-12-18T22:32:36Z",
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 95.0,
+     "gancho": "Llegó el FPKG real: instala como juego original, comprime a la mitad y vuela en PS5.",
+     "inicio": 18.0,
+     "n": 161,
+     "tipo": "largo",
+     "titulo": "FPKG nativo en PS5: el fin de los tirones y la mitad de espacio 🎮",
+     "trozos": [
+      [
+       18.0,
+       95.0
+      ]
+     ],
+     "vista": ""
+    },
+    {
+     "accion": null,
+     "estado": "programada",
+     "fin": 208.0,
+     "gancho": "¿Vas a meter FPKG en tu PS5? Si no bloqueas los servidores de Sony ANTES, la consola se actualiza y pierdes el exploit.",
+     "inicio": 167.0,
+     "n": 162,
+     "publicar_en": "2026-12-19T18:00:00Z",
+     "tipo": "largo",
+     "titulo": "⚠️ AVISO CRÍTICO: tu PS5 se actualiza sola si instalas FPKG sin bloquear DNS",
+     "trozos": [
+      [
+       167.0,
+       208.0
+      ]
+     ],
+     "vista": "",
+     "youtube": "IYhf_YMNqww"
+    }
+   ],
+   "intentos": 0,
+   "pedido_en": "2026-12-18T22:29:24Z",
+   "segundos": 0,
+   "titulo": "",
+   "youtube_largo": "YsynSQfoLAE"
+  },
+  "yt:dFLM0ZtEPJU": {
+   "actualizado": "2026-12-19T00:17:45Z",
+   "base": 230,
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 201.3,
+     "gancho": "Si estás en 11.60, no te saldrá la versión 13.60",
+     "inicio": 152.7,
+     "n": 231,
+     "tipo": "largo",
+     "titulo": "⚠️ OJO: Solo verás actualizaciones compatibles con TU firmware",
+     "trozos": [
+      [
+       152.7,
+       201.3
+      ]
+     ],
+     "vista": "Una serie de capturas de pantalla de un programa de gestión de transmisiones en directo, mostrando diferentes interfaces y opciones de configuración."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 342.0,
+     "gancho": "Olvídate de lanzar Nano DNS para descargar",
+     "inicio": 288.1,
+     "n": 232,
+     "tipo": "largo",
+     "titulo": "🚀 Actualiza juegos PS5 SIN Nano DNS: PatchDL tiene internet",
+     "trozos": [
+      [
+       288.1,
+       342.0
+      ]
+     ],
+     "vista": "Se ve una pantalla de un programa llamado PatchDL, donde se gestionan descargas de parches de videojuegos."
+    },
+    {
+     "accion": null,
+     "estado": "programada",
+     "fin": 437.5,
+     "gancho": "Reinicias, abres el disco y funciona directo",
+     "inicio": 359.3,
+     "n": 233,
+     "publicar_en": "2026-12-23T18:00:00Z",
+     "tipo": "largo",
+     "titulo": "✅ Juega a tus físicos actualizados SIN exploit tras reiniciar",
+     "trozos": [
+      [
+       359.3,
+       437.5
+      ]
+     ],
+     "vista": "Se ve la pantalla de un televisor o monitor mostrando varias capturas de un videojuego de rally, EA Sports WRC, con el menú principal y escenas del juego en acción.",
+     "youtube": "y2ckmsWq2Lo"
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 538.0,
+     "gancho": "Cero basura en el almacenamiento tras actualizar",
+     "inicio": 482.7,
+     "n": 234,
+     "tipo": "largo",
+     "titulo": "🗑️ PatchDL borra solo los archivos de actualización tras instalar",
+     "trozos": [
+      [
+       482.7,
+       538.0
+      ]
+     ],
+     "vista": "Se ve una pantalla de un dispositivo con un programa llamado Payload Manager, seguido de una advertencia de contenido multimedia y una lista de procesos de depuración."
+    }
+   ],
+   "intentos": 0,
+   "segundos": 564,
+   "titulo": "🚀 ACTUALIZA TUS Juegos ORIGINALES de PS5 SIN Subir Firmware | PatchDL 1.00 - 13.60",
+   "youtube_largo": "dFLM0ZtEPJU"
+  },
+  "yt:kC1Z8rCfjIg": {
+   "actualizado": "2026-12-18T22:33:00Z",
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 214.0,
+     "gancho": "El truco: borra el payload viejo ANTES de instalar el nuevo.",
+     "inicio": 134.0,
+     "n": 101,
+     "tipo": "largo",
+     "titulo": "PS5: Actualizar Payload por USB y verificar versión 🎮",
+     "trozos": [
+      [
+       134.0,
+       214.0
+      ]
+     ],
+     "vista": ""
+    }
+   ],
+   "intentos": 0,
+   "pedido_en": "2026-12-18T22:24:47Z",
+   "segundos": 249,
+   "titulo": "🚀 PS5: Actualizar Payloads (FTP/USB) y Autoboot con Payload Manager",
+   "youtube_largo": "kC1Z8rCfjIg"
+  },
+  "yt:mIdP86J8mK0": {
+   "actualizado": "2026-12-18T22:26:20Z",
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 266.0,
+     "gancho": "La 1.9 actualiza catálogos sola, añade formatos y descarga backups directo",
+     "inicio": 194.0,
+     "n": 121,
+     "tipo": "largo",
+     "titulo": "Pegasus 1.9: Catálogos automáticos y nuevos formatos 🎮",
+     "trozos": [
+      [
+       194.0,
+       266.0
+      ]
+     ],
+     "vista": ""
+    }
+   ],
+   "intentos": 0,
+   "segundos": 301,
+   "titulo": "¡Pegasus DL se Renueva! Cómo Actualizar, Source (Fuentes.) Automático y Descargar",
+   "youtube_largo": "mIdP86J8mK0"
+  },
+  "yt:qBd27RUu-D4": {
+   "actualizado": "2026-12-18T21:40:04Z",
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 83.0,
+     "gancho": "Descarga la ISO oficial y aplica el paquete de Atlas OS automáticamente.",
+     "inicio": 43.0,
+     "n": 163,
+     "tipo": "largo",
+     "titulo": "Crea la ISO de Windows 11 optimizado en 1 clic 🚀",
+     "trozos": [
+      [
+       43.0,
+       83.0
+      ]
+     ],
+     "vista": "Se observa la pantalla de un ordenador mostrando la interfaz web de la plataforma de gestión de equipos 'Atlas'. El usuario navega por la documentación de instalación y abre una ventana emergente para crear una nueva cuenta de administrador."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 154.0,
+     "gancho": "Configura el usuario local directamente en la ISO para saltarte el correo.",
+     "inicio": 124.0,
+     "n": 164,
+     "tipo": "largo",
+     "titulo": "Truco: Instalar Windows 11 sin cuenta de Microsoft 🛡️",
+     "trozos": [
+      [
+       124.0,
+       154.0
+      ]
+     ],
+     "vista": "Se observa una pantalla de ordenador mostrando la interfaz de un software de gestión de sistemas, con una ventana emergente titulada 'Crear una ISO con Atlas' en la que se rellenan campos como el nombre de la imagen ISO."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 589.0,
+     "gancho": "Una configuración por defecto puede arruinar tu rendimiento en juegos.",
+     "inicio": 559.0,
+     "n": 165,
+     "tipo": "largo",
+     "titulo": "Aviso: Desactiva esto si juegas en PC 🎮",
+     "trozos": [
+      [
+       559.0,
+       589.0
+      ]
+     ],
+     "vista": ""
+    }
+   ],
+   "intentos": 0,
+   "segundos": 734,
+   "titulo": "Cómo INSTALAR AtlasOS en Windows 11 DESDE CERO con Atlas Manager | Windows Ligero y Sin Bloatware",
+   "youtube_largo": "qBd27RUu-D4"
+  },
+  "yt:rnUfgH8GoO0": {
+   "actualizado": "2026-12-19T00:18:20Z",
+   "base": 220,
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 244.6,
+     "gancho": "Si te equivocas de versión, el exploit no arranca.",
+     "inicio": 192.5,
+     "n": 221,
+     "tipo": "largo",
+     "titulo": "Qué versión de Y2JB descargar según tu firmware PS5 🎮",
+     "trozos": [
+      [
+       192.5,
+       244.6
+      ]
+     ],
+     "vista": "Se ve un editor de texto con código en varios idiomas de programación, y un escritorio con acceso directo a YouTube."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 362.5,
+     "gancho": "Un YouTube para el exploit USA y otro para el EU sin conflictos.",
+     "inicio": 271.5,
+     "n": 222,
+     "tipo": "largo",
+     "titulo": "Instalar DOS YouTube en PS5 para tener dos Y2JB distintos 📺",
+     "trozos": [
+      [
+       271.5,
+       362.5
+      ]
+     ],
+     "vista": "Se ve una pantalla de un dispositivo con un entorno gráfico similar a Android, mostrando la instalación de una aplicación de YouTube desde un gestor de paquetes."
+    },
+    {
+     "accion": null,
+     "estado": "programada",
+     "fin": 488.2,
+     "gancho": "El truco rápido: sustituyes un archivo y el exploit ya usa la nueva versión.",
+     "inicio": 407.2,
+     "n": 223,
+     "publicar_en": "2026-12-21T18:00:00Z",
+     "tipo": "largo",
+     "titulo": "Actualizar Y2JB sin reinstalar: cambia solo el download0.dat por FTP 🔧",
+     "trozos": [
+      [
+       407.2,
+       488.2
+      ]
+     ],
+     "vista": "En la pantalla se ve un navegador web con la página de releases de un repositorio de GitHub, donde se abre una ventana emergente para editar o crear etiquetas (tags) de una versión. En los primeros fotogramas aparece un editor de código con el explorador de archivos del proyecto.",
+     "youtube": "0eAu91vyN68"
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 628.5,
+     "gancho": "El error que rompe la instalación y su solución en 1 click.",
+     "inicio": 576.6,
+     "n": 224,
+     "tipo": "largo",
+     "titulo": "Error grave al añadir 2º Exploit: No pongas el ZIP 📁",
+     "trozos": [
+      [
+       576.6,
+       628.5
+      ]
+     ],
+     "vista": "Se ve la pantalla de un ordenador con una interfaz de consola de administración de clúster o servidores, mostrando listas de nodos y una pequeña ventana de diálogo emergente. En los últimos fotogramas aparece además una ventana de consola de comandos (CMD) con su barra de herramientas superior."
+    },
+    {
+     "accion": null,
+     "estado": "programada",
+     "fin": 751.1,
+     "gancho": "Si conectas internet sin DNS, pierdes el exploit al abrir YouTube.",
+     "inicio": 699.4,
+     "n": 225,
+     "publicar_en": "2026-12-21T16:00:00Z",
+     "tipo": "largo",
+     "titulo": "⚠️ Cuidado: Internet actualiza YouTube y rompe el Exploit",
+     "trozos": [
+      [
+       699.4,
+       751.1
+      ]
+     ],
+     "vista": "Pantalla de un ordenador con el escritorio y varias ventanas superpuestas: una de 'Contenido multimedia' con iconos de YouTube y Netflix, y otras de consola del programa Payload Manager (PulseOS) que muestran mensajes de depuración y la notificación 'CARGA AUTOMÁTICA HECHO' con el botón 'Volver al panel'.",
+     "youtube": "OgEOEDhf54c"
+    }
+   ],
+   "intentos": 0,
+   "segundos": 812,
+   "titulo": "ACTUALIZAR Exploit PS5 Y2JB (download0.dat) y Tener DOS YouTube a la vez [HASTA 13.60]",
+   "youtube_largo": "rnUfgH8GoO0"
+  },
+  "yt:ugkQ7Z8KWI4": {
+   "actualizado": "2026-12-18T22:25:34Z",
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 799.0,
+     "gancho": "¿Tu juego no aparece en la lista? El error está en cómo lo guardas en el USB.",
+     "inicio": 752.0,
+     "n": 111,
+     "tipo": "largo",
+     "titulo": "Error al cargar juegos en PS5: la solución 📁",
+     "trozos": [
+      [
+       752.0,
+       799.0
+      ]
+     ],
+     "vista": "Pantalla del programa 'Payload Manager' mostrando menús para instalar un paquete (como un videojuego), con opciones como 'Package Installer' y un archivo, y fondo con escena de juego (Astro Bot)."
+    }
+   ],
+   "intentos": 0,
+   "segundos": 921,
+   "titulo": "¡PS5 CON MAGIA EN 1 CLIC! (Digital y Lector hasta 12.40) ✨ P2JB-Y2JB Autoloader sin LUA ni Blu-ray",
+   "youtube_largo": "ugkQ7Z8KWI4"
+  },
+  "yt:voaX6Ba3go8": {
+   "actualizado": "2026-12-18T22:31:25Z",
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 313.0,
+     "gancho": "El montaje fallaba y lo arreglé en 30 s",
+     "inicio": 274.0,
+     "n": 141,
+     "tipo": "largo",
+     "titulo": "¡Soluciona el error de montaje reinstalando la app!",
+     "trozos": [
+      [
+       274.0,
+       313.0
+      ]
+     ],
+     "vista": ""
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 380.0,
+     "gancho": "¡Mira cuánto tarda en crear la imagen comprimida!",
+     "inicio": 325.0,
+     "n": 142,
+     "tipo": "largo",
+     "titulo": "Comprime 74 GB de juego en segundos 🚀",
+     "trozos": [
+      [
+       325.0,
+       380.0
+      ]
+     ],
+     "vista": ""
+    }
+   ],
+   "intentos": 0,
+   "pedido_en": "2026-12-18T22:27:52Z",
+   "segundos": 0,
+   "titulo": "",
+   "youtube_largo": "voaX6Ba3go8"
+  },
+  "yt:vtWRY-Fb_0E": {
+   "actualizado": "2026-12-18T22:34:24Z",
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "subida",
+     "fin": 253.0,
+     "gancho": "Pasa archivos del móvil al Fire Stick en segundos sin pendrive",
+     "inicio": 163.0,
+     "n": 151,
+     "publicar_en": null,
+     "tipo": "largo",
+     "titulo": "Enviar APKs al Fire Stick sin cable ni USB 📱",
+     "trozos": [
+      [
+       163.0,
+       253.0
+      ]
+     ],
+     "vista": "",
+     "youtube": "KtwqVFxPMBo"
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 327.0,
+     "gancho": "Abre el explorador, ve a Descargas y instala lo que mandaste del móvil",
+     "inicio": 253.0,
+     "n": 152,
+     "tipo": "largo",
+     "titulo": "Instalar APKs en Fire Stick desde Descargas 📦",
+     "trozos": [
+      [
+       253.0,
+       327.0
+      ]
+     ],
+     "vista": ""
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 451.0,
+     "gancho": "Instala la VPN, da permisos, conecta y el tráfico de streaming va cifrado",
+     "inicio": 395.0,
+     "n": 153,
+     "tipo": "largo",
+     "titulo": "VPN gratis para saltar bloqueos de ISP en Fire TV 🔓",
+     "trozos": [
+      [
+       395.0,
+       451.0
+      ]
+     ],
+     "vista": ""
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 561.0,
+     "gancho": "Nunca marques 'Siempre' al elegir navegador en Android TV",
+     "inicio": 506.0,
+     "n": 154,
+     "tipo": "largo",
+     "titulo": "Evita liarla: elige 'Solo esta vez' al abrir enlaces ⚙️",
+     "trozos": [
+      [
+       506.0,
+       561.0
+      ]
+     ],
+     "vista": ""
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 717.0,
+     "gancho": "Sube el buffer a 40 y el live buffer a 10 en la web de AC Server",
+     "inicio": 673.0,
+     "n": 155,
+     "tipo": "largo",
+     "titulo": "Configura buffer AC Server y olvídate de cortes 🎬",
+     "trozos": [
+      [
+       673.0,
+       717.0
+      ]
+     ],
+     "vista": "Pantalla de un navegador web mostrando una página con texto sobre una opción premium de servidor proxy y elementos de formulario (como campos de texto y botones) para gestionar contenido o configuraciones."
+    }
+   ],
+   "intentos": 0,
+   "pedido_en": "2026-12-18T22:28:38Z",
+   "segundos": 0,
+   "titulo": "",
+   "youtube_largo": "vtWRY-Fb_0E"
+  }
+ }
+}
