@@ -356,6 +356,22 @@ def encajar(a, b, frases, dmin, dmax, dur):
     return round(ini, 1), round(fin, 1)
 
 
+def acortar_titulo(t, maximo=75):
+    """Un título largo se queda en lo esencial sin cortar a media palabra ni dejar «(ojo: antes pon N»:
+    primero fuera lo que va entre paréntesis o tras « - », luego se corta en la última palabra que cabe."""
+    t = " ".join(t.split())
+    if len(t) <= maximo:
+        return t
+    for patron in (r"\s*\([^)]*\)?\s*$", r"\s*\[[^\]]*\]?\s*$", r"\s+[-–—|]\s+[^-–—|]*$"):
+        corto = re.sub(patron, "", t).strip()
+        if 20 <= len(corto) < len(t):
+            t = corto
+            if len(t) <= maximo:
+                return t
+    corto = t[:maximo + 1].rsplit(" ", 1)[0].rstrip(" ,;:-–—(«'\"")
+    return corto if len(corto) >= 20 else t[:maximo]
+
+
 def _tramos(dur, ventana, solape=30):
     """[(t0, t1)] para leer el vídeo por trozos (un vídeo largo no cabe en una sola petición)."""
     if dur <= ventana * 1.3:
@@ -409,6 +425,7 @@ def elegir(conf, v, frases, ctx, registro=print, gustos=""):
                 continue
             if seleccion.palabras_prohibidas(titulo):
                 titulo = seleccion.PROHIBIDAS.sub("eso", titulo)
+            titulo = acortar_titulo(titulo)
             try:
                 nota = max(1, min(10, int(float(m.get("nota")))))
             except (TypeError, ValueError):
