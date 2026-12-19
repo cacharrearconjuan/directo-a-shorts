@@ -87,7 +87,7 @@
   ]
  },
  "telegram": {
-  "offset": 166282929
+  "offset": 166282930
  },
  "version": 1,
  "vods": {
@@ -1131,6 +1131,8 @@
      "inicio": 72.2,
      "n": 211,
      "publicar_en": "2026-12-27T15:00:00Z",
+     "tiktok": "pedido",
+     "tiktok_fallos": 0,
      "tipo": "largo",
      "titulo": "DNS 127.0.0.1 + nano DNS: requisito clave para actualizar Payload Manager 🛜",
      "trozos": [
@@ -1167,6 +1169,8 @@
      "inicio": 276.4,
      "n": 213,
      "publicar_en": "2026-12-26T18:00:00Z",
+     "tiktok": "pedido",
+     "tiktok_fallos": 0,
      "tipo": "largo",
      "titulo": "Error fantasma: «refrescar» miente, hay que relanzar nano DNS 🔁",
      "trozos": [
@@ -1186,6 +1190,8 @@
      "inicio": 555.4,
      "n": 214,
      "publicar_en": "2026-12-25T18:00:00Z",
+     "tiktok": "pedido",
+     "tiktok_fallos": 0,
      "tipo": "largo",
      "titulo": "Cambio importante: eliminar/bloquear payloads ya no está donde era 📍",
      "trozos": [
@@ -1234,6 +1240,8 @@
      "inicio": 330.4,
      "n": 192,
      "publicar_en": "2026-12-28T18:00:00Z",
+     "tiktok": "pedido",
+     "tiktok_fallos": 0,
      "tipo": "largo",
      "titulo": "Instalar Juego + Update PKG a la vez desde NAS en PS5 🎮",
      "trozos": [
@@ -1265,6 +1273,8 @@
      "inicio": 270.9,
      "n": 171,
      "publicar_en": "2026-12-20T18:00:00Z",
+     "tiktok": "pedido",
+     "tiktok_fallos": 0,
      "tipo": "largo",
      "titulo": "⚙️ DNS de prueba: cómo saber si tu router bloquea el exploit",
      "trozos": [
@@ -1364,6 +1374,8 @@
      "inicio": 72.7,
      "n": 241,
      "publicar_en": "2026-12-29T18:00:00Z",
+     "tiktok": "pedido",
+     "tiktok_fallos": 0,
      "tipo": "largo",
      "titulo": "Cómo añadir un repo externo en Payload Manager PS5",
      "trozos": [
@@ -1412,6 +1424,8 @@
      "inicio": 76.9,
      "n": 201,
      "publicar_en": "2026-12-24T18:00:00Z",
+     "tiktok": "pedido",
+     "tiktok_fallos": 0,
      "tipo": "largo",
      "titulo": "⚠️ No comprimas en PS5: Hazlo en PC (Ahorra vida útil)",
      "trozos": [
@@ -1557,6 +1571,8 @@
      "inicio": 80.6,
      "n": 182,
      "publicar_en": "2026-12-22T18:00:00Z",
+     "tiktok": "pedido",
+     "tiktok_fallos": 0,
      "tipo": "largo",
      "titulo": "Primer paso. SOLO si NO tienes Exploit. DNS 45.56.67.85, Guia de usuario",
      "trozos": [
@@ -1638,6 +1654,8 @@
      "inicio": 167.0,
      "n": 162,
      "publicar_en": "2026-12-19T18:00:00Z",
+     "tiktok": "pedido",
+     "tiktok_fallos": 0,
      "tipo": "largo",
      "titulo": "⚠️ AVISO CRÍTICO: tu PS5 se actualiza sola si instalas FPKG sin bloquear DNS",
      "trozos": [
@@ -1704,6 +1722,8 @@
      "inicio": 359.3,
      "n": 233,
      "publicar_en": "2026-12-23T18:00:00Z",
+     "tiktok": "pedido",
+     "tiktok_fallos": 0,
      "tipo": "largo",
      "titulo": "✅ Juega a tus físicos actualizados SIN exploit tras reiniciar",
      "trozos": [
@@ -1905,6 +1925,8 @@
      "inicio": 407.2,
      "n": 223,
      "publicar_en": "2026-12-30T18:00:00Z",
+     "tiktok": "pedido",
+     "tiktok_fallos": 0,
      "tipo": "largo",
      "titulo": "Actualizar Y2JB sin reinstalar: cambia solo el download0.dat por FTP 🔧",
      "trozos": [
@@ -1941,6 +1963,8 @@
      "inicio": 699.4,
      "n": 225,
      "publicar_en": "2026-12-21T16:00:00Z",
+     "tiktok": "pedido",
+     "tiktok_fallos": 0,
      "tipo": "largo",
      "titulo": "⚠️ Cuidado: Internet actualiza YouTube y rompe el Exploit",
      "trozos": [
