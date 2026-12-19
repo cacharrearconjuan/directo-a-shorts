@@ -281,6 +281,8 @@ def subtitulos_api(yt_id, registro=print):
         registro(f"[largos] subtítulos por la API: sin clave ({type(ex).__name__})")
         return []
     if not youtube.puede_editar(PERMISOS):          # captions.download pide youtube.force-ssl
+        registro("[largos] subtítulos por la API: la clave del canal no tiene permiso para editar vídeos "
+                 f"(youtube.force-ssl); tiene: {youtube.nombres_permisos(PERMISOS)}")
         return []
     cab = {"Authorization": "Bearer " + token}
     r = red.pedir(f"{youtube.API}/captions?part=snippet&videoId={yt_id}", cabeceras=cab, timeout=30)

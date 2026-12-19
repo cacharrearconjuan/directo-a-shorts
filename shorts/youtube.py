@@ -260,6 +260,11 @@ def puede_editar(permisos):
     return "youtube.force-ssl" in permisos or re.search(r"auth/youtube(?:\s|$)", permisos or "") is not None
 
 
+def nombres_permisos(permisos):
+    """«upload, readonly, force-ssl»: los permisos de una clave, para el registro (no son secretos)."""
+    return ", ".join(sorted(x.rsplit("/", 1)[-1].replace("youtube.", "") for x in (permisos or "").split())) or "?"
+
+
 def reprogramar(acceso, video_id, publicar_en):
     """Cambia la hora a la que sale un vídeo programado (privado con publishAt). Necesita youtube.force-ssl.
     Se manda el «status» entero tal como está, cambiando solo publishAt (lo que no se manda, YouTube lo

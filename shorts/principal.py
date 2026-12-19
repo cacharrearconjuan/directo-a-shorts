@@ -1451,6 +1451,8 @@ def diagnostico(conf):
         if not cred["YT_REFRESH_TOKEN"]:
             raise RuntimeError("falta el secreto YT_REFRESH_TOKEN_PRINCIPAL")
         acceso = youtube.token_acceso(cred)
+        print(f"   permisos de la clave: {youtube.nombres_permisos(youtube.PERMISOS)}"
+              + ("" if youtube.puede_editar(youtube.PERMISOS) else " (sin force-ssl: no cambia horas ni baja subtítulos)"))
         r = red.pedir(f"{youtube.API}/channels?part=snippet&mine=true", cabeceras={"Authorization": "Bearer " + acceso})
         nombre = ((r.json().get("items") or [{}])[0].get("snippet") or {}).get("title", "?") if r.ok else "?"
         lista = youtube.listar_subidas(acceso, n=5)
