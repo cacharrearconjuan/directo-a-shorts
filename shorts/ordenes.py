@@ -43,7 +43,8 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "/ideas — vuelve a mandar la lista\n"
          "/directo 20 — saca 5 ideas del directo que lleva «#20» en el título\n"
          "/directo último · /directo 13/12 — el último directo, o el de ese día\n"
-         "/video último · /video <enlace> — ideas de un vídeo largo de Cacharrear con Juan 🔧\n"
+         "/video <enlace> (o /cacharrea <enlace>, o /directo con un enlace de YouTube) — 5 ideas de un vídeo de "
+         "Cacharrear con Juan 🔧 · /video último — el último que subiste\n"
          "(Twitch guarda los directos 7 días)")
 
 
@@ -73,6 +74,32 @@ MESES = {"enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6
          "septiembre": 9, "setiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12,
          "ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8, "sep": 9, "sept": 9,
          "oct": 10, "nov": 11, "dic": 12}
+
+
+_MESES_LARGOS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+                 "octubre", "noviembre", "diciembre"]
+_DIAS_LARGOS = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]
+# Palabras que pueden ir en una fecha; cualquier otra se pregunta en vez de adivinar
+_VOCABULARIO = set(_MESES_LARGOS + _DIAS_LARGOS + [
+    "hoy", "manana", "pasado", "tarde", "noche", "madrugada", "mediodia", "a", "las", "la", "el", "lo", "de", "del",
+    "por", "en", "sobre", "hacia", "eso", "esto", "este", "esta", "proximo", "proxima", "que", "viene", "punto", "dia",
+    "h", "hs", "hrs", "hr", "horas", "hora", "pm", "am", "ya", "ahora", "mismo", "momento", "al", "y", "e", "media",
+    "cuarto", "semana", "mes", "setiembre", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "sept",
+    "oct", "nov", "dic", "miércoles", "sábado", "mañana", "mediodía", "día", "próximo", "próxima"])
+
+
+def corregir_fecha(texto):
+    """Corrige meses y días de la semana mal escritos («Diembre», «Dicembre», «Sabdo») sin tocar el resto."""
+    import difflib
+
+    def cambio(m):
+        palabra = m.group(0)
+        p = _sin_tildes(palabra).lower()
+        if len(p) < 5 or p in _VOCABULARIO:
+            return palabra
+        parecida = difflib.get_close_matches(p, _MESES_LARGOS + _DIAS_LARGOS, n=1, cutoff=0.75)
+        return parecida[0] if parecida else palabra
+    return re.sub(r"[A-Za-zÁÉÍÓÚáéíóúÑñ]+", cambio, texto)
 
 
 _HORA = re.compile(r"\b\d{1,2}[:.h]\d{2}(?!\d)|\b\d{1,2}\s*(?:h|horas?)\b|\ba\s+las?\s+\d{1,2}\b")
@@ -133,7 +160,11 @@ def leer_cuando(texto, ahora=None, hora_defecto=(19, 0)):
         raise
     except ValueError:
         raise FechaMal(f"fecha no válida: {texto!r}")
-    # 2) La hora: «19:00», «19h», «19.30», «a las 7», «7 de la tarde»
+    raras = [w for w in re.findall(r"[a-zñ]+", resto) if w not in _VOCABULARIO]
+    if raras:
+        raise FechaMal(f"no entiendo «{raras[0]}» en la fecha (ejemplos: sábado 19:00, 27/12 17:00, "
+                       "27 de diciembre a las 17:00)")
+    # 2) La hora: «19:00», «19h», «19.30», «a las 7», «7 de la tarde», «7 y media»
     h, mi = hora_defecto
     hora = (re.search(r"\b(\d{1,2})[:.h](\d{2})(?!\d)", resto) or re.search(r"\b(\d{1,2})\s*(?:h|horas?)\b", resto)
             or re.search(r"\ba\s+las?\s+(\d{1,2})\b", resto) or re.search(r"\b(\d{1,2})\b", resto))
@@ -142,6 +173,10 @@ def leer_cuando(texto, ahora=None, hora_defecto=(19, 0)):
         mi = int(hora.group(2)) if hora.lastindex and hora.lastindex >= 2 and hora.group(2) else 0
         if re.search(r"\bde\s+la\s+(?:tarde|noche)\b|\bpor\s+la\s+(?:tarde|noche)\b|\bpm\b", resto) and h < 12:
             h += 12
+        if hora.lastindex == 1 and re.search(r"\b" + str(hora.group(1)) + r"\s+y\s+media\b", resto):
+            mi = 30
+        elif hora.lastindex == 1 and re.search(r"\b" + str(hora.group(1)) + r"\s+y\s+cuarto\b", resto):
+            mi = 15
         if not (0 <= h <= 23 and 0 <= mi <= 59):
             raise FechaMal(f"hora no válida: {texto!r}")
     # 3) El día si no venía escrito: «pasado mañana», «mañana» (no «por la mañana»), día de la semana, «hoy»
@@ -233,6 +268,7 @@ def interpretar(texto):
             titulo = limpiar_titulo(cola_titulo)
             if not titulo:
                 raise FechaMal("falta el título (ejemplo: /subir 4 sábado 19:00 título: Persigo a Halifax)")
+        resto = corregir_fecha(resto)                # «27 Diembre» → «27 diciembre»
         # También «/subir 3 4 domingo 19:00 y lunes 19:00»: varias fechas en el mismo orden que los números
         trozos, sueltos = [], []
         for x in [x for x in re.split(r"[,;\n]", resto) if x.strip()]:
@@ -250,7 +286,7 @@ def interpretar(texto):
             nums, cuando = numeros(trozo)
             if not nums:
                 raise FechaMal(f"no entiendo «{trozo.strip()}» (ejemplo: /subir 1 hoy 19:00, 3 sábado 19:00)")
-            fechas = [x.strip() for x in re.split(r"\s+(?:y|e)\s+", cuando) if x.strip()]
+            fechas = [x.strip() for x in re.split(r"\s+(?:y|e)\s+(?!media\b|cuarto\b)", cuando) if x.strip()]
             if len(nums) > 1 and len(fechas) == len(nums):
                 pedidos += [([n], f) for n, f in zip(nums, fechas)]
             elif len(fechas) > 1:
@@ -275,6 +311,10 @@ def interpretar(texto):
         return "forzar", numeros(resto)[0]
     if orden in ("ideas", "lista"):
         return "ideas", None
+    if orden == "directo" and re.search(r"youtu\.?be|youtube\.com", resto, re.I):
+        return "video", resto.strip()               # un enlace de YouTube es un vídeo de Cacharrear con Juan
+    if orden in ("cacharrea", "cacharrear", "cacharreo", "principal", "canal"):
+        return "video", resto.strip() or "último"
     if orden in ("cola", "programados", "agenda"):
         return "cola", None
     if orden in ("calendario", "dias", "huecos"):
@@ -718,6 +758,13 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
                 cuando = leer_cuando(cuando_txt, ahora)
             except FechaMal as ex:
                 respuestas.append(f"⚠️ {', '.join(map(str, nums))}: {ex}")
+                continue
+            dudosos = [n for n in nums if n <= 31 and n not in ideas]
+            if dudosos and len(dudosos) < len(nums):
+                mes = (ahora or datetime.now(timezone.utc)).astimezone(MADRID).month
+                otra = [n for n in nums if n not in dudosos][0]
+                respuestas.append(f"⚠️ No sé si el {dudosos[0]} es una idea o el día, así que no subo nada de esta "
+                                  f"orden. Escribe la fecha así: /subir {otra} {dudosos[0]}/{mes} 19:00")
                 continue
             for n in nums:
                 i = idea(n)

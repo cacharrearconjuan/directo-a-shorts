@@ -1208,3 +1208,45 @@ class TestCalendario(unittest.TestCase):
         self.assertIn("✅ Todos los días", txt)
         self.assertIn("Faltan 2 día(s)", txt)
         self.assertEqual(o.interpretar("/calendario 21"), ("calendario", 21))
+
+
+class TestFechasMalEscritas(unittest.TestCase):
+    AHORA = datetime(2026, 12, 19, 14, 4, tzinfo=timezone.utc)
+
+    def estado(self):
+        return {"ideas_vod": "d", "vods": {"d": {"ideas": [{"n": 1, "titulo": "A", "estado": "propuesta"}]},
+                                          "yt:A": {"ideas": [{"n": 211, "titulo": "DNS", "estado": "propuesta"}]}}}
+
+    def cola(self, e):
+        return [(i["n"], i.get("publicar_en")) for v in e["vods"].values() for i in v["ideas"] if i["estado"] == "en_cola"]
+
+    def test_mes_mal_escrito(self):
+        from shorts import ordenes as o
+        e = self.estado()
+        o.atender(e, ["/subir 211 27 Diembre 17:00"], ahora=self.AHORA, programados=[])
+        self.assertEqual(self.cola(e), [(211, "2026-12-27T16:00:00Z")])
+
+    def test_palabra_rara_no_se_adivina(self):
+        from shorts import ordenes as o
+        e = self.estado()
+        r = o.atender(e, ["/subir 211 27 Dcbre 17:00"], ahora=self.AHORA, programados=[])
+        self.assertEqual(self.cola(e), [])
+        self.assertIn("no entiendo", r[0])
+
+    def test_dia_suelto_se_pregunta(self):
+        from shorts import ordenes as o
+        e = self.estado()
+        r = o.atender(e, ["/subir 211 27 17:00"], ahora=self.AHORA, programados=[])
+        self.assertEqual(self.cola(e), [])
+        self.assertIn("No sé si el 27", r[0])
+
+    def test_y_media(self):
+        from shorts import ordenes as o
+        e = self.estado()
+        o.atender(e, ["/subir 211 domingo 27 a las 5 y media de la tarde"], ahora=self.AHORA, programados=[])
+        self.assertEqual(self.cola(e), [(211, "2026-12-27T16:30:00Z")])
+
+    def test_directo_con_enlace_de_youtube(self):
+        from shorts import ordenes as o
+        self.assertEqual(o.interpretar("/directo https://youtu.be/JmN2TupXad4"), ("video", "https://youtu.be/JmN2TupXad4"))
+        self.assertEqual(o.interpretar("/cacharrea https://youtu.be/JmN2TupXad4")[0], "video")

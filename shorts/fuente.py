@@ -19,7 +19,7 @@ import shutil
 import subprocess
 import tempfile
 
-from . import twitch
+from . import red, twitch
 
 _espejos = {}
 
@@ -41,7 +41,7 @@ def _ytdlp(args, timeout):
     if p.returncode:
         lineas = ((p.stderr or "") + "\n" + (p.stdout or "")).splitlines()
         errores = [x for x in lineas if x.startswith("ERROR") or "rror" in x[:20]]
-        raise FalloFuente(" | ".join(errores[-3:])[:400] or (lineas[-1] if lineas else f"código {p.returncode}"))
+        raise FalloFuente(red.sin_urls(" | ".join(errores[-3:])[:600] or (lineas[-1] if lineas else f"código {p.returncode}"))[:400])
 
 
 def _codec(archivo):
@@ -103,7 +103,8 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
             break
         except FalloFuente as ex:
             # 403/429 de googlevideo: suele ser pasajero (varios vídeos a la vez por la misma conexión)
-            if intento == 3 or not re.search(r"\b(403|429)\b|Forbidden|Too Many", str(ex)):
+            if intento == 3 or not re.search(r"\b(403|429)\b|Forbidden|Too Many|Error opening input|Server returned|"
+                                             r"Connection (?:reset|refused|timed out)|timed out|HTTP Error 5\d\d", str(ex)):
                 raise
             espera = (45, 120, 240)[intento]
             registro(f"[fuente] YouTube cortó la descarga ({str(ex)[:80]}); reintento en {espera} s")

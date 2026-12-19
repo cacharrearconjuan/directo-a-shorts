@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import time
 
-from . import hls
+from . import hls, red
 
 ANCHO, ALTO = 1080, 1920
 ALTO_JUEGO = 608                     # 1080 de ancho a 16:9
@@ -102,7 +102,7 @@ def montar(entrada, inicio, duracion, titulo, subtitulos, salida, registro=print
                                capture_output=True, text=True, timeout=1800)
         except (hls.FalloHLS, OSError, subprocess.SubprocessError) as e:
             ultimo = f"{type(e).__name__}: {e}"[:200]
-            registro(f"[montaje] intento {i + 1} falló: {ultimo}")
+            registro(f"[montaje] intento {i + 1} falló: {red.sin_urls(ultimo)}")
             time.sleep(10 * (i + 1))
             continue
         if p.returncode == 0 and os.path.exists(salida) and os.path.getsize(salida) > 100_000:
@@ -116,9 +116,9 @@ def montar(entrada, inicio, duracion, titulo, subtitulos, salida, registro=print
             return salida
         ultimo = (p.stderr or "").strip().splitlines()[-1:] or ["sin detalle"]
         ultimo = ultimo[0][:200]
-        registro(f"[montaje] intento {i + 1} falló: {ultimo}")
+        registro(f"[montaje] intento {i + 1} falló: {red.sin_urls(ultimo)}")
         time.sleep(10 * (i + 1))
-    raise FalloMontaje(ultimo)
+    raise FalloMontaje(red.sin_urls(ultimo))
 
 
 def duracion_video(ruta):
@@ -160,7 +160,7 @@ def montar_trozos(entrada, trozos, titulo, subtitulos_de, salida, registro=print
                             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", salida],
                            capture_output=True, text=True, timeout=1200)
         if p.returncode or not os.path.exists(salida):
-            raise FalloMontaje("no se pudieron pegar los trozos: " + ((p.stderr or "").strip()[-200:] or "sin detalle"))
+            raise FalloMontaje("no se pudieron pegar los trozos: " + red.sin_urls((p.stderr or "").strip()[-200:] or "sin detalle"))
         esperado = sum(y - x for x, y in trozos)
         real = duracion_video(salida)
         if real and abs(real - esperado) > 2:

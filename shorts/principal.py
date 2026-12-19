@@ -511,7 +511,7 @@ def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
             else:
                 _montar_vod(conf, ruta_estado, trabajo, vid, registro)
         except Exception as ex:
-            print(f"[ordenes] {vid}: {type(ex).__name__}: {ex}")
+            print(f"[ordenes] {vid}: {type(ex).__name__}: {red.sin_urls(ex)}")
             e = est.cargar(ruta_estado)
             _, cola = ordenes.en_cola(e, vid)
             for idea in cola:
@@ -522,6 +522,7 @@ def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
 def _fallo_idea(idea, que, detalle):
     """Un fallo al montar o subir: se reintenta con espera (30, 60 min) y a la 3.ª se para.
     Así un YouTube caído no gasta cuota ni manda un aviso cada 10 minutos."""
+    detalle = red.sin_urls(detalle)                 # sin direcciones de googlevideo (llevan la IP de casa)
     idea["error"] = f"{que}: {detalle}"[:200]
     idea["fallos"] = idea.get("fallos", 0) + 1
     if idea["fallos"] >= 3:

@@ -4,6 +4,7 @@
 no hubo respuesta). En las pruebas se sustituye `FALSO` por una función
 (url, cabeceras, datos, metodo) -> Resp.
 """
+import re
 import gzip
 import json
 import urllib.error
@@ -77,3 +78,10 @@ def pedir(url, timeout=30, cabeceras=None, datos=None, metodo=None, form=None):
         return Resp(0, b"", url, f"URLError: {type(e.reason).__name__}")
     except Exception as e:  # tiempo agotado leyendo, conexión cortada, URL mal formada...
         return Resp(0, b"", url, f"{type(e).__name__}")
+
+
+def sin_urls(texto):
+    """Quita de un mensaje de error las direcciones enteras (las de googlevideo llevan la IP de casa y
+    firmas): deja solo el nombre del servidor. Para Telegram, el estado y los registros públicos."""
+    t = re.sub(r"https?://([^/\s)\]]+)[^\s)\]]*", r"\1/…", str(texto))
+    return re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "x.x.x.x", t)
