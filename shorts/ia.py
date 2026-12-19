@@ -153,12 +153,17 @@ def _llamar(p, sistema, contenido):
     return out
 
 
-def pedir(conf, sistema, contenido, ctx, validar=None):
+def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=None):
     """Prueba los proveedores en orden. `validar(out)` puede lanzar FalloIA para pasar al siguiente
     (por ejemplo, si responde en inglés). `ctx` guarda entre llamadas qué proveedor falló y cuándo
-    se usó cada uno, para espaciar las llamadas (Groq limita tokens por minuto)."""
+    se usó cada uno, para espaciar las llamadas (Groq limita tokens por minuto). `orden`: nombres de
+    proveedor que van primero (el juez quiere siempre el mismo modelo, para que las notas se comparen)."""
     motivos = []
     lista = proveedores(conf)
+    if orden:
+        lista = sorted(lista, key=lambda p: orden.index(p.get("nombre")) if p.get("nombre") in orden else len(orden))
+    if max_tokens:
+        lista = [dict(p, max_tokens=min(int(p.get("max_tokens", max_tokens)), int(max_tokens))) for p in lista]
     if not lista:
         raise FalloIA("no hay ninguna IA configurada (SUPER_IA_URL/SUPER_IA_KEY o GROQ_API_KEY)")
     for p in lista:

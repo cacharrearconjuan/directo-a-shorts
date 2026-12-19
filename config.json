@@ -14,7 +14,7 @@
   },
   "separacion": 150,
   "ignorar_inicio_s": 300,
-  "max_consultas_fallo": 4,
+  "max_consultas_fallo": 2,
   "racha": {
     "hueco_s": 420,
     "antes_s": 11,
@@ -109,7 +109,9 @@
     "max_revisiones": 12,
     "modelos_zai": [
       "glm-4.6v-flash"
-    ]
+    ],
+    "vueltas": 3,
+    "enfriar_s": 180
   },
   "personajes": {
     "Jason": "protagonista",
@@ -123,11 +125,23 @@
     "segundos_por_idea": 80,
     "duracion_min": 30,
     "duracion_max": 120,
-    "ventana_s": 480
+    "ventana_s": 480,
+    "candidatos_por_trozo": 4
   },
   "tiktok": {
     "activo": true,
     "max_por_ronda": 4,
     "mb_telegram": 48
+  },
+  "juez": {
+    "proveedores": [
+      "groq-directo"
+    ],
+    "umbral": 7,
+    "revisar_principal": 10,
+    "revisar_directo": 12,
+    "max_fallos_directo": 2,
+    "tokens_entrada": 4800,
+    "tokens_respuesta": 2500
   }
 }

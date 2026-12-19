@@ -183,6 +183,55 @@ def fotogramas_tramo(url_video, t, duracion=60, n=9, ancho=640):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def tiempos_clip(ini, fin, fijos=(), n=9, final_s=12.0, finales=3):
+    """Hasta n instantes para mirar un clip de partida: los `fijos` (p. ej., justo antes de cada fallo),
+    uno al principio (+2 s, el contexto), `finales` en los últimos `final_s` segundos (el desenlace y el
+    posible cartel) y el resto repartidos por el medio. Antes eran todos iguales de separados y el final,
+    que es lo que decide si el clip vale, salía con uno o dos fotogramas."""
+    ini, fin = float(ini), float(fin)
+    d = max(1.0, fin - ini)
+    fijos = sorted(t for t in fijos if ini <= t <= fin)[:n]
+    resto = n - len(fijos)
+    if resto <= 0:
+        return fijos
+    finales = min(finales, max(0, resto - 1))
+    out = [min(fin - 0.5, ini + 2.0)]
+    cola0 = max(ini + 2.5, fin - final_s)
+    out += [cola0 + (fin - 0.5 - cola0) * (k + 1) / finales for k in range(finales)] if finales else []
+    medio = resto - len(out)
+    a, b = ini + 2.0, cola0
+    if medio > 0 and b > a:
+        out += [a + (b - a) * (k + 1) / (medio + 1) for k in range(medio)]
+    elif medio > 0:
+        out += [ini + d * (k + 0.5) / medio for k in range(medio)]
+    return sorted(fijos + out)[:n]
+
+
+def distintos(fotos, n=9, umbral=6.0):
+    """Quita los fotogramas casi iguales al anterior que se queda (una pantalla quieta en un tutorial):
+    se queda siempre el primero y el último y, si sobran, los reparte por igual. Diferencia media en gris
+    a 64×36, de 0 a 255."""
+    fotos = [f for f in fotos if f is not None]
+    if len(fotos) <= 2:
+        return fotos
+    peq = [cv2.resize(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (64, 36), interpolation=cv2.INTER_AREA).astype(np.int16)
+           for f in fotos]
+    quedan = [0]
+    for k in range(1, len(fotos) - 1):
+        if float(np.abs(peq[k] - peq[quedan[-1]]).mean()) >= umbral:
+            quedan.append(k)
+    if len(fotos) - 1 not in quedan:
+        quedan.append(len(fotos) - 1)
+    if len(quedan) > n:
+        quedan = [quedan[round(k * (len(quedan) - 1) / (n - 1))] for k in range(n)]
+    return [fotos[k] for k in quedan]
+
+
+def fotogramas_distintos(url_video, t, duracion, n=9, muestras=24):
+    """n fotogramas de [t, t+duracion) sin repetir la misma pantalla (para los tutoriales)."""
+    return distintos(fotogramas_tramo(url_video, t, duracion, n=muestras), n=n)
+
+
 def fotogramas_video(ruta, n=9):
     """n fotogramas repartidos de la zona del juego de un Short ya montado (1080×608 en el centro)."""
     from . import montaje
@@ -224,9 +273,20 @@ EXPLORAR = ("Es una imagen con 4 fotogramas seguidos (izquierda a derecha, arrib
             "{\"descripcion\": \"...\", \"accion\": 0, \"especial\": 0}")
 
 
-def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=None):
-    """{"descripcion": str, "accion": 0-10 o None, "modelo": str} de lo que se ve, o None si no hay
-    ningún modelo con visión que responda. `caidos` (set) recuerda los que fallaron en esta ejecución."""
+PERMANENTES = {400, 401, 403, 404, 422}     # no se arreglan reintentando: el modelo queda fuera del trabajo
+_enfriando = {}                             # "nombre/modelo" -> hasta cuándo no se le pregunta (s epoch)
+
+
+def _enfriar(clave_modelo, segundos):
+    _enfriando[clave_modelo] = max(_enfriando.get(clave_modelo, 0), time.time() + segundos)
+
+
+def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=None, vueltas=None):
+    """{"descripcion": str, "accion": 0-10 o None, "modelo": str, "bruto": dict} de lo que se ve, o None si
+    no hay ningún modelo con visión que responda. `caidos` (set) recuerda los que fallaron sin remedio en esta
+    ejecución (clave mal, modelo que no existe…). Un fallo pasajero (502/503/504, tiempo agotado, saturado)
+    solo aparta al modelo unos minutos: el 19-dic, un 502 lo dejaba fuera de todo el trabajo y el #16 se quedó
+    sin visión en 3 de sus 5 ideas. Si no queda ninguno libre, se espera y se da otra vuelta (`vueltas`)."""
     img = mosaico(imagenes)
     if img is None:
         return None
@@ -237,9 +297,30 @@ def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=N
     if preferir:
         intentos.sort(key=lambda x: x[0] != preferir)
     caidos = caidos if caidos is not None else set()
-    intentos = [x for x in intentos if x[0] + "/" + x[3] not in caidos]
-    if not intentos:
+    cv = conf.get("vision") or {}
+    vueltas = max(1, int(vueltas or cv.get("vueltas", 3)))
+    enfriar = float(cv.get("enfriar_s", 180))
+    if not [x for x in intentos if x[0] + "/" + x[3] not in caidos]:
         registro("[vision] no hay ningún modelo con visión disponible; el título se hace sin mirar la imagen")
+        return None
+    for vuelta in range(vueltas):
+        libres = [x for x in intentos if x[0] + "/" + x[3] not in caidos
+                  and _enfriando.get(x[0] + "/" + x[3], 0) <= time.time()]
+        if not libres:
+            vivos = [x for x in intentos if x[0] + "/" + x[3] not in caidos]
+            if not vivos or vuelta == vueltas - 1:
+                break
+            espera = min(90.0, max(5.0, min(_enfriando.get(x[0] + "/" + x[3], 0) for x in vivos) - time.time()))
+            registro(f"[vision] ningún modelo libre ahora; espero {espera:.0f} s (vuelta {vuelta + 2} de {vueltas})")
+            time.sleep(espera)
+            continue
+        hecho = _probar_modelos(libres, contenido, excluir, caidos, enfriar, pregunta, registro)
+        if hecho:
+            return hecho
+    return None
+
+
+def _probar_modelos(intentos, contenido, excluir, caidos, enfriar, pregunta, registro):
     for nombre, url, clave, modelo, lista in intentos:
         datos = {"model": modelo, "temperature": 0.2, "max_tokens": 1500,   # los que razonan necesitan margen
                  "messages": [{"role": "user", "content": contenido}]}
@@ -282,15 +363,20 @@ def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=N
                 especial = None
             if not pregunta:
                 registro(f"[vision] {nombre} ({quien or modelo}): {d} · acción {accion}")
-            return {"descripcion": d, "accion": accion, "especial": especial, "modelo": f"{nombre}/{quien or modelo}"}
+            return {"descripcion": d, "accion": accion, "especial": especial, "modelo": f"{nombre}/{quien or modelo}",
+                    "bruto": out if isinstance(out, dict) else {}}
         motivo = f"HTTP {r.status}" if r.status else (r.error or "sin respuesta")[:80]
         if r.status:
             motivo += ": " + " ".join(r.texto.split())[:160]
         if r.status == 422 and "vision" in r.texto:
             motivo = "la pasarela no tiene ningún modelo con visión activado (no_vision_model)"
         registro(f"[vision] {nombre} ({modelo}) no sirvió: {motivo}")
-        if r.status != 429 and not r.ok:           # cupo lleno o respuesta rara: se vuelve a probar en el siguiente
+        if r.status in PERMANENTES:                 # clave mal, modelo que no existe, sin modelos con visión…
             caidos.add(nombre + "/" + modelo)
+        elif not r.ok:                              # pasajero (5xx, tiempo agotado, saturado): unos minutos
+            _enfriar(nombre + "/" + modelo, enfriar if r.status != 429 else min(enfriar, 120))
+        else:                                       # contestó, pero en inglés o solo su razonamiento
+            _enfriar(nombre + "/" + modelo, min(enfriar, 60))
     return None
 
 

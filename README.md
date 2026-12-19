@@ -182,7 +182,7 @@ Se contesta en el mismo canal:
 | `/cola` | qué está programado en YouTube y cuándo sale |
 | `/cancelar 3` | quita de la cola una idea que aún no se ha subido |
 | `/personaje Halifax: jefe del muelle` · `/personajes` | enseña un nombre para los títulos (solo se usa si se le nombra en el tramo y cuadra con la imagen) · lista |
-| `/no 2 4 motivo` | descarta; el motivo se le pasa a la IA en los directos siguientes |
+| `/no 2 4 motivo` | descarta; el motivo se le pasa a la IA (y al juez) en los vídeos siguientes. Motivos cortos: `r` relleno, `c` se corta antes de acabar, `n` no se entiende sin el vídeo, `co` solo conducción, `rep` repetida, `p` no pasa nada (p. ej. `/no 3 co`) |
 | `/titulo 3 Nuevo título` | cambia el título antes de subir |
 | `/forzar 3` | sube una idea que frenó el filtro de desnudos (después de verla) |
 | `/directo 20` | saca ideas del directo #20 (si Twitch aún lo guarda) y las manda con sus vídeos. Va en un trabajo aparte: mientras, las demás órdenes se siguen atendiendo. Si ya tenía ideas, se quedan con su número y las nuevas siguen la cuenta |
@@ -199,6 +199,28 @@ en la rama `estado`, y si dos trabajos lo guardan a la vez se mezcla (`herramien
 dos programas leyendo con el mismo token se quitan los mensajes. Para volver a subir solo, sin
 preguntar: `"modo_shorts": "auto"` en `config.json`. Twitch guarda los directos 7 días: después ya
 no se pueden montar.
+
+## El juez (desde el 19-dic)
+
+Antes, la IA elegía casi a ciegas (leía números y subtítulos y se ponía un 8 a sí misma) y Juan descartaba
+casi todo: 4 de 25 ideas en los directos y 13 de 47 en el canal principal. Ahora hay dos pasos:
+
+1. **Proponer** (como antes, pero con nota sincera): la IA de texto propone de más (hasta 3 por tramo de 15 min
+   en los directos; en el canal principal, hasta 4 por trozo de 8 min o n+2 si el vídeo es corto). El volumen,
+   el movimiento y las muertes ya casi no pesan.
+2. **Mirar y juzgar**: los 12 mejores de un directo (10 de un vídeo largo) se miran con visión (9 fotogramas: el
+   principio, el medio y tres en los últimos 12 s; en los vídeos largos, sin repetir la misma pantalla quieta) y
+   con lo que se dice. Después, el juez (`shorts/juez.py`) los compara todos en una sola llamada, siempre con el
+   mismo modelo (gpt-oss-120b en Groq; super-ia de respaldo), con los criterios de cada canal, ejemplos reales de
+   lo que Juan sube y descarta, y sus `/no`. Los topes los pone el código: si no se entiende solo, es relleno o
+   está repetido, fuera; «flojo», como mucho un 6; sin final, un 5; en el canal principal, sin gancho en los
+   primeros segundos, 2 puntos menos; sin imagen, como mucho un 6 en los directos y un 7 en el canal principal.
+   Si el clip arranca con muletillas, se recorta hasta la frase buena.
+
+Solo llegan las que pasan el listón (7), hasta 5, con su nota y lo que pasa (⭐); en los directos, como mucho 2
+que acaben en muerte o fallo. Si no pasa ninguna, llegan las 2 menos flojas, marcadas. Se ajusta en
+`config.json` › `juez`. Para probarlo con vídeos concretos del canal principal: «Run workflow › lote» con
+`vod=ids:VeoHzFHckiA,mIJNxNlFCCU` (solo vídeos públicos).
 
 ## TikTok (sin API, 0 €)
 

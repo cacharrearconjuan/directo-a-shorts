@@ -417,7 +417,8 @@ def _videos_largos(e):
 
 def lote_largos(conf, ruta_estado, pedido):
     """«top7-2026»: los 7 vídeos largos más vistos de 2026 del canal principal → un trabajo «largo»
-    por vídeo, cada uno con su decena de números (11-15, 21-25…). Lo pide Juan a mano."""
+    por vídeo, cada uno con su decena de números (11-15, 21-25…). Lo pide Juan a mano.
+    «ids:<id>,<id>»: esos vídeos concretos (públicos y del canal principal)."""
     if pedido.startswith("lista"):                  # diagnóstico: solo vídeos públicos en el registro
         todos = largos.catalogo(largos.acceso())
         publicos = [x for x in todos if x["privacidad"] == "public"]
@@ -428,13 +429,20 @@ def lote_largos(conf, ruta_estado, pedido):
                   f"| {x['id']} {x['titulo'][:80]}")
         return
     m = re.fullmatch(r"top(\d+)-(\d{4})", pedido)
-    if not m:
-        raise SystemExit("usa top7-2026")
-    n, anio = int(m.group(1)), int(m.group(2))
+    ids = re.findall(r"[A-Za-z0-9_-]{11}", pedido[4:]) if pedido.startswith("ids:") else []
+    if not m and not ids:
+        raise SystemExit("usa top7-2026 o ids:<id>,<id>")
     e = est.cargar(ruta_estado)
-    videos = largos.mas_vistos(largos.acceso(), anio, n)
-    lineas = [f"🔧 Los {len(videos)} vídeos de Cacharrear con Juan más vistos entre los publicados en {anio} "
-              "(por visualizaciones; los estrenos cuentan, los directos y los Shorts no):"]
+    if ids:                                         # vídeos concretos (p. ej., para probar el juez)
+        token = largos.acceso()                     # solo públicos: el registro de Actions es público
+        videos = [x for x in (largos.info_video(token, i) for i in ids[:10])
+                  if x and x.get("privacidad") == "public" and not x.get("directo")]
+        lineas = [f"🔧 Me pongo con {len(videos)} vídeo(s) de Cacharrear con Juan, ya con el juez nuevo:"]
+    else:
+        n, anio = int(m.group(1)), int(m.group(2))
+        videos = largos.mas_vistos(largos.acceso(), anio, n)
+        lineas = [f"🔧 Los {len(videos)} vídeos de Cacharrear con Juan más vistos entre los publicados en {anio} "
+                  "(por visualizaciones; los estrenos cuentan, los directos y los Shorts no):"]
     primero, k_lanzado = None, 0
     for k, x in enumerate(videos, 1):
         v = e["vods"].get(largos.PREFIJO + x["id"]) or {}

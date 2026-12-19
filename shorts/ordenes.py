@@ -36,6 +36,8 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "   Números 1-100: Directo con Juan · del 101 en adelante 🔧: Cacharrear con Juan\n"
          "   Sin hora, a las 19:00. Si ese día hay un vídeo a menos de 2 h, el Short va 2 h antes del vídeo\n"
          "/no 2 4 motivo — descarta; el motivo me sirve para aprender lo que te gusta\n"
+         "   Motivos cortos: r relleno · c se corta · n no se entiende · co conducción · rep repetida · "
+         "p no pasa nada\n"
          "/titulo 3 Nuevo título — cambia el título antes de subir\n"
          "/subir 4 sábado 19:00 título: Persigo a Halifax — con el título corregido\n"
          "/forzar 3 — súbela aunque el filtro de desnudos haya avisado (después de verla)\n"
@@ -56,6 +58,11 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
 
 def _sin_tildes(t):
     return "".join(c for c in unicodedata.normalize("NFD", t.lower()) if unicodedata.category(c) != "Mn")
+
+
+# /no 102 r → «relleno»: el motivo enseña al juez lo que no gusta, y escribirlo entero cuesta
+MOTIVOS_CORTOS = {"r": "relleno", "c": "se corta antes de acabar", "n": "no se entiende sin el vídeo",
+                  "co": "es solo conducción", "rep": "repetida", "p": "no pasa nada"}
 
 
 def hms(s):
@@ -318,7 +325,7 @@ def interpretar(texto):
         return "subir", (pedidos, titulo, igual)
     if orden in ("no", "descartar", "fuera"):
         nums, motivo = numeros(resto)
-        return "no", (nums, motivo)
+        return "no", (nums, MOTIVOS_CORTOS.get(_sin_tildes(motivo).strip(), motivo))
     if orden == "titulo":
         nums, titulo = numeros(resto)
         if len(nums) != 1 or not titulo:
@@ -501,9 +508,15 @@ def crear_ideas(momentos, maximo=7):
     ideas = []
     for i, m in enumerate(momentos[:maximo], 1):
         trozos = m.get("trozos") or [[m["inicio"], m["fin"]]]
-        ideas.append({"n": i, "inicio": m["inicio"], "fin": m["fin"], "trozos": trozos, "titulo": m["titulo"],
-                      "gancho": m.get("gancho", ""), "tipo": m.get("tipo", ""), "vista": m.get("vista", ""),
-                      "accion": m.get("accion"), "estado": "propuesta"})
+        idea = {"n": i, "inicio": m["inicio"], "fin": m["fin"], "trozos": trozos, "titulo": m["titulo"],
+                "gancho": m.get("gancho", ""), "tipo": m.get("tipo", ""), "vista": m.get("vista", ""),
+                "accion": m.get("accion"), "estado": "propuesta"}
+        if m.get("juez_nota") is not None:          # lo que vio el juez, para que Juan decida antes
+            idea["nota_juez"] = m["juez_nota"]
+            idea["que_pasa"] = str((m.get("juez") or {}).get("que_pasa") or "")[:200]
+        if m.get("floja"):
+            idea["floja"] = True
+        ideas.append(idea)
     return ideas
 
 
@@ -516,7 +529,9 @@ def mensaje_ideas(vod_id, titulo_vod, ideas, v=None):
         extra = f" · racha de {len(i['trozos'])} intentos" if len(i["trozos"]) > 1 else ""
         lineas.append(f"{i['n']}. {i['titulo']}{marca}")
         lineas.append(f"   {hms(i['inicio'])} · {dur:.0f} s{extra} · {enlace(vod_id, i['inicio'], v)}")
-        if i.get("vista") and not re.search(r"\b(?:let's|the user)\b", i["vista"], re.I):
+        if i.get("nota_juez") is not None and i.get("que_pasa"):
+            lineas.append(f"   ⭐ {i['nota_juez']}/10{' (floja)' if i.get('floja') else ''} · {i['que_pasa'][:200]}")
+        elif i.get("vista") and not re.search(r"\b(?:let's|the user)\b", i["vista"], re.I):
             lineas.append(f"   👁 {i['vista'][:220]}")
         lineas.append("")
     lineas.append("Contesta aquí, por ejemplo: /subir 1 hoy 19:00, 3 sábado 19:00 · /no 2 motivo · /ayuda")

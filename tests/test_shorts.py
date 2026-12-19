@@ -1146,6 +1146,30 @@ class TestLoteYEstrenos(unittest.TestCase):
         self.assertNotIn("yt:B", est.cargar(ruta)["vods"])                 # los vídeos no se tocan…
         self.assertEqual(sorted(est.cargar(ruta)["principal"]["reservas"]), ["170", "180"])   # …solo las reservas
 
+    def test_lote_por_ids_solo_publicos(self):
+        import time as _t
+        from shorts import principal, largos, ordenes as o, estado as est
+        d = tempfile.mkdtemp()
+        ruta = os.path.join(d, "estado.json")
+        est.guardar(est.cargar(ruta), ruta)
+        lanzados, mensajes = [], []
+        info = {"VeoHzFHckiA": {"id": "VeoHzFHckiA", "titulo": "Router", "vistas": 117083, "privacidad": "public"},
+                "mIJNxNlFCCU": {"id": "mIJNxNlFCCU", "titulo": "HP DV6", "vistas": 84730, "privacidad": "public"},
+                "privadoXXXX": {"id": "privadoXXXX", "titulo": "secreto", "vistas": 1, "privacidad": "private"}}
+        viejos = (largos.info_video, largos.acceso, principal.lanzar_directo, o.mandar, _t.sleep)
+        largos.info_video = lambda tok, i: info.get(i)
+        largos.acceso = lambda: "tok"
+        principal.lanzar_directo = lambda vid, modo="directo", base=None, espera=0: lanzados.append(f"{vid}@{base}") or True
+        o.mandar = mensajes.append
+        _t.sleep = lambda s: None
+        try:
+            principal.lote_largos({}, ruta, "ids:VeoHzFHckiA,privadoXXXX,mIJNxNlFCCU")
+        finally:
+            largos.info_video, largos.acceso, principal.lanzar_directo, o.mandar, _t.sleep = viejos
+        self.assertEqual(lanzados, ["VeoHzFHckiA@100", "mIJNxNlFCCU@110"])
+        self.assertNotIn("secreto", mensajes[0])
+        self.assertIn("2 vídeo(s)", mensajes[0])
+
 
 class TestNumeracionPorCanal(unittest.TestCase):
     def test_numeros_de_cada_canal(self):
@@ -2046,3 +2070,271 @@ class TestNuevoLargoQueParaceDirecto(unittest.TestCase):
         self.assertEqual(len(mandados), 1)
         self.assertIn("/video https://youtu.be/nuevo50", mandados[0])
         self.assertIn("zCOyte5qQhw", e["principal"]["vistos"])           # visto, sin aviso
+
+
+# --- El juez (19-dic: de 25 ideas de directos, Juan eligió 4; plan revisado con Gemini) -------------------
+
+def _veredicto(**kw):
+    v = {"nota": 8, "decision": "subir", "que_pasa": "pasa algo", "se_entiende_solo": True, "tiene_final": True,
+         "gancho_inicio": True, "relleno": False, "repetido_de": None, "titulo": "", "empieza_en": "", "motivo": ""}
+    v.update(kw)
+    return v
+
+
+class TestJuez(unittest.TestCase):
+    def test_topes_en_el_codigo(self):
+        from shorts import juez
+        self.assertEqual(juez.nota_final(_veredicto(), "principal", True), 8)
+        self.assertEqual(juez.nota_final(_veredicto(se_entiende_solo=False), "principal", True), 0)
+        self.assertEqual(juez.nota_final(_veredicto(relleno=True), "directo", True), 0)
+        self.assertEqual(juez.nota_final(_veredicto(decision="descartar"), "directo", True), 0)
+        self.assertEqual(juez.nota_final(_veredicto(repetido_de=2), "directo", True), 0)
+        self.assertEqual(juez.nota_final(_veredicto(decision="flojo", nota=9), "directo", True), 6)
+        self.assertEqual(juez.nota_final(_veredicto(tiene_final=False, nota=9), "directo", True), 5)
+        self.assertEqual(juez.nota_final(_veredicto(gancho_inicio=False), "principal", True), 6)
+        self.assertEqual(juez.nota_final(_veredicto(gancho_inicio=False), "directo", True), 8)
+        # Sin imagen, en los directos nunca pasa el listón (7); en el canal principal, como mucho un 7
+        self.assertEqual(juez.nota_final(_veredicto(nota=9), "directo", False), 6)
+        self.assertEqual(juez.nota_final(_veredicto(nota=9), "principal", False), 7)
+        self.assertIsNone(juez.nota_final(None, "directo", True))
+
+    def test_prompt_sin_anclaje(self):
+        from shorts import juez
+        s = juez.SISTEMA.format(que="del vídeo", criterios="c", anclas="a", gustos="")
+        self.assertNotIn('"nota": 7', s)
+        self.assertNotIn('"se_entiende_solo": true,', s)
+        self.assertIn("true|false", s)
+        self.assertIn("La mayoría de los candidatos", s)
+
+    def test_leer(self):
+        from shorts import juez
+        out = {"candidatos": [{"id": "1", "nota": "8.4", "decision": "Subir", "se_entiende_solo": "true",
+                               "tiene_final": "false", "relleno": "no", "repetido_de": "null", "que_pasa": "x"},
+                              {"id": 2, "nota": 3, "decision": "DESCARTAR"}, {"id": 9, "nota": 9}]}
+        r = juez.leer(out, {1, 2})
+        self.assertEqual(set(r), {1, 2})
+        self.assertEqual((r[1]["nota"], r[1]["decision"], r[1]["tiene_final"], r[1]["relleno"], r[1]["repetido_de"]),
+                         (8, "subir", False, False, None))
+        self.assertEqual(r[2]["decision"], "descartar")
+
+    def test_tandas_por_tokens(self):
+        from shorts import juez
+        fichas = [(k, "x" * 3200) for k in range(1, 7)]            # unos 1.000 tokens cada una
+        self.assertEqual([len(t) for t in juez.tandas(fichas, "s" * 320, 4800)], [4, 2])
+        self.assertEqual([len(t) for t in juez.tandas(fichas[:2], "s", 4800)], [2])
+
+    def test_seleccionar(self):
+        from shorts import juez
+        c = [{"inicio": 0, "fin": 40, "juez_nota": 9},
+             {"inicio": 100, "fin": 140, "juez_nota": 8, "fallo": 130},
+             {"inicio": 200, "fin": 240, "juez_nota": 8, "fallo": 230},
+             {"inicio": 300, "fin": 340, "juez_nota": 7, "fallo": 330},       # tercera muerte: fuera
+             {"inicio": 400, "fin": 440, "juez_nota": 6},                     # no llega al listón
+             {"inicio": 20, "fin": 60, "juez_nota": 7},                       # se pisa con el primero
+             {"inicio": 500, "fin": 540, "juez_nota": None}]                  # sin juzgar: no entra
+        elegidos, resto, flojas = juez.seleccionar(c, 5, umbral=7, max_fallos=2)
+        self.assertEqual([x["inicio"] for x in elegidos], [0, 100, 200])
+        self.assertFalse(flojas)
+        self.assertEqual(len(resto), 4)
+        malos = [{"inicio": 0, "fin": 40, "juez_nota": 5}, {"inicio": 100, "fin": 140, "juez_nota": 4},
+                 {"inicio": 200, "fin": 240, "juez_nota": 6}, {"inicio": 300, "fin": 340, "juez_nota": 2}]
+        elegidos, _, flojas = juez.seleccionar(malos, 5)
+        self.assertTrue(flojas)
+        self.assertEqual([x["inicio"] for x in elegidos], [0, 200])
+        self.assertTrue(all(x.get("floja") for x in elegidos))
+
+    def test_juzgar_en_una_llamada_y_parte_si_falla(self):
+        from shorts import juez, ia
+        cands = [{"inicio": 60 * k, "fin": 60 * k + 40, "titulo": f"Clip número {k}", "vista": "se ve algo",
+                  "dicho": "esto es lo que se dice"} for k in range(1, 5)]
+        llamadas = []
+
+        def falso(conf, sistema, texto, ctx, validar=None, orden=None, max_tokens=None):
+            ids = [int(x) for x in re.findall(r"^\[(\d+)\]", texto, re.M)]
+            llamadas.append((ids, orden))
+            out = {"candidatos": [{"id": i, "nota": 9 - i, "decision": "subir", "que_pasa": f"pasa la cosa {i}",
+                                   "se_entiende_solo": True, "tiene_final": True, "gancho_inicio": True,
+                                   "relleno": False} for i in ids]}
+            if validar:
+                validar(out)
+            return out
+        import re
+        with mock.patch.object(ia, "pedir", falso):
+            self.assertTrue(juez.juzgar({"juez": {}}, "principal", cands, {}, lambda *_: None))
+        self.assertEqual(llamadas, [([1, 2, 3, 4], ["groq-directo"])])
+        self.assertEqual([c["juez_nota"] for c in cands], [8, 7, 6, 5])
+
+        partes = []
+
+        def falla_si_muchos(conf, sistema, texto, ctx, validar=None, orden=None, max_tokens=None):
+            ids = [int(x) for x in re.findall(r"^\[(\d+)\]", texto, re.M)]
+            partes.append(len(ids))
+            if len(ids) > 2:
+                raise ia.FalloIA("HTTP 413")
+            return {"candidatos": [{"id": i, "nota": 8, "decision": "subir", "que_pasa": "pasa algo concreto"}
+                                   for i in ids]}
+        with mock.patch.object(ia, "pedir", falla_si_muchos):
+            self.assertTrue(juez.juzgar({"juez": {}}, "directo", cands, {}, lambda *_: None))
+        self.assertEqual(partes, [4, 2, 2])
+        self.assertTrue(all(c["juez_nota"] == 8 for c in cands))
+
+        with mock.patch.object(ia, "pedir", lambda *a, **k: (_ for _ in ()).throw(ia.FalloIA("sin IA"))):
+            self.assertFalse(juez.juzgar({"juez": {"max_llamadas": 3}}, "directo", cands, {}, lambda *_: None))
+        self.assertTrue(all(c["juez_nota"] is None for c in cands))
+
+    def test_juez_en_ingles_no_vale(self):
+        from shorts import juez, ia
+        validar = []
+
+        def falso(conf, sistema, texto, ctx, validar=None, orden=None, max_tokens=None):
+            out = {"candidatos": [{"id": 1, "nota": 8, "decision": "subir",
+                                   "que_pasa": "The player escapes from the police and then crashes the car"}]}
+            validar(out)
+            return out
+        with mock.patch.object(ia, "pedir", falso):
+            self.assertFalse(juez.juzgar({"juez": {"max_llamadas": 1}}, "directo",
+                                         [{"inicio": 0, "fin": 40, "titulo": "x"}], {}, validar.append))
+
+    def test_gancho(self):
+        from shorts import juez
+        frases = [(100.0, 103.0, "bueno pues ahora lo que vamos a hacer"), (103.0, 106.0, "es lo siguiente vale"),
+                  (106.0, 109.0, "si tu router no da wifi en toda la casa"), (109.0, 140.0, "lo pones de repetidor")]
+        self.assertEqual(juez.gancho(frases, 100.0, 140.0, "Si tu router no da wifi", 30), 105.65)
+        self.assertIsNone(juez.gancho(frases, 100.0, 140.0, "si tu router no da wifi", 38))   # quedaría corto
+        self.assertIsNone(juez.gancho(frases, 100.0, 140.0, "algo que no se dice", 30))
+        ciegas = [(100.0, 104.0, "bueno pues vamos alla"), (104.0, 108.0, "esto lo conectamos aqui y listo"),
+                  (108.0, 150.0, "y ya funciona")]
+        self.assertIsNone(juez.gancho(ciegas, 100.0, 150.0, "esto lo conectamos aqui", 30))
+        self.assertIsNone(juez.gancho(frases, 100.0, 140.0, "bueno pues ahora lo", 30))      # ya empieza ahí
+
+
+class TestVisionFiable(ConRed):
+    def setUp(self):
+        super().setUp()
+        import numpy as np
+        from shorts import vision
+        vision._enfriando.clear()
+        self.conf = {"ia": {"proveedores": []}, "vision": {"vueltas": 2, "enfriar_s": 180}}
+        self.img = np.zeros((90, 160, 3), dtype=np.uint8)
+
+    def tearDown(self):
+        from shorts import vision
+        vision._enfriando.clear()
+        super().tearDown()
+
+    def test_502_enfria_y_401_deja_fuera(self):
+        from shorts import vision
+        intentos = [("a", "https://a.example/v1/chat", "k", "m1", None), ("b", "https://b.example/v1/chat", "k", "m2", None)]
+        self.rutas["a.example"] = resp(502, {"error": "upstream"})
+        self.rutas["b.example"] = resp(401, {"error": "clave"})
+        caidos = set()
+        with mock.patch.object(vision, "_intentos", lambda conf: (list(intentos), {"google"})):
+            self.assertIsNone(vision.mirar([self.img], self.conf, lambda *_: None, caidos))
+            self.assertEqual(caidos, {"b/m2"})                    # la clave mal no se arregla reintentando
+            self.assertIn("a/m1", vision._enfriando)              # el 502 solo aparta unos minutos
+            antes = len(self.peticiones)
+            self.rutas["a.example"] = resp(200, {"choices": [{"message": {"content":
+                                                '{"descripcion": "Un coche choca contra un muro", "accion": 8}'}}]})
+            self.assertIsNone(vision.mirar([self.img], self.conf, lambda *_: None, caidos, vueltas=1))
+            self.assertEqual(len(self.peticiones), antes)         # enfriándose: ni se le pregunta
+            vision._enfriando.clear()
+            v = vision.mirar([self.img], self.conf, lambda *_: None, caidos)
+        self.assertEqual((v["descripcion"], v["accion"]), ("Un coche choca contra un muro", 8))
+        self.assertEqual(v["bruto"]["accion"], 8)
+
+    def test_tiempos_clip(self):
+        from shorts import vision
+        t = vision.tiempos_clip(100, 150)
+        self.assertEqual(len(t), 9)
+        self.assertEqual(t[0], 102.0)
+        self.assertEqual(sum(1 for x in t if x >= 138), 3)        # tres en los últimos 12 s
+        self.assertEqual(max(t), 149.5)
+        con_fallo = vision.tiempos_clip(100, 150, fijos=[140.5, 132])
+        self.assertIn(140.5, con_fallo)
+        self.assertEqual(len(con_fallo), 9)
+
+    def test_distintos(self):
+        import numpy as np
+        from shorts import vision
+        quieta = np.full((90, 160, 3), 40, dtype=np.uint8)
+        otra = np.full((90, 160, 3), 200, dtype=np.uint8)
+        fotos = [quieta] * 6 + [otra] * 6 + [quieta] * 3
+        r = vision.distintos(fotos)
+        self.assertEqual(len(r), 4)                               # primera, el cambio, la vuelta y la última
+        self.assertEqual(len(vision.distintos([quieta, quieta])), 2)
+
+
+class TestCanalPrincipalConJuez(unittest.TestCase):
+    def test_mirar_y_juzgar(self):
+        from shorts import largos, juez, vision
+        frases = [(float(t), float(t + 5), f"frase {t}") for t in range(0, 600, 5)]
+        cands = [{"inicio": float(60 * k), "fin": float(60 * k + 45), "titulo": f"Idea número {k}", "nota": 8,
+                  "gancho": "", "por_que": "", "tipo": "largo"} for k in range(1, 8)]
+
+        def juzgar(conf, canal, revisar, ctx, registro=print, que="", gustos=""):
+            self.assertEqual(canal, "principal")
+            for k, c in enumerate(revisar, 1):
+                c["juez"] = _veredicto(nota=10 - k)
+                c["juez_nota"] = 10 - k if c.get("vista") else 7
+            return True
+        visto = {"descripcion": "Se ve el panel del router", "accion": 0,
+                 "bruto": {"se_ve_lo_que_explica": True, "cambia_pantalla": True}}
+        with mock.patch.object(juez, "juzgar", juzgar), \
+                mock.patch.object(vision, "fotogramas_distintos", lambda *a, **k: [object()]), \
+                mock.patch.object(vision, "mirar", lambda *a, **k: visto):
+            elegidos, flojas = largos.mirar_y_juzgar({"juez": {"umbral": 7}, "principal": {"ideas_max": 5}},
+                                                     {"segundos": 600, "titulo": "Router"}, frases, cands,
+                                                     "lista.m3u8", {}, lambda *_: None)
+        self.assertFalse(flojas)
+        self.assertEqual([c["juez_nota"] for c in elegidos], [9, 8, 7])     # solo los que llegan al listón
+        self.assertTrue(all(c["se_ve_lo_que_explica"] for c in elegidos))
+        self.assertTrue(elegidos[0]["dicho"].startswith("frase 60"))
+
+    def test_sin_juez_como_antes(self):
+        from shorts import largos, juez
+        frases = [(float(t), float(t + 5), "x") for t in range(0, 600, 5)]
+        cands = [{"inicio": 60.0, "fin": 100.0, "titulo": "A", "nota": 9}, {"inicio": 200.0, "fin": 240.0, "titulo": "B", "nota": 5}]
+        with mock.patch.object(juez, "juzgar", lambda *a, **k: False):
+            elegidos, flojas = largos.mirar_y_juzgar({}, {"segundos": 600, "titulo": "x"}, frases, cands, None, {},
+                                                     lambda *_: None)
+        self.assertEqual([c["titulo"] for c in elegidos], ["A", "B"])
+        self.assertFalse(flojas)
+
+
+class TestMotivosCortos(unittest.TestCase):
+    def test_no_con_codigo(self):
+        from shorts import ordenes as o
+        self.assertEqual(o.interpretar("/no 102 r"), ("no", ([102], "relleno")))
+        self.assertEqual(o.interpretar("/no 3 co"), ("no", ([3], "es solo conducción")))
+        self.assertEqual(o.interpretar("/no 3 no me gusta el título"), ("no", ([3], "no me gusta el título")))
+
+
+class TestDirectosConJuez(unittest.TestCase):
+    def test_puntos_sin_tanto_ruido(self):
+        a = analisis_falso(600)
+        linea = seleccion.Linea(a)
+        m = momento(400, 440)
+        base = seleccion.puntuar(dict(m), a, linea)
+        self.assertEqual(round(seleccion.puntuar(dict(m, fallo=430), a, linea) - base, 1), 8.0)
+
+    def test_revisar_y_elegir_con_juez(self):
+        from shorts import juez
+        a = analisis_falso(1200)
+        cands = [dict(momento(60 + 250 * k, 100 + 250 * k), puntos=100 - k) for k in range(7)]   # sin pisarse (150 s)
+        cands[1]["fallo"], cands[2]["fallo"], cands[3]["fallo"] = 340, 590, 840
+
+        def juzgar(conf, canal, revisar, ctx, registro=print, que="", gustos=""):
+            self.assertEqual((canal, gustos), ("directo", "me gusta lo concreto"))
+            for k, c in enumerate(revisar):
+                c["juez_nota"] = [5, 9, 9, 9, 8, 7, 2][k]
+                if k == 4:
+                    c["titulo_juez"] = "Me estampo con la moto contra el muelle 💀"
+            return True
+        with mock.patch.object(juez, "juzgar", juzgar), \
+                mock.patch.object(seleccion, "titular", lambda c, *a, **k: c.update(vista="se ve algo", cartel=[])):
+            elegidos, resto = seleccion.revisar_y_elegir(cands, a, dict(CONF, shorts_por_directo=5), {},
+                                                         lambda t: None, lambda *_: None, gustos="me gusta lo concreto")
+        # dos de los tres con fallo (el tercero se queda fuera aunque tenga un 9), el de 8 y el de 7
+        self.assertEqual([c["inicio"] for c in elegidos], [310, 560, 1060, 1310])
+        self.assertEqual(elegidos[2]["titulo"], "Me estampo con la moto contra el muelle 💀")
+        self.assertEqual(len(resto), 3)
