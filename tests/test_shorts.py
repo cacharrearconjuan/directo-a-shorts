@@ -1286,3 +1286,15 @@ class TestMargenShortVideo(unittest.TestCase):
         c = o.choques_short_video(e, prog)
         self.assertEqual(len(c), 1)
         self.assertEqual((c[0][1][3], c[0][2][3]), ("s1", "v1"))
+
+
+class TestHoraMovidaEnStudio(unittest.TestCase):
+    def test_cuenta_la_hora_de_youtube(self):
+        from shorts import ordenes as o
+        e = {"vods": {"yt:A": {"ideas": [{"n": 223, "titulo": "Y2JB", "estado": "programada", "youtube": "s1",
+                                          "publicar_en": "2026-12-21T18:00:00Z"}]}}}
+        prog = [{"id": "s1", "titulo": "Y2JB", "publicar_en": "2026-12-21T20:00:00Z", "segundos": 40, "canal": "principal"},
+                {"id": "v1", "titulo": "Vídeo", "publicar_en": "2026-12-21T18:00:00Z", "segundos": 900, "canal": "principal"}]
+        self.assertEqual(o.choques_short_video(e, prog), [])          # Juan lo movió a las 21:00: ya no choca
+        self.assertEqual(o.sincronizar_horas(e, prog), 1)
+        self.assertEqual(e["vods"]["yt:A"]["ideas"][0]["publicar_en"], "2026-12-21T20:00:00Z")

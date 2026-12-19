@@ -133,6 +133,8 @@ def leer_ordenes(conf, ruta_estado):
         if subidas is not None:
             lat["youtube"] = est.iso(est.ahora())
             _avisar_bloqueos(e, subidas)
+            if ordenes.sincronizar_horas(e, subidas):
+                print("[ordenes] horas cambiadas en Studio: apuntadas")
             _avisar_choques(e, subidas)
             if youtube.CADUCA_EN and int(youtube.CADUCA_EN) < 3 * 86400 and not lat.get("aviso_token"):
                 ordenes.mandar(f"⚠️ El permiso de YouTube caduca en {int(youtube.CADUCA_EN) // 3600} horas (se creó con el "

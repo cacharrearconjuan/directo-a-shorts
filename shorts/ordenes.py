@@ -518,23 +518,36 @@ def _ocupadas(e, programados, excepto=None, canal=None):
     """[(fecha, título, es_vídeo, id)] de lo que ya sale en ese canal: ideas en cola o programadas, y lo
     programado en YouTube (Shorts, vídeos y estrenos)."""
     out = []
-    ids_ideas = set()
+    en_youtube = {p.get("id") for p in programados or [] if p.get("id")}
     for vid, v in (e.get("vods") or {}).items():
         if canal and canal_de(vid) != canal:
             continue
         for i in v.get("ideas") or []:
-            if i.get("youtube"):
-                ids_ideas.add(i["youtube"])
+            if i.get("youtube") in en_youtube:
+                continue                            # cuenta con la hora que tiene en YouTube (Juan pudo moverla)
             if i is not excepto and i.get("publicar_en") and i.get("estado") in ("en_cola", "programada"):
                 out.append((est.fecha(i["publicar_en"]), i["titulo"], False, i.get("youtube")))
     for p in programados or []:
         if canal and p.get("canal", "directo") != canal:
             continue
-        if p.get("id") in ids_ideas and not es_video(p):
-            continue                                # ese Short ya está contado por su idea
+        if excepto and excepto.get("youtube") and p.get("id") == excepto.get("youtube"):
+            continue
         if p.get("publicar_en") and (not excepto or p.get("titulo", "").split(" | ")[0] != excepto.get("titulo")):
             out.append((est.fecha(p["publicar_en"]), p.get("titulo", ""), es_video(p), p.get("id")))
     return [x for x in out if x[0]]
+
+
+def sincronizar_horas(e, programados):
+    """Si Juan cambia en Studio la hora de un Short que subió el bot, se apunta la nueva."""
+    horas = {p["id"]: p.get("publicar_en") for p in programados or [] if p.get("id") and p.get("publicar_en")}
+    cambios = 0
+    for v in (e.get("vods") or {}).values():
+        for i in v.get("ideas") or []:
+            nueva = horas.get(i.get("youtube"))
+            if nueva and i.get("estado") == "programada" and est.fecha(nueva) != est.fecha(i.get("publicar_en")):
+                i["publicar_en"] = est.iso(est.fecha(nueva))
+                cambios += 1
+    return cambios
 
 
 def choque_detalle(e, programados, cuando, excepto=None, canal=None, margen_short=None, margen_video=None):
