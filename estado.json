@@ -41,7 +41,7 @@
  "latido": {
   "cron": "2026-12-19T14:20:50Z",
   "principal": "2026-12-19T14:10:49Z",
-  "youtube": "2026-12-19T14:01:17Z"
+  "youtube": "2026-12-19T14:31:15Z"
  },
  "principal": {
   "desde": "2026-12-18T23:41:01Z",
@@ -83,7 +83,7 @@
   ]
  },
  "telegram": {
-  "offset": 166282922
+  "offset": 166282923
  },
  "version": 1,
  "vods": {
@@ -1354,11 +1354,12 @@
    "ideas": [
     {
      "accion": null,
-     "estado": "propuesta",
+     "estado": "en_cola",
      "fin": 121.7,
      "gancho": "El truco para que tus payloads se actualicen solos sin tocar nada.",
      "inicio": 72.7,
      "n": 241,
+     "publicar_en": "2026-12-29T18:00:00Z",
      "tipo": "largo",
      "titulo": "Cómo añadir un repo externo en Payload Manager PS5",
      "trozos": [
