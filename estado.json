@@ -1354,15 +1354,12 @@
    "ideas": [
     {
      "accion": null,
-     "error": "montar: ERROR: [youtube] JmN2TupXad4: Requested format is not available. Use --list-formats for a list of available formats",
      "estado": "en_cola",
-     "fallos": 1,
      "fin": 121.7,
      "gancho": "El truco para que tus payloads se actualicen solos sin tocar nada.",
      "inicio": 72.7,
      "n": 241,
      "publicar_en": "2026-12-29T18:00:00Z",
-     "reintentar_en": "2026-12-19T15:02:40Z",
      "tipo": "largo",
      "titulo": "Cómo añadir un repo externo en Payload Manager PS5",
      "trozos": [
