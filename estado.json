@@ -42,7 +42,7 @@
  "ideas_vod_principal": "yt:JmN2TupXad4",
  "latido": {
   "cron": "2026-12-19T15:31:05Z",
-  "principal": "2026-12-19T15:11:07Z",
+  "principal": "2026-12-19T15:40:56Z",
   "youtube": "2026-12-19T15:31:06Z"
  },
  "principal": {
@@ -79,14 +79,14 @@
    }
   },
   "vistos": [
-   "v583zxT0Kfs",
-   "nzVgYBsbrl0",
+   "qBd27RUu-D4",
    "f59UaZeTAdE",
-   "qBd27RUu-D4"
+   "v583zxT0Kfs",
+   "nzVgYBsbrl0"
   ]
  },
  "telegram": {
-  "offset": 166282927
+  "offset": 166282928
  },
  "version": 1,
  "vods": {
