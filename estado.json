@@ -39,7 +39,7 @@
   ]
  },
  "ideas_vod": "ytd-RC7-XlRIX98",
- "ideas_vod_principal": "yt:JmN2TupXad4",
+ "ideas_vod_principal": "yt:VKhhkHn636M",
  "latido": {
   "cron": "2026-12-19T21:20:52Z",
   "principal": "2026-12-19T21:41:05Z",
@@ -1555,6 +1555,56 @@
    "segundos": 0,
    "titulo": "",
    "youtube_largo": "SeK9zV1EYko"
+  },
+  "yt:VKhhkHn636M": {
+   "actualizado": "2026-12-19T21:47:36Z",
+   "base": 270,
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 121.5,
+     "gancho": "Sin Nano DNS no hay internet y el exploit falla",
+     "inicio": 90.0,
+     "n": 271,
+     "nota_juez": 8,
+     "que_pasa": "Explica que hay que lanzar Nano DNS antes de instalar payloads para tener internet.",
+     "tipo": "largo",
+     "titulo": "⚙️ Por qué necesitas lanzar Nano DNS antes de instalar el payload",
+     "trozos": [
+      [
+       90.0,
+       121.5
+      ]
+     ],
+     "vista": "Se observa la interfaz web de un sistema de administración (probablemente Kali Linux) donde el usuario navega por un menú de 'Payloads', selecciona y ejecuta la herramienta 'nanoDNS' y, posteriormente, gestiona archivos en una ventana de explorador de archivos."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 335.1,
+     "gancho": "Controla cuándo se abre el gestor y evita interrupciones",
+     "inicio": 303.6,
+     "n": 272,
+     "nota_juez": 8,
+     "que_pasa": "Indica que hay que desactivar la apertura automática de Payload Manager al lanzar el exploit.",
+     "tipo": "largo",
+     "titulo": "❌ No dejes que Payload Manager se abra solo al lanzar el exploit",
+     "trozos": [
+      [
+       303.6,
+       335.1
+      ]
+     ],
+     "vista": "Se ve una interfaz de programa con un panel de ajustes donde aparece la opción de abrir automáticamente, una pantalla con el botón de Payload Manager y, a continuación, el menú de juegos de una consola mostrando Grand Theft Auto VI, seguido de varias tomas difuminadas."
+    }
+   ],
+   "intentos": 0,
+   "segundos": 464,
+   "titulo": "NUEVO Kstuff-NG OFICIAL: Instala PKG y FPKG en TODAS las PS5 Jailbreak (FW 1.00-13.60) | EchoStretch",
+   "youtube_largo": "VKhhkHn636M"
   },
   "yt:VMCEpp2b09k": {
    "actualizado": "2026-12-19T00:12:27Z",
