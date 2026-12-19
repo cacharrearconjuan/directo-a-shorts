@@ -1,4 +1,5 @@
 {
+ "avisos_choque": [],
  "avisos_yt": [],
  "desde": "2026-12-16T15:10:51Z",
  "gustos": {
@@ -40,9 +41,9 @@
  "ideas_vod": "2955517776",
  "ideas_vod_principal": "yt:JmN2TupXad4",
  "latido": {
-  "cron": "2026-12-19T14:51:05Z",
+  "cron": "2026-12-19T15:31:05Z",
   "principal": "2026-12-19T15:11:07Z",
-  "youtube": "2026-12-19T14:31:15Z"
+  "youtube": "2026-12-19T15:31:06Z"
  },
  "principal": {
   "desde": "2026-12-18T23:41:01Z",
@@ -110,7 +111,7 @@
   ]
  },
  "telegram": {
-  "offset": 166282926
+  "offset": 166282927
  },
  "version": 1,
  "vods": {
@@ -1153,7 +1154,7 @@
      "gancho": "Sin esta DNS no hay internet en el exploit y el repo no carga",
      "inicio": 72.2,
      "n": 211,
-     "publicar_en": "2026-12-27T16:00:00Z",
+     "publicar_en": "2026-12-27T15:00:00Z",
      "tipo": "largo",
      "titulo": "DNS 127.0.0.1 + nano DNS: requisito clave para actualizar Payload Manager 🛜",
      "trozos": [
@@ -1256,7 +1257,7 @@
      "gancho": "El PKG Manager detecta la base y la actualización y las instala seguidas solo.",
      "inicio": 330.4,
      "n": 192,
-     "publicar_en": "2026-12-28T16:00:00Z",
+     "publicar_en": "2026-12-28T18:00:00Z",
      "tipo": "largo",
      "titulo": "Instalar Juego + Update PKG a la vez desde NAS en PS5 🎮",
      "trozos": [
@@ -1287,7 +1288,7 @@
      "gancho": "¿Error al cambiar DNS? Eso indica que vas bien",
      "inicio": 270.9,
      "n": 171,
-     "publicar_en": "2026-12-20T16:00:00Z",
+     "publicar_en": "2026-12-20T18:00:00Z",
      "tipo": "largo",
      "titulo": "⚙️ DNS de prueba: cómo saber si tu router bloquea el exploit",
      "trozos": [
@@ -1579,7 +1580,7 @@
      "gancho": "Consola sin exploit? Así arrancas el webkit",
      "inicio": 80.6,
      "n": 182,
-     "publicar_en": "2026-12-20T18:00:00Z",
+     "publicar_en": "2026-12-22T18:00:00Z",
      "tipo": "largo",
      "titulo": "Primer paso. SOLO si NO tienes Exploit. DNS 45.56.67.85, Guia de usuario",
      "trozos": [
@@ -1927,7 +1928,7 @@
      "gancho": "El truco rápido: sustituyes un archivo y el exploit ya usa la nueva versión.",
      "inicio": 407.2,
      "n": 223,
-     "publicar_en": "2026-12-21T18:00:00Z",
+     "publicar_en": "2026-12-30T18:00:00Z",
      "tipo": "largo",
      "titulo": "Actualizar Y2JB sin reinstalar: cambia solo el download0.dat por FTP 🔧",
      "trozos": [
