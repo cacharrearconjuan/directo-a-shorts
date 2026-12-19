@@ -97,17 +97,22 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
         origen = a - desfase
     registro(f"[fuente] YouTube {yt_id} " + (f"{desde:.0f}-{hasta:.0f} s" if desde is not None else "entero")
              + f" a {alto}p por el proxy")
+    # Si YouTube da 403 con el cliente de siempre, se prueba con otros (tv, web_safari, android_vr): a
+    # veces uno exige un token que los otros no piden
+    clientes = [None, "tv", "web_safari", "android_vr"]
     for intento in range(4):
+        extra = ["--extractor-args", f"youtube:player_client={clientes[intento]}"] if clientes[intento] else []
         try:
-            _ytdlp([*args, f"https://www.youtube.com/watch?v={yt_id}"], timeout=3600 if desde is None else 900)
+            _ytdlp([*extra, *args, f"https://www.youtube.com/watch?v={yt_id}"], timeout=3600 if desde is None else 900)
             break
         except FalloFuente as ex:
             # 403/429 de googlevideo: suele ser pasajero (varios vídeos a la vez por la misma conexión)
             if intento == 3 or not re.search(r"\b(403|429)\b|Forbidden|Too Many|Error opening input|Server returned|"
                                              r"Connection (?:reset|refused|timed out)|timed out|HTTP Error 5\d\d", str(ex)):
                 raise
-            espera = (45, 120, 240)[intento]
-            registro(f"[fuente] YouTube cortó la descarga ({str(ex)[:80]}); reintento en {espera} s")
+            espera = (30, 60, 120)[intento]
+            registro(f"[fuente] YouTube cortó la descarga ({str(ex)[:80]}); reintento en {espera} s con el "
+                     f"cliente «{clientes[intento + 1]}»")
             for x in glob.glob(os.path.join(carpeta, "v.*")):
                 os.remove(x)
             time.sleep(espera)
