@@ -120,6 +120,75 @@ def enlace_en_directo(tramos, t):
     return tramos[0][0], None
 
 
+# --- Directos ya emitidos (Twitch los borra a los 7 días; YouTube los guarda) --------------
+
+DIRECTO_YT = "ytd-"         # clave en el estado de un directo que solo se saca de YouTube: «ytd-<id>»
+
+
+def id_directo(clave):
+    """Id de YouTube de una clave «ytd-…» (directo que solo está en YouTube); None si es de Twitch u otra."""
+    c = str(clave or "")
+    return c[len(DIRECTO_YT):] if c.startswith(DIRECTO_YT) and len(c) > len(DIRECTO_YT) else None
+
+
+def _segundos(dur):
+    m = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", dur or "")
+    return (int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + int(m.group(3) or 0)) if m else 0
+
+
+def _ficha(v):
+    """{id, titulo, creado (inicio real de la emisión), publicado, segundos, privacidad, canal, emitido}."""
+    sn, ld, st = v.get("snippet") or {}, v.get("liveStreamingDetails") or {}, v.get("status") or {}
+    segundos = _segundos((v.get("contentDetails") or {}).get("duration"))
+    return {"id": v["id"], "titulo": sn.get("title", ""), "segundos": segundos,
+            "creado": ld.get("actualStartTime") or sn.get("publishedAt") or "",
+            "publicado": sn.get("publishedAt") or "", "privacidad": st.get("privacyStatus"),
+            "canal": sn.get("channelId", ""),
+            # un directo de verdad (no un estreno), ya terminado y público: se puede bajar por el proxy
+            # (sin cookies) y no pasa nada porque su id salga en los registros públicos de GitHub
+            "emitido": es_directo(v, segundos) and bool(ld.get("actualEndTime"))
+                       and st.get("privacyStatus") == "public"}
+
+
+def directo_por_id(acceso, video_id):
+    """Ficha de un vídeo (1 unidad de cuota), o None si no existe o no se ve."""
+    r = red.pedir(f"{API}/videos?part=snippet,status,contentDetails,liveStreamingDetails&id={video_id}",
+                  cabeceras={"Authorization": "Bearer " + acceso}, timeout=30)
+    if not r.ok:
+        raise FalloYouTube(f"no se pudo leer el vídeo ({_motivo(r)})")
+    items = r.json().get("items") or []
+    return _ficha(items[0]) if items else None
+
+
+def directos_del_canal(acceso, paginas=4):
+    """Directos ya emitidos del canal del token, del más nuevo al más viejo. Solo los públicos (ver
+    `_ficha`). Gasta 1 unidad de cuota más 2 por cada 50 subidas."""
+    cab = {"Authorization": "Bearer " + acceso}
+    r = red.pedir(f"{API}/channels?part=contentDetails&mine=true", cabeceras=cab, timeout=30)
+    items = (r.json().get("items") or []) if r.ok else []
+    if not items:
+        raise FalloYouTube(f"no se pudo leer el canal ({_motivo(r) if not r.ok else 'el token no tiene canal'})")
+    lista = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    out, pagina = [], ""
+    for _ in range(paginas):
+        r = red.pedir(f"{API}/playlistItems?part=contentDetails&maxResults=50&playlistId={lista}"
+                      + (f"&pageToken={pagina}" if pagina else ""), cabeceras=cab, timeout=30)
+        if not r.ok:
+            raise FalloYouTube(f"no se pudieron leer las subidas ({_motivo(r)})")
+        j = r.json()
+        ids = [i for i in ((it.get("contentDetails") or {}).get("videoId") for it in j.get("items") or []) if i]
+        if ids:
+            rv = red.pedir(f"{API}/videos?part=snippet,status,contentDetails,liveStreamingDetails&id={','.join(ids)}",
+                           cabeceras=cab, timeout=30)
+            if not rv.ok:
+                raise FalloYouTube(f"no se pudieron leer los vídeos ({_motivo(rv)})")
+            out += [f for f in (_ficha(v) for v in rv.json().get("items") or []) if f["emitido"]]
+        pagina = j.get("nextPageToken")
+        if not pagina:
+            break
+    return sorted(out, key=lambda f: f["creado"], reverse=True)
+
+
 # --- Subida -----------------------------------------------------------------
 
 def credenciales():

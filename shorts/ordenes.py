@@ -12,7 +12,7 @@ y lee lo que se publica allí):
   /cancelar 3                                  quita de la cola una idea que aún no se ha subido
   /personaje Halifax: el jefe del muelle        enseña un nombre para los títulos
   /ideas                                       vuelve a mandar la lista
-  /directo 20                                  saca ideas del directo #20 (si Twitch aún lo guarda)
+  /directo 20                                  saca ideas del directo #20 (de Twitch o, si ya lo borró, de YouTube)
   /ayuda
 
 Lo que acepta y lo que descarta queda en estado.json («gustos») y se le pasa a la IA en los
@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from . import estado as est
-from . import red
+from . import red, youtube
 
 MADRID = ZoneInfo("Europe/Madrid")
 DIAS = {"lunes": 0, "martes": 1, "miercoles": 2, "jueves": 3, "viernes": 4, "sabado": 5, "domingo": 6}
@@ -43,10 +43,11 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "/personaje Halifax: jefe del muelle — enseña un nombre para que salga en los títulos\n"
          "/ideas — vuelve a mandar la lista\n"
          "/directo 20 — saca 5 ideas del directo que lleva «#20» en el título\n"
-         "/directo último · /directo 13/12 — el último directo, o el de ese día\n"
-         "/video <enlace> (o /cacharrea <enlace>, o /directo con un enlace de YouTube) — 5 ideas de un vídeo de "
-         "Cacharrear con Juan 🔧 · /video último — el último que subiste\n"
-         "(Twitch guarda los directos 7 días)")
+         "/directo último · /directo 13/12 · /directo <enlace de YouTube> — el último directo, el de ese día o "
+         "ese directo\n"
+         "   (Twitch borra los directos a los 7 días: los más viejos los saco de YouTube)\n"
+         "/video <enlace> (o /cacharrea <enlace>) — 5 ideas de un vídeo de Cacharrear con Juan 🔧 · "
+         "/video último — el último que subiste")
 
 
 def _sin_tildes(t):
@@ -60,9 +61,20 @@ def hms(s):
 
 def enlace_twitch(vod_id, t):
     t = max(0, int(t))
-    if str(vod_id).startswith("yt:"):                # vídeo largo del canal principal
-        return f"https://youtu.be/{str(vod_id)[3:]}?t={t}"
+    yid = youtube.id_directo(vod_id)
+    if yid or str(vod_id).startswith("yt:"):         # directo que solo está en YouTube, o vídeo largo 🔧
+        return f"https://youtu.be/{yid or str(vod_id)[3:]}?t={t}"
     return f"https://www.twitch.tv/videos/{vod_id}?t={t // 3600}h{t % 3600 // 60:02d}m{t % 60:02d}s"
+
+
+def enlace(vod_id, t, v=None):
+    """Enlace al momento t de un directo: al de YouTube si se sabe el desfase (no caduca), si no al de
+    Twitch (que lo borra a los 7 días)."""
+    if v and v.get("yt_tramos") and not str(vod_id).startswith("yt:"):
+        vid, ty = youtube.enlace_en_directo([tuple(x) for x in v["yt_tramos"]], t)
+        if vid and ty is not None:
+            return f"https://youtu.be/{vid}?t={max(0, int(ty))}"
+    return enlace_twitch(vod_id, t)
 
 
 # --- Fechas -----------------------------------------------------------------------------
@@ -313,7 +325,8 @@ def interpretar(texto):
     if orden in ("ideas", "lista"):
         return "ideas", None
     if orden == "directo" and re.search(r"youtu\.?be|youtube\.com", resto, re.I):
-        return "video", resto.strip()               # un enlace de YouTube es un vídeo de Cacharrear con Juan
+        # Un directo de Directo con Juan en YouTube; si el enlace es de otro vídeo, pasa a /video (🔧)
+        return "directo", resto.strip()[:200]
     if orden in ("cacharrea", "cacharrear", "cacharreo", "principal", "canal"):
         return "video", resto.strip() or "último"
     if orden in ("cola", "programados", "agenda"):
@@ -454,7 +467,7 @@ def crear_ideas(momentos, maximo=7):
     return ideas
 
 
-def mensaje_ideas(vod_id, titulo_vod, ideas):
+def mensaje_ideas(vod_id, titulo_vod, ideas, v=None):
     lineas = [f"🎬 Ideas de Shorts — {titulo_vod}", ""]
     for i in ideas:
         dur = sum(b - a for a, b in i["trozos"])
@@ -462,7 +475,7 @@ def mensaje_ideas(vod_id, titulo_vod, ideas):
                  "descartada": " ❌", "frenada": " ⚠️"}.get(i.get("estado"), "")
         extra = f" · racha de {len(i['trozos'])} intentos" if len(i["trozos"]) > 1 else ""
         lineas.append(f"{i['n']}. {i['titulo']}{marca}")
-        lineas.append(f"   {hms(i['inicio'])} · {dur:.0f} s{extra} · {enlace_twitch(vod_id, i['inicio'])}")
+        lineas.append(f"   {hms(i['inicio'])} · {dur:.0f} s{extra} · {enlace(vod_id, i['inicio'], v)}")
         if i.get("vista") and not re.search(r"\b(?:let's|the user)\b", i["vista"], re.I):
             lineas.append(f"   👁 {i['vista'][:220]}")
         lineas.append("")
@@ -822,7 +835,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
         vod_id = e.get("ideas_vod")
         v = (e.get("vods") or {}).get(vod_id) or {}
         if v.get("ideas"):
-            respuestas.append(mensaje_ideas(vod_id, v.get("titulo", ""), _ideas_pendientes(e, vod_id)))
+            respuestas.append(mensaje_ideas(vod_id, v.get("titulo", ""), _ideas_pendientes(e, vod_id), v))
         clave = e.get("ideas_vod_principal")
         vp = (e.get("vods") or {}).get(clave) or {}
         pend = [i for i in vp.get("ideas") or [] if i.get("estado") == "propuesta"]
@@ -985,20 +998,43 @@ def apuntar_subida(e, idea):
     _apuntar(e, "si", idea["titulo"], canal_de_idea(e, idea))
 
 
+_ENLACE_YT = re.compile(r"(?:youtu\.be/|[?&]v=|/shorts/|/live/|/embed/)([A-Za-z0-9_-]{11})")
+
+
+def id_de_enlace(texto):
+    """Id de YouTube si el texto lleva un enlace de YouTube; si no, None."""
+    m = _ENLACE_YT.search(str(texto or ""))
+    return m.group(1) if m else None
+
+
+def dia(creado):
+    """«14/12»: el día (en España) en que empezó un directo."""
+    f = est.fecha(creado)
+    return f.astimezone(MADRID).strftime("%d/%m") if f else ""
+
+
 def buscar_directo(pedido, vods):
-    """«20», «#20», «último», «13/12» o el id de Twitch → (vod, motivo si no se encuentra)."""
-    t = _sin_tildes(str(pedido)).strip().lstrip("#").strip()
+    """«20», «#20», «último», «13/12», el id de Twitch o el enlace (o id) de YouTube → (vod, motivo si no
+    se encuentra). `vods`: los de Twitch y los de YouTube que Twitch ya no guarda («yt»: su id de YouTube)."""
+    crudo = str(pedido).strip()
     vods = sorted(vods, key=lambda v: v.get("creado") or "", reverse=True)
     if not vods:
-        return None, "Twitch no tiene directos guardados ahora mismo."
+        return None, "no encuentro ningún directo guardado (ni en Twitch ni en YouTube)"
+    enlace_yt = id_de_enlace(crudo)
+    yid = enlace_yt or (crudo if re.fullmatch(r"[A-Za-z0-9_-]{11}", crudo) else None)
+    if yid:                                         # (los ids de YouTube distinguen mayúsculas)
+        hay = [v for v in vods if v.get("yt") == yid]
+        if hay or enlace_yt:
+            return (hay[0] if hay else None), "ese enlace no es de ningún directo de Directo con Juan"
+    t = _sin_tildes(crudo).strip().lstrip("#").strip()
     if re.fullmatch(r"\d{7,}", t):
         return next((v for v in vods if v["id"] == t), None), "no hay ningún directo con ese id"
     if t in ("ultimo", "el ultimo", "ultima", "ayer", "hoy"):
         return vods[0], ""
     f = re.fullmatch(r"(\d{1,2})/(\d{1,2})", t)
     if f:
-        dia = f"-{int(f.group(2)):02d}-{int(f.group(1)):02d}"
-        del_dia = [v for v in vods if dia in (v.get("creado") or "")[:10]]
+        quiero = f"{int(f.group(1)):02d}/{int(f.group(2)):02d}"
+        del_dia = [v for v in vods if dia(v.get("creado")) == quiero]
         return (del_dia[0] if del_dia else None), "ese día no hay ningún directo guardado"
     n = re.fullmatch(r"(\d{1,4})", t)
     if n:
@@ -1012,6 +1048,6 @@ def buscar_directo(pedido, vods):
     return (hay[0] if hay else None), "no encuentro ningún directo con ese texto en el título"
 
 
-def lista_directos(vods):
+def lista_directos(vods, n=7):
     d = sorted(vods, key=lambda v: v.get("creado") or "", reverse=True)
-    return "\n".join(f"• {v['titulo'][:60]} ({(v.get('creado') or '')[8:10]}/{(v.get('creado') or '')[5:7]})" for v in d[:7])
+    return "\n".join(f"• {v['titulo'][:60]} ({dia(v.get('creado'))})" for v in d[:n])

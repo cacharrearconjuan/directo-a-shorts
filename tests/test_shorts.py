@@ -510,7 +510,9 @@ VOD = {"id": "2958571882", "titulo": "GTA 6 Modo Historia #23 | CAPITULO 4 | PS5
        "creado": est.iso(est.ahora() - timedelta(hours=3)), "juego": "Grand Theft Auto VI"}
 
 
-class TestFlujo(ConRed):
+class FlujoBase(ConRed):
+    """Red, IA, análisis y montaje simulados (sin pruebas propias)."""
+
     def setUp(self):
         super().setUp()
         self.tmp = tempfile.mkdtemp()
@@ -581,6 +583,8 @@ class TestFlujo(ConRed):
         principal.marcar(CONF, self.ruta, VOD["id"])
         return principal.procesar(CONF, self.ruta, VOD["id"], self.trabajo)
 
+
+class TestFlujo(FlujoBase):
     def test_mirar(self):
         principal.mirar(CONF, self.ruta)
         self.assertIn(f"vod={VOD['id']}", self.salida_github())
@@ -1248,7 +1252,10 @@ class TestFechasMalEscritas(unittest.TestCase):
 
     def test_directo_con_enlace_de_youtube(self):
         from shorts import ordenes as o
-        self.assertEqual(o.interpretar("/directo https://youtu.be/JmN2TupXad4"), ("video", "https://youtu.be/JmN2TupXad4"))
+        # Se mira primero si es un directo de Directo con Juan; si no, pasa a /video (ver TestDirectosDeYouTube)
+        self.assertEqual(o.interpretar("/directo https://youtu.be/JmN2TupXad4"), ("directo", "https://youtu.be/JmN2TupXad4"))
+        largo = "https://www.youtube.com/watch?v=JmN2TupXad4&si=abcdefghijklmnop"
+        self.assertEqual(o.interpretar("/directo " + largo), ("directo", largo))     # sin cortar el enlace
         self.assertEqual(o.interpretar("/cacharrea https://youtu.be/JmN2TupXad4")[0], "video")
 
 
@@ -1387,3 +1394,251 @@ class TestMoverShorts(unittest.TestCase):
         self.assertEqual(movidos, [("s211", "2026-12-27T15:00:00Z")])
         self.assertEqual(e["principal"]["mover"], [])
         self.assertIn("ya lo habías cambiado tú", mandados[0])
+
+
+# --- Directos que Twitch ya borró: se sacan de YouTube (19-dic) ------------------------------
+
+YT17 = "Yt17_abcdef"
+YT23 = "Yt23_abcdef"
+
+
+def _video_api(vid, titulo, inicio, dur="PT2H10M5S", fin=True, privacidad="public", directo=True):
+    v = {"id": vid, "snippet": {"title": titulo, "publishedAt": inicio, "channelId": "UCK4h49E7Bol5DD-szyOgFgQ",
+                                "liveBroadcastContent": "none"},
+         "status": {"privacyStatus": privacidad}, "contentDetails": {"duration": dur}}
+    if directo:
+        v["liveStreamingDetails"] = {"actualStartTime": inicio}
+        if fin:
+            v["liveStreamingDetails"]["actualEndTime"] = "2026-12-31T00:00:00Z"
+    return v
+
+
+class TestDirectosDeYouTube(ConRed):
+    TW = [{"id": "2958571882", "titulo": "GTA 6 Modo Historia #23 | CAPITULO 4 | PS5", "creado": "2026-12-14T14:40:21Z",
+           "segundos": 7056, "juego": "Grand Theft Auto VI"},
+          {"id": "2958426541", "titulo": "GTA 6 Modo Historia #22 | CAPITULO 4 | PS5", "creado": "2026-12-14T09:13:10Z",
+           "segundos": 9000, "juego": "Grand Theft Auto VI"}]
+    YT = [{"id": YT23, "titulo": "GTA 6 Modo Historia #23 | CAPITULO 4 | PS5", "creado": "2026-12-14T14:40:25Z",
+           "publicado": "2026-12-14T14:40:25Z", "segundos": 7060},
+          {"id": "Yt18_abcdef", "titulo": "GTA 6 Modo Historia #18 | CAPITULO 3 | PS5", "creado": "2026-12-11T10:34:31Z",
+           "publicado": "2026-12-11T10:34:31Z", "segundos": 9000},
+          {"id": YT17, "titulo": "GTA 6 Modo Historia #17 | CAPITULO 3 | PS5", "creado": "2026-12-10T23:30:00Z",
+           "publicado": "2026-12-10T23:30:00Z", "segundos": 7805}]
+
+    def test_lista_del_canal_solo_directos_emitidos_y_publicos(self):
+        self.rutas["youtube/v3/channels"] = resp(200, {"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "UUx"}}}]})
+        paginas = {"1": {"items": [{"contentDetails": {"videoId": x}} for x in ("A", "S", "P", "X", "L")],
+                         "nextPageToken": "P2"},
+                   "2": {"items": [{"contentDetails": {"videoId": "B"}}]}}
+        self.rutas["youtube/v3/playlistItems"] = lambda u, c, d, m: resp(200, paginas["2" if "pageToken=P2" in u else "1"])
+        videos = {"A": _video_api("A", "GTA 6 Modo Historia #17", "2026-12-10T23:30:00Z"),
+                  "S": _video_api("S", "Un Short", "2026-12-12T18:00:00Z", dur="PT40S", directo=False),
+                  "P": _video_api("P", "Estreno", "2026-12-12T18:00:00Z", dur="PT9M"),
+                  "X": _video_api("X", "Privado", "2026-12-12T18:00:00Z", privacidad="private"),
+                  "L": _video_api("L", "En directo ahora", "2026-12-19T18:00:00Z", dur="P0D", fin=False),
+                  "B": _video_api("B", "GTA 6 Modo Historia #16", "2026-12-09T15:00:00Z")}
+        self.rutas["youtube/v3/videos"] = lambda u, c, d, m: resp(200, {"items": [
+            videos[i] for i in u.split("id=")[1].split(",")]})
+        lista = youtube.directos_del_canal("tok")
+        self.assertEqual([x["id"] for x in lista], ["A", "B"])            # del más nuevo al más viejo
+        self.assertEqual(lista[0]["segundos"], 2 * 3600 + 10 * 60 + 5)
+        self.assertEqual(lista[0]["creado"], "2026-12-10T23:30:00Z")
+
+    def test_candidatos_y_busqueda(self):
+        from shorts import ordenes as o
+        e = {"vods": {"2955517776": {"titulo": "GTA 6 Modo Historia #18 | CAPITULO 3 | PS5", "segundos": 9000,
+                                     "creado": "2026-12-11T10:34:29Z", "yt_directo": "Yt18_abcdef",
+                                     "ideas": [{"n": 1}]}}}
+        c = principal.candidatos_directo(e, copy.deepcopy(self.TW), copy.deepcopy(self.YT))
+        ids = {x["id"] for x in c}
+        self.assertEqual(ids, {"2958571882", "2958426541", "2955517776", "ytd-" + YT17})   # #23 no sale dos veces
+        self.assertEqual(next(x for x in c if x["id"] == "2958571882")["yt"], YT23)
+        self.assertEqual(o.buscar_directo("17", c)[0]["id"], "ytd-" + YT17)
+        self.assertEqual(o.buscar_directo("18", c)[0]["id"], "2955517776")      # ya trabajado: sigue con sus ideas
+        self.assertEqual(o.buscar_directo("último", c)[0]["id"], "2958571882")   # el de Twitch, no su copia
+        self.assertEqual(o.buscar_directo("11/12", c)[0]["id"], "2955517776")    # el último de ese día
+        solo17 = [x for x in c if x["id"] == "ytd-" + YT17]
+        self.assertEqual(o.buscar_directo("11/12", solo17)[0]["id"], "ytd-" + YT17)   # 23:30 UTC = 00:30 del 11 en España
+        self.assertIsNone(o.buscar_directo("10/12", solo17)[0])
+        self.assertEqual(o.buscar_directo("https://www.youtube.com/live/" + YT17 + "?si=x", c)[0]["id"], "ytd-" + YT17)
+        self.assertEqual(o.buscar_directo("https://youtu.be/" + YT23, c)[0]["id"], "2958571882")
+        self.assertIsNone(o.buscar_directo("https://youtu.be/JmN2TupXad4", c)[0])
+        self.assertIn("(11/12)", o.lista_directos(c))
+
+    def _pedir(self, pedido, de_youtube=None, e=None):
+        from shorts import ordenes as o
+        e = e if e is not None else {"vods": {}}
+        lanzados, mandados = [], []
+        with mock.patch.object(twitch, "canal", lambda login, n=10: {"vods": copy.deepcopy(self.TW)}), \
+                mock.patch.object(principal, "_directos_youtube",
+                                  lambda: copy.deepcopy(self.YT if de_youtube is None else de_youtube)), \
+                mock.patch.object(principal, "lanzar_directo", lambda vid, *a, **k: lanzados.append(vid) or True), \
+                mock.patch.object(o, "mandar", mandados.append):
+            principal._pedido_directo({"twitch": "cacharrearconjuan"}, e, pedido)
+        return e, lanzados, mandados
+
+    def test_directo_17_sale_de_youtube(self):
+        e, lanzados, mandados = self._pedir("17")
+        self.assertEqual(lanzados, ["ytd-" + YT17])
+        v = e["vods"]["ytd-" + YT17]
+        self.assertEqual((v["estado"], v["segundos"]), ("pedido", 7805))
+        self.assertIn("lo saco de YouTube", mandados[0])
+
+    def test_directo_que_no_esta_en_ningun_sitio(self):
+        e, lanzados, mandados = self._pedir("40")
+        self.assertEqual(lanzados, [])
+        self.assertIn("Twitch y YouTube", mandados[0])
+        self.assertIn("#17", mandados[0])
+        e, lanzados, mandados = self._pedir("40", de_youtube=[])
+        self.assertNotIn("#17", mandados[0])
+
+    def test_enlace_de_otro_video_pasa_a_video(self):
+        e, lanzados, mandados = self._pedir("https://youtu.be/JmN2TupXad4")
+        self.assertEqual((lanzados, mandados), ([], []))
+        self.assertEqual(e["pedido_video"], "https://youtu.be/JmN2TupXad4")
+        e, lanzados, _ = self._pedir("https://www.youtube.com/watch?v=" + YT17)
+        self.assertEqual(lanzados, ["ytd-" + YT17])
+
+    def test_fuente_solo_youtube(self):
+        from shorts import fuente
+        vod, v = {"id": "ytd-" + YT17}, {"yt_tramos": [[YT17, 0.0, 7805]]}
+        llamadas = []
+        with mock.patch.object(twitch, "urls_hls", lambda vid: self.fail("no hay Twitch al que volver")), \
+                mock.patch.dict(os.environ, {"YT_PROXY": ""}):
+            with self.assertRaises(fuente.FalloFuente):
+                fuente.urls({"fuente_directos": "youtube"}, vod, v)
+        fuente._espejos.clear()
+        with mock.patch.object(twitch, "urls_hls", lambda vid: self.fail("no hay Twitch al que volver")), \
+                mock.patch.dict(os.environ, {"YT_PROXY": "http://proxy:8888"}), \
+                mock.patch.object(fuente, "espejo", lambda *a, **k: llamadas.append(a[:2] + a[3:5]) or "lista.m3u8"):
+            self.assertEqual(fuente.urls({"fuente_directos": "twitch"}, vod, v)["fuente"], "youtube:" + YT17)
+            fuente.urls({}, vod, v, 7790, 7820)                     # roza el final: sigue siendo YouTube
+        self.assertEqual(llamadas, [(YT17, 0.0, None, None), (YT17, 0.0, 7790, 7820)])
+
+        def falla(*a, **k):
+            raise fuente.FalloFuente("HTTP Error 403: Forbidden")
+        fuente._espejos.clear()
+        with mock.patch.object(twitch, "urls_hls", lambda vid: self.fail("no hay Twitch al que volver")), \
+                mock.patch.dict(os.environ, {"YT_PROXY": "http://proxy:8888"}), mock.patch.object(fuente, "espejo", falla):
+            with self.assertRaises(fuente.FalloFuente) as cm:
+                fuente.urls({}, vod, v)
+        self.assertIn("403", str(cm.exception))
+
+    def test_alinear(self):
+        v = {}
+        principal._alinear_youtube({}, {"id": "ytd-" + YT17, "segundos": 7805}, v)
+        self.assertEqual((v["yt_tramos"], v["yt_directo"]), ([[YT17, 0.0, 7805]], YT17))
+        # Twitch ya borró el #18: la RSS no lo trae (solo las 15 últimas subidas) y se busca por la API
+        vistos = []
+        vod = {"id": "2955517776", "titulo": "GTA 6 Modo Historia #18 | CAPITULO 3 | PS5", "creado": "2026-12-11T10:34:29Z"}
+        with mock.patch.object(youtube, "videos_del_canal", lambda cid: []), \
+                mock.patch.object(youtube, "token_acceso", lambda: "tok"), \
+                mock.patch.object(youtube, "directos_del_canal", lambda tok: copy.deepcopy(self.YT)), \
+                mock.patch.object(youtube, "alinear_directo",
+                                  lambda tok, t, c, videos: vistos.append([x["id"] for x in videos]) or [("Yt18_abcdef", -2.0, 9000)]):
+            v = {}
+            principal._alinear_youtube({"youtube_canal": "UC"}, vod, v)
+            self.assertEqual(v["yt_tramos"], [["Yt18_abcdef", -2.0, 9000]])
+            v = {"yt_directo": "Yt18_zzzzzz"}                     # título cambiado en YouTube: se usa el apuntado
+            principal._alinear_youtube({"youtube_canal": "UC"}, dict(vod, titulo="GTA 6 #18 (editado)"), v)
+        self.assertEqual(vistos[0], [YT23, "Yt18_abcdef", YT17])
+        self.assertEqual(vistos[1], ["Yt18_zzzzzz"])
+
+    def test_buscar_vod(self):
+        e = {"vods": {"ytd-" + YT17: {"titulo": "GTA 6 Modo Historia #17", "segundos": 7805, "creado": "2026-12-10T23:30:00Z"},
+                      "2955517776": {"titulo": "GTA 6 Modo Historia #18", "segundos": 9000, "creado": "2026-12-11T10:34:29Z",
+                                     "juego": "Grand Theft Auto VI", "yt_directo": "Yt18_abcdef"},
+                      "2955685119": {"titulo": "GTA 6 Modo Historia #20", "segundos": 9000}}}
+        conf = {"twitch": "cacharrearconjuan"}
+        self.assertEqual(principal._buscar_vod(conf, "ytd-" + YT17, e)[0]["segundos"], 7805)
+
+        def caducado(*a, **k):
+            raise twitch.FalloTwitch("ese VOD no existe o ya caducó")
+        with mock.patch.object(twitch, "canal", lambda login, n=10: {"vods": []}), mock.patch.object(twitch, "vod", caducado):
+            self.assertEqual(principal._buscar_vod(conf, "2955517776", e)[0]["juego"], "Grand Theft Auto VI")
+            with self.assertRaises(twitch.FalloTwitch):           # sin copia de YouTube conocida
+                principal._buscar_vod(conf, "2955685119", e)
+        ficha = {"titulo": "GTA 6 Modo Historia #17", "creado": "2026-12-10T23:30:00Z", "segundos": 7805, "emitido": True}
+        with mock.patch.object(youtube, "token_acceso", lambda: "tok"), \
+                mock.patch.object(youtube, "directo_por_id", lambda tok, vid: dict(ficha, id=vid)):
+            vod, _ = principal._buscar_vod(conf, "ytd-" + YT17, {"vods": {}})     # el trabajo empezó antes que la ronda
+        self.assertEqual((vod["id"], vod["segundos"]), ("ytd-" + YT17, 7805))
+
+    def test_enlaces(self):
+        from shorts import ordenes as o
+        self.assertEqual(o.enlace_twitch("ytd-" + YT17, 125), f"https://youtu.be/{YT17}?t=125")
+        self.assertEqual(o.enlace("2955517776", 100, {"yt_tramos": [["Yt18_abcdef", 5.0, 9000]]}),
+                         "https://youtu.be/Yt18_abcdef?t=105")
+        self.assertTrue(o.enlace("2955517776", 100, {}).startswith("https://www.twitch.tv/videos/2955517776"))
+        self.assertEqual(o.enlace("yt:qBd27RUu-D4", 125, {"yt_tramos": [["x", 1.0, 9]]}), "https://youtu.be/qBd27RUu-D4?t=125")
+        self.assertIn(f"youtu.be/{YT17}?t=60", o.mensaje_ideas("ytd-" + YT17, "GTA #17", [
+            {"n": 1, "titulo": "Algo", "inicio": 60, "fin": 100, "trozos": [[60, 100]], "estado": "propuesta"}]))
+
+    def test_sin_proxy_avisa_claro_y_no_reintenta(self):
+        from shorts import fuente, ordenes as o
+        tmp = tempfile.mkdtemp()
+        ruta = os.path.join(tmp, "estado.json")
+        est.guardar({"vods": {"ytd-" + YT17: {"titulo": "GTA 6 Modo Historia #17 | CAPITULO 3 | PS5", "segundos": 7805,
+                                              "creado": "2026-12-10T23:30:00Z", "estado": "pedido", "intentos": 0}}}, ruta)
+        mandados = []
+        with mock.patch.dict(os.environ, {"YT_PROXY": "", "SHORTS_CACHE": os.path.join(tmp, "cache")}), \
+                mock.patch.object(o, "mandar", mandados.append):
+            principal.procesar(CONF, ruta, "ytd-" + YT17, os.path.join(tmp, "trabajo"), modo="prueba")
+        v = est.cargar(ruta)["vods"]["ytd-" + YT17]
+        self.assertEqual(v["estado"], "error")
+        self.assertIn("proxy", mandados[0])
+        self.assertIn("yt-proxy", mandados[0])
+
+
+class TestFlujoDirectoDeYouTube(FlujoBase):
+    """De punta a punta: /directo 17 (Twitch ya lo borró) → ideas sacadas de YouTube → /subir → Short subido
+    con el enlace al segundo del directo de YouTube."""
+
+    def test_de_punta_a_punta(self):
+        from shorts import fuente, ordenes as o
+        conf = dict(CONF, modo_shorts="ideas")
+        clave = "ytd-" + YT17
+        ficha = {"id": YT17, "titulo": "GTA 6 Modo Historia #17 | CAPITULO 3 | PS5", "segundos": 1200,
+                 "creado": est.iso(est.ahora() - timedelta(days=9)), "publicado": "", "emitido": True}
+        mandados, videos, lanzados, bajadas = [], [], [], []
+
+        def montar_trozos(video, trozos, titulo, subs, archivo, registro=print, **_):
+            os.makedirs(os.path.dirname(archivo), exist_ok=True)
+            with open(archivo, "wb") as f:
+                f.write(b"mp4" * 100)
+            return archivo
+        fuente._espejos.clear()
+        with mock.patch.object(principal, "_directos_youtube", lambda: [dict(ficha)]), \
+                mock.patch.object(principal, "lanzar_directo", lambda vid, *a, **k: lanzados.append(vid) or True), \
+                mock.patch.object(o, "mandar", mandados.append), \
+                mock.patch.object(o, "mandar_video", lambda archivo, texto: videos.append(texto)), \
+                mock.patch.object(montaje, "montar_trozos", montar_trozos), \
+                mock.patch.object(twitch, "urls_hls", lambda vid: self.fail("Twitch ya no lo tiene")), \
+                mock.patch.object(fuente, "espejo", lambda yid, desfase, carpeta, a=None, b=None, **k:
+                                  bajadas.append((yid, desfase, a, b)) or os.path.join(self.tmp, "lista.m3u8")), \
+                mock.patch.object(principal, "_subidas_youtube", lambda n=20: None), \
+                mock.patch.dict(os.environ, {"YT_PROXY": "http://proxy:8888", "PUBLICAR": "si"}):
+            e = est.cargar(self.ruta)
+            principal._pedido_directo(conf, e, "17")
+            est.guardar(e, self.ruta)
+            self.assertEqual(lanzados, [clave])
+            # El trabajo aparte de /directo
+            principal.preparar_directo(self.ruta, clave)
+            v = principal.procesar(conf, self.ruta, clave, self.trabajo)
+            self.assertEqual(v["estado"], "ideas")
+            self.assertEqual(v["yt_tramos"], [[YT17, 0.0, 1200]])
+            self.assertEqual(bajadas[0], (YT17, 0.0, None, None))        # el directo entero, de YouTube
+            ideas_msg = next(m for m in mandados if m.startswith("🎬"))
+            self.assertIn(f"https://youtu.be/{YT17}?t=", ideas_msg)
+            self.assertTrue(videos)
+            e = est.cargar(self.ruta)
+            self.assertEqual(e["ideas_vod"], clave)
+            n = e["vods"][clave]["ideas"][0]["n"]
+            o.atender(e, [f"/subir {n} ya"], programados=[])
+            est.guardar(e, self.ruta)
+            principal.montar_ordenes(conf, self.ruta, self.trabajo)
+        self.assertEqual(len(self.subidas), 1)
+        self.assertIn(f"https://youtu.be/{YT17}?t=", self.subidas[0]["snippet"]["description"])
+        self.assertEqual(bajadas[-1][:2], (YT17, 0.0))                   # el tramo del Short, también de YouTube
+        idea = est.cargar(self.ruta)["vods"][clave]["ideas"][0]
+        self.assertEqual(idea["estado"], "subida")

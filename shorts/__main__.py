@@ -19,7 +19,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="shorts")
     ap.add_argument("orden", choices=["mirar", "marcar", "procesar", "prueba", "diagnostico", "ordenes",
                                       "ordenes-montar", "preparar", "largo", "lote", "calendario"])
-    ap.add_argument("--vod", default="", help="id del VOD de Twitch (o del vídeo de YouTube en «largo»)")
+    ap.add_argument("--vod", default="", help="id del VOD de Twitch, «ytd-<id>» (directo que solo está en YouTube) o, en «largo», el id del vídeo de YouTube")
     ap.add_argument("--base", default="", help="largo: decena reservada para numerar sus ideas (170 → 171…)")
     ap.add_argument("--estado", default="_estado/estado.json")
     ap.add_argument("--trabajo", default="trabajo")

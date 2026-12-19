@@ -9,6 +9,8 @@ desfase entre las dos emisiones (youtube.alinear_directo), que suele ser de ±1 
 - Para analizar y proponer ideas: el directo entero en 480p (una vez por trabajo).
 - Para el Short que se sube: solo el tramo pedido, en 1080p, cortado exacto.
 Si no hay proxy, el directo no está en YouTube o algo falla, se usa Twitch como hasta ahora.
+Un directo que Twitch ya borró (lo guarda 7 días) y se pidió de YouTube («ytd-<id>») va en tiempos de
+YouTube y no tiene Twitch al que volver: sin proxy, o si YouTube no deja, falla con FalloFuente.
 """
 import glob
 import json
@@ -19,7 +21,7 @@ import shutil
 import subprocess
 import tempfile
 
-from . import red, twitch
+from . import red, twitch, youtube
 
 _espejos = {}
 
@@ -122,9 +124,12 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
 
 def urls(conf, vod, v, desde=None, hasta=None, registro=print):
     """{"video", "audio", "fuente"} para ffmpeg. YouTube si se puede; si no, Twitch."""
-    quiere_yt = (conf.get("fuente_directos") or "twitch") == "youtube" and proxy()
+    solo_yt = youtube.id_directo(vod["id"])         # Twitch ya lo borró: solo está en YouTube
+    quiere_yt = (solo_yt or (conf.get("fuente_directos") or "twitch") == "youtube") and proxy()
     if quiere_yt:
         yt_id, desfase = _tramo_youtube(v, desde, hasta)
+        if solo_yt and not yt_id:                   # (un tramo que roza el final del vídeo)
+            yt_id, desfase = solo_yt, 0.0
         clave = (vod["id"], yt_id, desde, hasta)
         if clave in _espejos:
             return _espejos[clave]
@@ -135,8 +140,12 @@ def urls(conf, vod, v, desde=None, hasta=None, registro=print):
                 _espejos[clave] = {"video": lista, "audio": lista, "fuente": f"youtube:{yt_id}"}
                 return _espejos[clave]
             except (FalloFuente, OSError, subprocess.SubprocessError) as ex:
+                if solo_yt:
+                    raise FalloFuente(f"YouTube no ha dejado bajarlo ({red.sin_urls(ex)[:160]})")
                 registro(f"[fuente] YouTube no ha podido ({str(ex)[:160]}); uso Twitch")
         else:
             registro("[fuente] no tengo el directo de YouTube alineado; uso Twitch")
+    if solo_yt:
+        raise FalloFuente("el proxy de YouTube de casa no responde, y Twitch ya borró este directo")
     u = twitch.urls_hls(vod["id"])
     return dict(u, fuente="twitch")

@@ -78,19 +78,40 @@ def mirar(conf, ruta_estado, forzar=""):
     return elegido
 
 
-def _buscar_vod(conf, vod_id):
-    info = twitch.canal(conf["twitch"], n=10)
-    for v in info["vods"]:
-        if v["id"] == str(vod_id):
-            return v, info
-    return twitch.vod(vod_id), info
+def _buscar_vod(conf, vod_id, e=None):
+    """(vod, info de Twitch). Con el estado `e`: un directo que solo está en YouTube («ytd-…») sale de lo
+    apuntado (o de YouTube), y uno que Twitch ya borró (lo guarda 7 días), de lo apuntado si se sabe cuál es
+    su copia de YouTube (de ahí se baja)."""
+    vod_id = str(vod_id)
+    x = ((e or {}).get("vods") or {}).get(vod_id) or {}
+    apuntado = ({"id": vod_id, "titulo": x["titulo"], "juego": x.get("juego", ""), "creado": x.get("creado", ""),
+                 "segundos": int(x["segundos"])} if x.get("titulo") and x.get("segundos") else None)
+    yid = youtube.id_directo(vod_id)
+    if yid:
+        if apuntado:
+            return apuntado, {}
+        f = youtube.directo_por_id(youtube.token_acceso(), yid)
+        if not f or not f["emitido"]:
+            raise youtube.FalloYouTube("ese directo no está (o no es público) en YouTube")
+        return {"id": vod_id, "titulo": f["titulo"], "juego": "", "creado": f["creado"], "segundos": f["segundos"]}, {}
+    try:
+        info = twitch.canal(conf["twitch"], n=10)
+        for v in info["vods"]:
+            if v["id"] == vod_id:
+                return v, info
+        return twitch.vod(vod_id), info
+    except Exception as ex:
+        if apuntado and (x.get("yt_tramos") or x.get("yt_directo")):
+            print(f"[procesar] {vod_id}: Twitch no lo da ({type(ex).__name__}); sigo con lo apuntado y su copia de YouTube")
+            return apuntado, {}
+        raise
 
 
 def marcar(conf, ruta_estado, vod_id):
     """Antes de procesar: cuenta el intento y deja programado el siguiente por si el trabajo muere."""
     e = est.cargar(ruta_estado)
     e.setdefault("desde", est.iso(_desde(e, conf)))
-    vod, _ = _buscar_vod(conf, vod_id)
+    vod, _ = _buscar_vod(conf, vod_id, e)
     v = est.entrada(e, vod)
     v["intentos"] = int(v.get("intentos") or 0) + 1
     if v["intentos"] > conf.get("max_intentos", 8):
@@ -157,8 +178,9 @@ def leer_ordenes(conf, ruta_estado):
     try:
         procesar_vod = _pedido_directo(conf, e, pedido) if pedido else ""
     except Exception as ex:
-        print(f"[ordenes] /directo falló: {type(ex).__name__}: {ex}")
-        ordenes.mandar(f"⚠️ /directo {pedido}: Twitch no contesta bien ahora ({type(ex).__name__}). Pídelo otra vez en un rato.")
+        print(f"[ordenes] /directo falló: {type(ex).__name__}: {red.sin_urls(ex)}")
+        ordenes.mandar(f"⚠️ /directo {pedido}: algo ha fallado al buscarlo ({type(ex).__name__}). "
+                       "Pídelo otra vez en un rato.")
     try:
         _videos_largos(e)
     except Exception as ex:                         # el canal principal nunca tumba las órdenes
@@ -179,30 +201,99 @@ def _vod_para_analisis(e):
     return pend[0] if pend else None
 
 
-def _pedido_directo(conf, e, pedido):
-    """/directo N: lanza el trabajo aparte. Devuelve el vod si hay que procesarlo aquí mismo."""
-    procesar_vod = ""
-    if pedido:
-        info = twitch.canal(conf["twitch"], n=10)
-        vod, motivo = ordenes.buscar_directo(pedido, info["vods"])
-        if vod:
-            v = est.entrada(e, vod)
-            for k in ("momentos", "reserva", "siguiente", "error"):   # las ideas de antes se quedan
-                v.pop(k, None)
-            v["intentos"] = 0
-            # Va en un trabajo aparte para que /subir, /cola… no esperen los 30-40 min del análisis.
-            lanzado = lanzar_directo(vod["id"])
-            if lanzado is not False:                    # True, o None si no se sabe (error de red): no duplicar
-                est.marcar(v, "pedido", pedido_en=est.iso(est.ahora()))
-            else:
-                est.marcar(v, "pendiente")
-                procesar_vod = vod["id"]                    # sin poder lanzarlo aparte: aquí mismo
-            ordenes.mandar(f"⏳ Me pongo con «{vod['titulo']}». Te mando 5 ideas con sus vídeos en unos 30-40 min. "
-                           "Mientras, puedes seguir mandando órdenes.")
+def _directos_youtube():
+    """Directos ya emitidos del canal de YouTube de Directo con Juan (allí no caducan); None si no contesta."""
+    if not os.environ.get("YT_REFRESH_TOKEN"):
+        return None
+    try:
+        return youtube.directos_del_canal(youtube.token_acceso())
+    except Exception as ex:                         # sin YouTube, /directo sigue con lo de Twitch
+        print(f"[ordenes] YouTube no da la lista de directos: {type(ex).__name__}")
+        return None
+
+
+def _mismo_directo(y, tw):
+    """¿El directo de YouTube es la copia del VOD de Twitch? Se emiten a la vez: misma hora de inicio
+    (±15 min) o mismo título el mismo día (si YouTube lo partió en varios vídeos)."""
+    ty, tt = est.fecha(y.get("creado")), est.fecha(tw.get("creado"))
+    if not (ty and tt):
+        return False
+    dif = abs((ty - tt).total_seconds())
+    return dif <= 15 * 60 or (dif <= 12 * 3600 and youtube._normal(y["titulo"]) == youtube._normal(tw["titulo"]))
+
+
+def candidatos_directo(e, de_twitch, de_youtube):
+    """Lo que se puede pedir con /directo: los VOD de Twitch y, de YouTube, los directos que Twitch ya no
+    guarda. Uno que ya se trabajó cuando estaba en Twitch sigue con su clave (y sus ideas) si se sabe cuál es
+    su copia de YouTube; si no, va como «ytd-<id>», con los tiempos de YouTube."""
+    out = [dict(v, fuente="twitch") for v in de_twitch]
+    copia = {}                                      # id de YouTube → clave de Twitch ya trabajada
+    for k, x in (e.get("vods") or {}).items():
+        if largos.es_largo(k) or youtube.id_directo(k) or not (x.get("titulo") and x.get("segundos")):
+            continue
+        for vid in [t[0] for t in x.get("yt_tramos") or [] if t[1] is not None] + [x.get("yt_directo")]:
+            if vid:
+                copia.setdefault(vid, k)
+    for y in de_youtube:
+        tw = next((c for c in out if c["fuente"] == "twitch" and _mismo_directo(y, c)), None)
+        if tw:                                      # Twitch aún lo tiene: se pide con su id de Twitch
+            tw.setdefault("yt", y["id"])
+            continue
+        k = copia.get(y["id"])
+        if k:
+            x = e["vods"][k]
+            out.append({"id": k, "titulo": x["titulo"], "creado": x.get("creado") or y["creado"],
+                        "segundos": x["segundos"], "juego": x.get("juego", ""), "fuente": "youtube", "yt": y["id"]})
         else:
-            ordenes.mandar(f"⚠️ /directo {pedido}: {motivo}. Twitch guarda estos:\n"
-                           f"{ordenes.lista_directos(info['vods'])}\n"
-                           "Escribe /directo y el número que lleva tras «#», /directo último o /directo 13/12.")
+            out.append({"id": youtube.DIRECTO_YT + y["id"], "titulo": y["titulo"], "creado": y["creado"],
+                        "segundos": y["segundos"], "juego": "", "fuente": "youtube", "yt": y["id"]})
+    return out
+
+
+def _pedido_directo(conf, e, pedido):
+    """/directo N: busca el directo (en Twitch y, si ya lo borró, en YouTube) y lanza el trabajo aparte.
+    Devuelve el vod si hay que procesarlo aquí mismo."""
+    if not pedido:
+        return ""
+    enlace = ordenes.id_de_enlace(pedido)
+    try:
+        de_twitch = twitch.canal(conf["twitch"], n=10)["vods"]
+    except Exception as ex:
+        print(f"[ordenes] /directo: Twitch no contesta ({type(ex).__name__})")
+        de_twitch = None
+    de_youtube = _directos_youtube()
+    if de_twitch is None and de_youtube is None:
+        ordenes.mandar(f"⚠️ /directo {pedido}: ni Twitch ni YouTube contestan ahora. Pídelo otra vez en un rato.")
+        return ""
+    candidatos = candidatos_directo(e, de_twitch or [], de_youtube or [])
+    if enlace and not any(c.get("yt") == enlace for c in candidatos):
+        e["pedido_video"] = pedido                  # no es un directo de Directo con Juan: vídeo de Cacharrear 🔧
+        return ""
+    vod, motivo = ordenes.buscar_directo(pedido, candidatos)
+    if not vod:
+        nota = ("\n(YouTube no ha contestado: solo he mirado en Twitch)" if de_youtube is None else
+                "\n(Twitch no ha contestado: solo he mirado en YouTube)" if de_twitch is None else "")
+        ordenes.mandar(f"⚠️ /directo {pedido}: {motivo}. Los últimos que encuentro (Twitch y YouTube):\n"
+                       f"{ordenes.lista_directos(candidatos)}{nota}\n"
+                       "Escribe /directo y el número que lleva tras «#», /directo último o /directo 13/12.")
+        return ""
+    procesar_vod = ""
+    v = est.entrada(e, vod)
+    for k in ("momentos", "reserva", "siguiente", "error"):   # las ideas de antes se quedan
+        v.pop(k, None)
+    v["intentos"] = 0
+    # Va en un trabajo aparte para que /subir, /cola… no esperen los 30-40 min del análisis.
+    lanzado = lanzar_directo(vod["id"])
+    if lanzado is not False:                        # True, o None si no se sabe (error de red): no duplicar
+        est.marcar(v, "pedido", pedido_en=est.iso(est.ahora()))
+    else:
+        est.marcar(v, "pendiente")
+        procesar_vod = vod["id"]                    # sin poder lanzarlo aparte: aquí mismo
+    de_yt = vod.get("fuente") == "youtube"
+    print(f"[ordenes] /directo: {vod['id']}" + (" (de YouTube)" if de_yt else ""))
+    ordenes.mandar(f"⏳ Me pongo con «{vod['titulo']}»" + (" (Twitch ya lo borró: lo saco de YouTube)" if de_yt else "")
+                   + f". Te mando 5 ideas con sus vídeos en unos {'40-60' if de_yt else '30-40'} min. "
+                   "Mientras, puedes seguir mandando órdenes.")
     return procesar_vod
 
 
@@ -669,7 +760,7 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print, ajustar=None
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
     v = e["vods"][vod_id]
     try:
-        vod, _ = _buscar_vod(conf, vod_id)
+        vod, _ = _buscar_vod(conf, vod_id, e)
     except Exception as ex:                         # Twitch ya no lo tiene (7 días): con lo apuntado basta
         print(f"[ordenes] {vod_id}: Twitch no lo da ({type(ex).__name__}); sigo con lo apuntado")
         vod = {"id": vod_id, "titulo": v.get("titulo", ""), "juego": v.get("juego", ""),
@@ -716,7 +807,7 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print, ajustar=None
         if ok is False and not idea.get("revisado_a_mano"):
             idea["estado"] = "frenada"
             ordenes.mandar(f"⚠️ La {idea['n']} «{idea['titulo']}» la ha frenado el filtro de desnudos: {detalle}.\n"
-                           f"Mírala: {ordenes.enlace_twitch(vod_id, idea['inicio'])}\n"
+                           f"Mírala: {ordenes.enlace(vod_id, idea['inicio'], v)}\n"
                            f"Si está bien, escribe /forzar {idea['n']}")
             est.guardar(e, ruta_estado)
             continue
@@ -761,12 +852,23 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print, ajustar=None
 # --- procesar --------------------------------------------------------------------------
 
 def _alinear_youtube(conf, vod, v, acceso=None):
-    """Busca el vídeo de YouTube del mismo directo y el desfase con Twitch (una vez por directo)."""
+    """Busca el vídeo de YouTube del mismo directo y el desfase con Twitch (una vez por directo). Un directo
+    que solo está en YouTube («ytd-…») ya va en tiempos de YouTube: desfase 0."""
+    yid = youtube.id_directo(vod["id"])
+    if yid:
+        v["yt_tramos"] = [[yid, 0.0, int(vod.get("segundos") or v.get("segundos") or 0)]]
+        v["yt_directo"] = yid
+        return
     if v.get("yt_tramos"):
         return
     try:
-        videos = youtube.videos_del_canal(conf["youtube_canal"])
+        videos = youtube.videos_del_canal(conf["youtube_canal"])      # RSS: lo último, sin gastar cuota
         acceso = acceso or youtube.token_acceso()
+        if not youtube.buscar_directo(vod["titulo"], vod["creado"], videos):
+            # La RSS solo trae las 15 últimas subidas (y los Shorts la llenan): los directos viejos, por la API
+            videos = youtube.directos_del_canal(acceso)
+            if v.get("yt_directo") and not youtube.buscar_directo(vod["titulo"], vod["creado"], videos):
+                videos = [{"id": v["yt_directo"], "titulo": vod["titulo"], "publicado": vod["creado"]}]
         tramos = youtube.alinear_directo(acceso, vod["titulo"], vod["creado"], videos)
     except Exception as ex:                         # sin el enlace exacto, el Short se sube igual
         print(f"[youtube] no pude alinear el directo: {type(ex).__name__}")
@@ -843,7 +945,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         _aviso_proxy(ruta_estado, conf)
     e = est.cargar(ruta_estado)
     modo_ideas = modo == "ronda" and conf.get("modo_shorts", "ideas") == "ideas"
-    vod, _ = _buscar_vod(conf, vod_id)
+    vod, _ = _buscar_vod(conf, vod_id, e)
     clave, perfil = perfiles.para_juego(vod["juego"], vod["titulo"])
     etiqueta = perfiles.etiqueta_juego(vod["juego"], perfil)
     v = est.entrada(e, vod)
@@ -862,7 +964,18 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
     else:
         from . import senales
         _alinear_youtube(conf, vod, v)
-        urls = fuente.urls(conf, vod, v, registro=registro)
+        try:
+            urls = fuente.urls(conf, vod, v, registro=registro)
+        except fuente.FalloFuente as ex:
+            if not youtube.id_directo(vod_id):
+                raise
+            # Directo que Twitch ya borró: sin YouTube no hay de dónde sacarlo. Se avisa claro y no se repite.
+            est.marcar(v, "error", error=f"YouTube: {ex}"[:300])
+            guardar()
+            ordenes.mandar(f"⚠️ No pude bajar «{vod['titulo']}» de YouTube: {ex}. "
+                           + ("Mira que el OMV y el contenedor yt-proxy estén en marcha y vuelve a pedirlo con /directo."
+                              if not fuente.proxy() else "Vuelve a pedirlo con /directo en un rato."))
+            return v
         registro(f"[procesar] vídeo de {urls['fuente']}")
         analisis = senales.analizar(urls["video"], urls["audio"], vod["segundos"], perfil, registro)
         analisis["perfil"] = clave
@@ -931,8 +1044,15 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
             ordenes.mandar(f"🤷 En «{vod['titulo']}» no encuentro momentos nuevos que no te haya propuesto ya.")
             guardar()
             return v
-        ordenes.mandar(ordenes.mensaje_ideas(vod_id, vod["titulo"], nuevas))
-        urls = fuente.urls(conf, vod, v, registro=registro)
+        ordenes.mandar(ordenes.mensaje_ideas(vod_id, vod["titulo"], nuevas, v))
+        try:
+            urls = fuente.urls(conf, vod, v, registro=registro)
+        except Exception as ex:                     # las ideas ya han llegado: van sin vídeos de muestra
+            registro(f"[ideas] sin vídeos de muestra: {type(ex).__name__}: {red.sin_urls(ex)}")
+            ordenes.mandar(f"(No he podido montar los vídeos de muestra: {red.sin_urls(ex)[:120]}. "
+                           "Las ideas valen igual: /subir las monta.)")
+            guardar()
+            return v
         for idea in nuevas:
             archivo = os.path.join(trabajo, "salida", f"idea_{vod_id}_{idea['n']}.mp4")
             try:

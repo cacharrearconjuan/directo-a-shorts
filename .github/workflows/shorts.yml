@@ -9,7 +9,7 @@ on:
         options: [ronda, ordenes, ideas, directo, largo, lote, calendario, prueba, diagnostico, proxy]
         default: ronda
       vod:
-        description: "Prueba, ideas o directo: id del VOD de Twitch (en prueba, vacío = el último terminado)"
+        description: "Prueba, ideas o directo: id del VOD de Twitch, o ytd-<id de YouTube> si Twitch ya lo borró (en prueba, vacío = el último terminado)"
         required: false
         default: ""
       privado:
