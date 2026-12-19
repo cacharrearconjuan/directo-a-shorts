@@ -1148,3 +1148,31 @@ class TestNumerosYFechas(unittest.TestCase):
         with self.assertRaises(o.FechaMal) as c:
             self.pedidos("/subir 192 martes 28 19:00")
         self.assertIn("lunes", str(c.exception))
+
+
+class TestDiaPegado(unittest.TestCase):
+    AHORA = datetime(2026, 12, 19, 3, 53, tzinfo=timezone.utc)
+
+    def estado(self):
+        return {"ideas_vod": "d", "vods": {
+            "d": {"ideas": [{"n": 1, "titulo": "A", "estado": "propuesta"}, {"n": 2, "titulo": "B", "estado": "propuesta"}]},
+            "yt:X": {"ideas": [{"n": 213, "titulo": "Error fantasma", "estado": "propuesta"}]}}}
+
+    def test_numero_que_no_es_idea_pegado_al_dia(self):
+        from shorts import ordenes as o
+        e = self.estado()
+        r = o.atender(e, ["/subir 213 26 Sabado 19:00"], ahora=self.AHORA, programados=[])
+        i = e["vods"]["yt:X"]["ideas"][0]
+        self.assertEqual((i["estado"], i["publicar_en"]), ("en_cola", "2026-12-26T18:00:00Z"), r)
+        self.assertFalse(any("No hay idea" in x for x in r))
+
+    def test_dos_ideas_de_verdad_siguen_siendo_ideas(self):
+        from shorts import ordenes as o
+        e = self.estado()
+        o.atender(e, ["/subir 1 2 sábado 19:00 igual"], ahora=self.AHORA, programados=[])   # (igual: misma hora)
+        self.assertEqual([i["estado"] for i in e["vods"]["d"]["ideas"]], ["en_cola", "en_cola"])
+
+    def test_sabado_19_es_la_hora(self):
+        from shorts import ordenes as o
+        self.assertEqual(o.leer_cuando("sábado 26 19:00", self.AHORA), "2026-12-26T18:00:00Z")
+        self.assertEqual(o.leer_cuando("domingo 20", self.AHORA), "2026-12-20T19:00:00Z")

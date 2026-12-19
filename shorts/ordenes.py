@@ -74,6 +74,13 @@ MESES = {"enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6
          "oct": 10, "nov": 11, "dic": 12}
 
 
+_HORA = re.compile(r"\b\d{1,2}[:.h]\d{2}\b|\b\d{1,2}\s*(?:h|horas?)\b|\ba\s+las?\s+\d{1,2}\b")
+
+
+def _bonito_dia(d):
+    return d.replace("miercoles", "miércoles").replace("sabado", "sábado")
+
+
 def leer_cuando(texto, ahora=None, hora_defecto=(19, 0)):
     """«hoy 19:00», «mañana», «sábado 19h», «20/12 21:30», «el 20 a las 19:00», «2 de enero 19:00»,
     «sábado a las 7 de la tarde», «ya» → ISO en UTC, o None = ahora mismo. Hora de España."""
@@ -85,7 +92,17 @@ def leer_cuando(texto, ahora=None, hora_defecto=(19, 0)):
     dia, resto = None, t
     m = re.search(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b", resto)
     m_mes = re.search(r"\b(\d{1,2})\s+(?:de\s+)?(" + "|".join(sorted(MESES, key=len, reverse=True)) + r")\b\.?", resto)
-    m_el = re.search(r"\b(?:el|dia|" + "|".join(DIAS) + r")\s+(\d{1,2})\b(?!\s*(?:[:.h]\d|h\b|horas?\b|/))", resto)
+    sem = "|".join(DIAS)
+    no_hora = r"(?!\s*(?:[:.h]\d|h\b|horas?\b|/))"
+    # «26 sábado», «el 26», «el sábado 26», «sábado día 26»: el número es el día del mes
+    m_dia = (re.search(r"\b(\d{1,2})\s+(?:de\s+)?(" + sem + r")\b", resto)
+             or re.search(r"\b(?:el|dia)\s+(?:(" + sem + r")\s+)?(?:dia\s+)?(\d{1,2})\b" + no_hora, resto)
+             or re.search(r"\b(" + sem + r")\s+dia\s+(\d{1,2})\b" + no_hora, resto))
+    if not m_dia:
+        # «sábado 26 19:00»: también es el día… pero solo si la hora va aparte («sábado 19» es a las 19:00)
+        m_sem = re.search(r"\b(" + sem + r")\s+(\d{1,2})\b" + no_hora, resto)
+        if m_sem and _HORA.search(resto[:m_sem.start()] + " " + resto[m_sem.end():]):
+            m_dia = m_sem
     try:
         if m:
             anio = int(m.group(3)) if m.group(3) else None
@@ -99,18 +116,18 @@ def leer_cuando(texto, ahora=None, hora_defecto=(19, 0)):
             if dia < ahora.date() - timedelta(days=1):
                 dia = dia.replace(year=dia.year + 1)
             resto = resto[:m_mes.start()] + " " + resto[m_mes.end():]
-        elif m_el:
-            n = int(m_el.group(1))
+        elif m_dia:
+            grupos = [g for g in m_dia.groups() if g]
+            n = int(next(g for g in grupos if g.isdigit()))
+            dicho = next((g for g in grupos if not g.isdigit()), None)
             dia = datetime(ahora.year, ahora.month, n).date() if n >= ahora.day else None
             if dia is None:                                          # «el 3» escrito el 28: el mes que viene
                 mes, anio = (1, ahora.year + 1) if ahora.month == 12 else (ahora.month + 1, ahora.year)
                 dia = datetime(anio, mes, n).date()
-            dicho = next((d for d in DIAS if re.match(r"\b" + d + r"\b", m_el.group(0))), None)
             if dicho and DIAS[dicho] != dia.weekday():           # «lunes 29» y el 29 es martes: mejor preguntar
                 real = next(d for d, k in DIAS.items() if k == dia.weekday())
-                raise FechaMal(f"el {n} es {real.replace('miercoles', 'miércoles').replace('sabado', 'sábado')}, "
-                               f"no {dicho.replace('miercoles', 'miércoles').replace('sabado', 'sábado')}")
-            resto = resto[:m_el.start()] + " " + resto[m_el.end():]
+                raise FechaMal(f"el {n} es {_bonito_dia(real)}, no {_bonito_dia(dicho)}")
+            resto = resto[:m_dia.start()] + " " + resto[m_dia.end():]
     except FechaMal:
         raise
     except ValueError:
@@ -606,6 +623,10 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
                 i["titulo"] = titulo_nuevo
                 respuestas.append(f"✏️ Título de la {n}: «{titulo_nuevo}»")
         for nums, cuando_txt in datos:
+            # «/subir 213 26 sábado 19:00»: el 26 no es una idea, es el día (va pegado al día de la semana)
+            if (len(nums) > 1 and nums[-1] <= 31 and nums[-1] not in ideas
+                    and re.match(r"\s*(?:" + "|".join(DIAS) + r")\b", _sin_tildes(cuando_txt))):
+                nums, cuando_txt = nums[:-1], f"{nums[-1]} {cuando_txt}"
             if not cuando_txt.strip():
                 # Sin fecha no se publica nada al momento por despiste: hay que decirlo («ya»)
                 respuestas.append(f"⚠️ ¿Cuándo? Escribe por ejemplo /subir {nums[0]} sábado 19:00, o "
