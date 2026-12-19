@@ -187,7 +187,7 @@ def leer_ordenes(conf, ruta_estado):
         print(f"[largos] fallo: {type(ex).__name__}: {ex}")
     est.guardar(e, ruta_estado)
     vod_id, cola = ordenes.en_cola(e, _vod_para_analisis(e))
-    salida_github("montar", "si" if ordenes.vods_en_cola(e) else "no")
+    salida_github("montar", "si" if ordenes.vods_en_cola(e) or ordenes.tiktok_pendientes(e) else "no")
     salida_github("vod", vod_id or "")
     salida_github("procesar", procesar_vod)
 
@@ -380,10 +380,12 @@ def _videos_largos(e):
                     motivo = "ese vídeo no es público (lo de aquí acaba en registros públicos: solo públicos)"
                 elif info and info.get("emision", "none") != "none":
                     motivo = "ese vídeo aún no ha salido (estreno o directo por empezar)"
-                elif info and (info.get("directo") or info["segundos"] <= 180):
-                    motivo = "es un directo o un Short; los Shorts salen de vídeos largos"
+                elif info and info.get("canal") and info["canal"] != youtube.canal_del_token(token)[0]:
+                    motivo = "ese vídeo no es de Cacharrear con Juan"
+                elif info and info["segundos"] <= 180:
+                    motivo = "es un Short; las ideas salen de vídeos largos"
                 elif info:
-                    elegido = info
+                    elegido = info          # (también un estreno o un directo largo del canal: se ha pedido)
             if not elegido:
                 ordenes.mandar(f"⚠️ /video: {motivo}.")
             elif largos.en_marcha(e, elegido["id"]):
@@ -744,6 +746,10 @@ def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
             for idea in cola:
                 _fallo_idea(idea, "preparar", f"{type(ex).__name__}: {str(ex)[:120]}")
             est.guardar(e, ruta_estado)
+    try:                                            # vídeo y texto para TikTok de lo pedido con /tiktok
+        largos.paquetes_tiktok(conf, ruta_estado, trabajo, registro)
+    except Exception as ex:
+        print(f"[tiktok] fallo: {type(ex).__name__}: {red.sin_urls(ex)}")
 
 
 def _fallo_idea(idea, que, detalle):

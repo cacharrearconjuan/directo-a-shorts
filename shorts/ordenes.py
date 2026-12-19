@@ -13,10 +13,12 @@ y lee lo que se publica allí):
   /personaje Halifax: el jefe del muelle        enseña un nombre para los títulos
   /ideas                                       vuelve a mandar la lista
   /directo 20                                  saca ideas del directo #20 (de Twitch o, si ya lo borró, de YouTube)
+  /tiktok 171 · /tiktok todos                  manda el vídeo y el texto para TikTok de un Short 🔧 ya programado
   /ayuda
 
 Lo que acepta y lo que descarta queda en estado.json («gustos») y se le pasa a la IA en los
-directos siguientes. Solo se atienden mensajes del chat de TELEGRAM_CHAT_ID.
+directos siguientes. Solo se atienden mensajes del chat de TELEGRAM_CHAT_ID y, en un grupo, solo los de
+sus administradores.
 """
 import os
 import re
@@ -47,7 +49,9 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "ese directo\n"
          "   (Twitch borra los directos a los 7 días: los más viejos los saco de YouTube)\n"
          "/video <enlace> (o /cacharrea <enlace>) — 5 ideas de un vídeo de Cacharrear con Juan 🔧 · "
-         "/video último — el último que subiste")
+         "/video último — el último que subiste\n"
+         "/tiktok 171 · /tiktok todos — el vídeo y el texto para TikTok de un Short 🔧 ya programado "
+         "(los nuevos te llegan solos al programarlos)")
 
 
 def _sin_tildes(t):
@@ -334,6 +338,9 @@ def interpretar(texto):
     if orden in ("calendario", "dias", "huecos"):
         m_d = re.search(r"\d+", resto)
         return "calendario", max(3, min(31, int(m_d.group()))) if m_d else 14
+    if orden == "tiktok":
+        nums = numeros(resto)[0]
+        return "tiktok", nums or "todos"
     if orden in ("cancelar", "quitar"):
         nums = numeros(resto)[0]
         if not nums:
@@ -373,15 +380,19 @@ def _api(metodo, datos=None, timeout=30, token=None):
                      timeout=timeout)
 
 
-def mandar(texto):
+def mandar(texto, html=False):
+    """Manda un mensaje al chat. Con html=True, el texto va en HTML (p. ej. un <pre> que se copia de un toque)."""
     if not (os.environ.get("TELEGRAM_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")):
         print("[telegram] sin TELEGRAM_TOKEN/TELEGRAM_CHAT_ID; no se manda:\n" + texto)
         return False
     ok = True
     for i in range(0, len(texto), 3900):                     # Telegram corta en 4096
         for intento in range(3):                             # cortes de red sueltos (ConnectionReset…)
-            r = _api("sendMessage", {"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": texto[i:i + 3900],
-                                     "disable_web_page_preview": True})
+            datos = {"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": texto[i:i + 3900],
+                     "disable_web_page_preview": True}
+            if html:
+                datos["parse_mode"] = "HTML"
+            r = _api("sendMessage", datos)
             if r.ok or (r.status and r.status < 500 and r.status != 429):
                 break
             import time
@@ -392,23 +403,26 @@ def mandar(texto):
     return ok
 
 
-def mandar_video(ruta, texto):
-    """Manda una versión ligera del Short (para verlo en el móvil antes de decidir)."""
+def mandar_video(ruta, texto, ligero=True):
+    """Manda el Short al chat: por defecto una versión ligera (para verlo en el móvil antes de decidir); con
+    ligero=False, el archivo tal cual (para subirlo a TikTok; tiene que caber en los 50 MB de los bots)."""
     import subprocess
     import tempfile
     chat, token = os.environ.get("TELEGRAM_CHAT_ID", ""), token_ordenes() or os.environ.get("TELEGRAM_TOKEN", "")
     if not (chat and token and os.path.exists(ruta)):
         return False
-    ligero = os.path.join(tempfile.mkdtemp(prefix="tg_"), "previa.mp4")
+    previa = os.path.join(tempfile.mkdtemp(prefix="tg_"), "previa.mp4")
+    envio = previa if ligero else ruta
     try:
-        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", ruta, "-vf", "scale=540:-2",
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "30", "-c:a", "aac", "-b:a", "96k",
-                        "-movflags", "+faststart", ligero], capture_output=True, timeout=600, check=True)
-        p = subprocess.run(["curl", "-sS", "-m", "300", "-o", "/dev/null", "-w", "%{http_code}",
+        if ligero:
+            subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", ruta, "-vf", "scale=540:-2",
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "30", "-c:a", "aac", "-b:a", "96k",
+                            "-movflags", "+faststart", previa], capture_output=True, timeout=600, check=True)
+        p = subprocess.run(["curl", "-sS", "-m", "600", "-o", "/dev/null", "-w", "%{http_code}",
                             "--form-string", f"chat_id={chat}", "--form-string", f"caption={texto[:1000]}",
-                            "--form-string", "supports_streaming=true", "-F", f"video=@{ligero};type=video/mp4",
+                            "--form-string", "supports_streaming=true", "-F", f"video=@{envio};type=video/mp4",
                             f"https://api.telegram.org/bot{token}/sendVideo"],
-                           capture_output=True, text=True, timeout=330)
+                           capture_output=True, text=True, timeout=630)
         ok = p.stdout.strip() == "200"
         if not ok:
             print(f"[telegram] el vídeo no se pudo mandar (HTTP {p.stdout.strip() or '?'})")
@@ -418,13 +432,28 @@ def mandar_video(ruta, texto):
         return False
     finally:
         try:
-            os.remove(ligero)
+            os.remove(previa)
         except OSError:
             pass
 
 
+def _administradores(chat):
+    """Ids de los administradores del chat, o None si Telegram no los da (entonces no se filtra)."""
+    r = _api("getChatAdministrators", {"chat_id": chat}, token=token_ordenes())
+    try:
+        j = r.json() if r.ok else {}
+    except ValueError:
+        j = {}
+    if not j.get("ok"):
+        print(f"[ordenes] no pude leer los administradores del grupo ({r.status}); acepto las órdenes")
+        return None
+    return {str((m.get("user") or {}).get("id")) for m in j.get("result") or []}
+
+
 def mensajes_nuevos(offset):
-    """(mensajes del chat configurado, offset siguiente). Solo texto que empieza por «/»."""
+    """(mensajes del chat configurado, offset siguiente). Solo texto que empieza por «/». En un grupo, solo
+    los de sus administradores (o los que un administrador manda en nombre del grupo); en un canal solo
+    pueden escribir los administradores."""
     if not token_ordenes():
         raise RuntimeError("falta TELEGRAM_ORDENES_TOKEN (un bot propio para las órdenes)")
     r = _api("getUpdates", {"offset": offset, "timeout": 0, "allowed_updates": ["channel_post", "message"]},
@@ -436,7 +465,7 @@ def mensajes_nuevos(offset):
     if not j.get("ok"):
         raise RuntimeError(f"getUpdates falló ({r.status}: {r.texto[:200]})")
     chat = str(os.environ.get("TELEGRAM_CHAT_ID", "")).strip()
-    out, siguiente = [], offset
+    out, siguiente, admins, ajenos = [], offset, "sin leer", 0
     for u in j.get("result") or []:
         siguiente = max(siguiente, int(u["update_id"]) + 1)
         msg = u.get("channel_post") or u.get("message") or {}
@@ -450,8 +479,19 @@ def mensajes_nuevos(offset):
                      token=token_ordenes())
             continue
         texto = msg.get("text") or ""
-        if texto.startswith("/"):
-            out.append(texto)
+        if not texto.startswith("/"):
+            continue
+        if u.get("message") and str((msg.get("sender_chat") or {}).get("id")) != chat:
+            if admins == "sin leer":
+                admins = _administradores(chat)
+            if admins is not None and str((msg.get("from") or {}).get("id")) not in admins:
+                ajenos += 1
+                continue
+        out.append(texto)
+    if ajenos:
+        print(f"[ordenes] {ajenos} orden(es) de quien no es administrador del grupo: no se atienden")
+        _api("sendMessage", {"chat_id": chat, "text": "⚠️ Solo los administradores del grupo pueden darme órdenes."},
+             token=token_ordenes())
     return out, siguiente
 
 
@@ -950,6 +990,8 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
         else:
             i["titulo"] = titulo
             respuestas.append(f"✏️ Título de la {n}: «{titulo}»")
+    elif orden == "tiktok":
+        respuestas.append(pedir_tiktok(e, datos, idea, ahora))
     elif orden == "cancelar":
         for n in datos:
             i = idea(n)
@@ -972,6 +1014,57 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
                 respuestas.append(f"⏳ La {n} va adelante aunque el filtro avisó.")
             elif i:
                 i["revisado_a_mano"] = True
+
+
+def pedir_tiktok(e, datos, idea=None, ahora=None):
+    """/tiktok N… o /tiktok todos: marca Shorts de Cacharrear con Juan ya subidos o programados para que el
+    bot vuelva a montarlos y mande el vídeo y el texto para TikTok. Devuelve la respuesta."""
+    ahora = ahora or est.ahora()
+    if datos == "todos":
+        elegidas = []
+        for k, v in (e.get("vods") or {}).items():
+            if not str(k).startswith("yt:"):
+                continue
+            for i in v.get("ideas") or []:
+                sale = est.fecha(i.get("publicar_en"))
+                if i.get("estado") == "programada" and sale and sale > ahora and i.get("tiktok") not in ("mandado", "pedido"):
+                    elegidas.append(i)
+        if not elegidas:
+            return "🎵 No hay Shorts de Cacharrear con Juan programados que falten por mandar para TikTok."
+        for i in elegidas:
+            i.update(tiktok="pedido", tiktok_fallos=0)
+            i.pop("tiktok_reintentar", None)
+        nums = ", ".join(str(i["n"]) for i in sorted(elegidas, key=lambda i: i.get("publicar_en") or ""))
+        return (f"🎵 Te preparo para TikTok {len(elegidas)} Short(s): {nums}. Te van llegando en las próximas vueltas, "
+                "primero los que salen antes.")
+    lineas = []
+    for n in datos:
+        i = idea(n) if idea else None
+        if not i:
+            continue
+        if n <= 100:
+            lineas.append(f"ℹ️ La {n} es de Directo con Juan: lo de TikTok es para los Shorts de Cacharrear con Juan 🔧.")
+        elif i.get("estado") not in ("programada", "subida"):
+            lineas.append(f"ℹ️ La {n} aún no está subida: cuando la subas con /subir te llega sola para TikTok.")
+        else:
+            i.update(tiktok="pedido", tiktok_fallos=0)
+            i.pop("tiktok_reintentar", None)
+            lineas.append(f"🎵 Te preparo para TikTok la {n} «{i['titulo']}». Llega en unos minutos.")
+    return "\n".join(lineas) or "ℹ️ No he encontrado esas ideas."
+
+
+def tiktok_pendientes(e, ahora=None):
+    """[(clave, idea)] de Shorts de Cacharrear con Juan pedidos para TikTok, los que salen antes primero."""
+    ahora = ahora or est.ahora()
+    out = []
+    for k, v in (e.get("vods") or {}).items():
+        if not str(k).startswith("yt:"):
+            continue
+        for i in v.get("ideas") or []:
+            r = est.fecha(i.get("tiktok_reintentar"))
+            if i.get("tiktok") == "pedido" and i.get("youtube") and (r is None or r <= ahora):
+                out.append((k, i))
+    return sorted(out, key=lambda ki: ki[1].get("publicar_en") or "")
 
 
 def _lista(i):

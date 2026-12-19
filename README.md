@@ -184,9 +184,11 @@ Se contesta en el mismo canal:
 | `/titulo 3 Nuevo título` | cambia el título antes de subir |
 | `/forzar 3` | sube una idea que frenó el filtro de desnudos (después de verla) |
 | `/directo 20` | saca ideas del directo #20 (si Twitch aún lo guarda) y las manda con sus vídeos. Va en un trabajo aparte: mientras, las demás órdenes se siguen atendiendo. Si ya tenía ideas, se quedan con su número y las nuevas siguen la cuenta |
+| `/tiktok 171` · `/tiktok todos` | vuelve a montar un Short de Cacharrear con Juan ya programado (o todos los que faltan) y manda el vídeo y el texto para TikTok. Los nuevos llegan solos al programarlos |
 | `/ideas` · `/ayuda` | vuelve a mandar la lista · ayuda |
 
-Las órdenes se leen al final de cada ronda (y con «Run workflow › ordenes»). Avisos automáticos al
+Las órdenes se leen al final de cada ronda (y con «Run workflow › ordenes»). En un grupo solo se atienden
+las de sus administradores (el bot se lo pregunta a Telegram; no hace falta ningún secreto más). Avisos automáticos al
 canal: si cron-job.org lleva más de 90 min sin lanzar rondas, si YouTube rechaza o restringe un Short
 (p. ej. por Content ID) y si el permiso de YouTube está a punto de caducar. El estado guarda historial
 en la rama `estado`, y si dos trabajos lo guardan a la vez se mezcla (`herramientas/mezclar.py`). Hace falta un bot
@@ -195,3 +197,16 @@ en la rama `estado`, y si dos trabajos lo guardan a la vez se mezcla (`herramien
 dos programas leyendo con el mismo token se quitan los mensajes. Para volver a subir solo, sin
 preguntar: `"modo_shorts": "auto"` en `config.json`. Twitch guarda los directos 7 días: después ya
 no se pueden montar.
+
+## TikTok (sin API, 0 €)
+
+Cada vez que se programa un Short de Cacharrear con Juan, el bot manda al grupo el vídeo (como mucho 48 MB, el
+tope de los bots de Telegram es 50) y el texto para TikTok en un bloque que se copia de un toque: título, gancho,
+«Vídeo completo paso a paso en YouTube (Cacharrear con Juan) — enlace en mi perfil» y 5 hashtags. Sin enlace en
+el texto: en TikTok no se puede pulsar. Si el Short habla de PKG, piratería, IPTV y similares, avisa (⛔); si habla
+de exploits o jailbreak, pide cuidado (⚠️). Juan lo programa en TikTok Studio a la misma hora (hasta 10 días antes)
+o lo sube a esa hora desde el móvil. Se apaga con `"tiktok": {"activo": false}` en `config.json`.
+
+No se usa la API de TikTok: no aprueba apps de uso personal ni para copiar contenido de otras plataformas, y
+sin su auditoría solo publica en privado.
+

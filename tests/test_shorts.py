@@ -1686,3 +1686,265 @@ class TestDirectosConRestriccionDeEdad(ConRed):
                 fuente.urls({}, {"id": "ytd-" + YT17}, {"yt_tramos": [[YT17, 0.0, 7805]]})
         self.assertIn("restricción de edad", str(cm.exception))
         self.assertNotIn("cookies", str(cm.exception))
+
+
+# --- TikTok sin API (fase 1) y lo de la auditoría de Gemini (19-dic) ---------------------------
+
+def _idea_tiktok(n=192, titulo="Instalar Juego + Update PKG a la vez desde NAS en PS5 🎮", **extra):
+    return dict({"n": n, "titulo": titulo, "gancho": "El gestor detecta la base y la actualización y las instala seguidas.",
+                 "estado": "programada", "youtube": "KmjeTfZbg0o", "trozos": [[10.0, 74.0]], "inicio": 10.0,
+                 "fin": 74.0}, **extra)
+
+
+class TestTikTok(unittest.TestCase):
+    AHORA = datetime(2026, 12, 19, 17, 0, tzinfo=timezone.utc)
+
+    def test_texto_sin_enlace_y_con_hashtags(self):
+        from shorts import tiktok
+        t = tiktok.texto(_idea_tiktok(), {"titulo": "PS5 PKG MANAGER: Cómo instalar PKG por navegador"})
+        self.assertNotIn("http", t)
+        self.assertNotIn("youtu", t.lower().replace("youtube (cacharrear", ""))
+        self.assertIn("enlace en mi perfil", t)
+        tags = t.splitlines()[-1].split()
+        self.assertLessEqual(len(tags), 5)
+        self.assertEqual(tags[:2], ["#ps5", "#homelab"])                  # PS5 y NAS
+        self.assertEqual(tags[-2:], ["#tecnologia", "#cacharrearconjuan"])
+        self.assertIn("El gestor detecta", t)
+
+    def test_palabras_delicadas(self):
+        from shorts import tiktok
+        self.assertEqual(tiktok.delicadas("Instalar Juego + Update PKG a la vez"), (["pkg"], []))
+        self.assertEqual(tiktok.delicadas("⚠️ AVISO CRÍTICO: tu PS5 se actualiza sola si instalas FPKG"), (["fpkg"], []))
+        self.assertEqual(tiktok.delicadas("Internet actualiza YouTube y rompe el Exploit"), ([], ["exploit"]))
+        self.assertEqual(tiktok.delicadas("⚙️ DNS de prueba: cómo saber si tu router bloquea"), ([], []))
+
+    def test_cuando_subirlo(self):
+        from shorts import tiktok
+        self.assertIn("Prográmalo en TikTok a esa hora", tiktok.cuando({"publicar_en": "2026-12-20T16:00:00Z"}, self.AHORA))
+        self.assertIn("domingo 20/12 a las 17:00", tiktok.cuando({"publicar_en": "2026-12-20T16:00:00Z"}, self.AHORA))
+        lejos = tiktok.cuando({"publicar_en": "2027-01-05T18:00:00Z"}, self.AHORA)
+        self.assertIn("a partir del sábado 26/12", lejos)
+        self.assertIn("Ya está en YouTube", tiktok.cuando({"publicar_en": "2026-12-19T10:00:00Z"}, self.AHORA))
+        self.assertIn("Ya está en YouTube", tiktok.cuando({}, self.AHORA))
+
+    def test_cabe_en_telegram(self):
+        import subprocess
+        from shorts import tiktok
+        d = tempfile.mkdtemp()
+        grande = os.path.join(d, "g.mp4")
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=540x960:rate=30",
+                        "-f", "lavfi", "-i", "sine=frequency=440", "-t", "4", "-c:v", "libx264", "-b:v", "6M",
+                        "-c:a", "aac", "-shortest", grande], check=True, timeout=120)
+        self.assertGreater(os.path.getsize(grande), 0.6 * 1024 * 1024)
+        self.assertEqual(tiktok.para_telegram(grande, tope_mb=10), grande)      # cabe: tal cual
+        chico = tiktok.para_telegram(grande, tope_mb=0.6)
+        self.assertNotEqual(chico, grande)
+        self.assertLessEqual(os.path.getsize(chico), 0.6 * 1024 * 1024)
+        self.assertAlmostEqual(tiktok._duracion(chico), 4.0, delta=0.3)
+
+    def test_mandar_video_y_texto_copiable(self):
+        from shorts import ordenes as o, tiktok
+        videos, textos = [], []
+        archivo = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False).name
+        with mock.patch.object(o, "mandar_video", lambda ruta, texto, ligero=True: videos.append((ruta, texto, ligero)) or True), \
+                mock.patch.object(o, "mandar", lambda texto, html=False: textos.append((texto, html)) or True):
+            self.assertTrue(tiktok.mandar(archivo, _idea_tiktok(publicar_en="2026-12-28T18:00:00Z"), ahora=self.AHORA))
+        ruta, pie, ligero = videos[0]
+        self.assertEqual((ruta, ligero), (archivo, False))                   # tal cual, sin bajarle la calidad
+        self.assertIn("🎵 Para TikTok · 192.", pie)
+        self.assertIn("lunes 28/12 a las 19:00", pie)
+        self.assertIn("⛔", pie)                                              # habla de PKG
+        texto, es_html = textos[0]
+        self.assertTrue(es_html and texto.startswith("<pre>") and texto.endswith("</pre>"))
+        self.assertNotIn("http", texto)
+
+    def test_apuntar(self):
+        from shorts import ordenes as o, tiktok
+        i, avisos = _idea_tiktok(), []
+        with mock.patch.object(o, "mandar", avisos.append):
+            tiktok.apuntar(i, False)
+            self.assertEqual((i["tiktok"], i["tiktok_fallos"]), ("pedido", 1))
+            tiktok.apuntar(i, False)
+            tiktok.apuntar(i, False)
+        self.assertEqual(i["tiktok"], "fallo")
+        self.assertIn("/tiktok 192", avisos[0])
+        tiktok.apuntar(i, True)
+        self.assertEqual(i["tiktok"], "mandado")
+        self.assertNotIn("tiktok_fallos", i)
+
+
+class TestTikTokOrdenes(unittest.TestCase):
+    AHORA = datetime(2026, 12, 19, 17, 0, tzinfo=timezone.utc)
+
+    def estado(self):
+        return {"vods": {
+            "yt:HTYCXKcycYM": {"titulo": "Vídeo A", "ideas": [
+                _idea_tiktok(171, "⚙️ DNS de prueba", publicar_en="2026-12-20T16:00:00Z", youtube="Ya8Hd3WIml0"),
+                _idea_tiktok(172, "Otra", publicar_en="2026-12-22T18:00:00Z", youtube="v172", tiktok="mandado"),
+                dict(_idea_tiktok(174, "Sin subir"), estado="propuesta", youtube=None)]},
+            "yt:3vFmtU2TPR0": {"titulo": "Vídeo B", "ideas": [
+                _idea_tiktok(192, publicar_en="2026-12-28T18:00:00Z"),
+                _idea_tiktok(193, "Ya salió", publicar_en="2026-12-18T18:00:00Z", youtube="v193")]},
+            "2957478836": {"titulo": "GTA 6 #21", "ideas": [dict(_idea_tiktok(3, "Me infiltro"), youtube="v3")]}}}
+
+    def test_interpretar(self):
+        from shorts import ordenes as o
+        self.assertEqual(o.interpretar("/tiktok 171"), ("tiktok", [171]))
+        self.assertEqual(o.interpretar("/tiktok 171 y 192"), ("tiktok", [171, 192]))
+        self.assertEqual(o.interpretar("/tiktok"), ("tiktok", "todos"))
+        self.assertEqual(o.interpretar("/tiktok todos"), ("tiktok", "todos"))
+
+    def test_todos_y_numeros(self):
+        from shorts import ordenes as o
+        e = self.estado()
+        r = o.atender(e, ["/tiktok todos"], ahora=self.AHORA)
+        self.assertIn("2 Short(s): 171, 192", r[0])                      # ni la ya mandada ni la ya publicada
+        self.assertEqual([i["n"] for _, i in o.tiktok_pendientes(e, self.AHORA)], [171, 192])
+        r = o.atender(e, ["/tiktok 174", "/tiktok 3", "/tiktok 193"], ahora=self.AHORA)
+        self.assertIn("aún no está subida", r[0])
+        self.assertIn("Directo con Juan", r[1])
+        self.assertIn("Te preparo para TikTok la 193", r[2])                # una ya publicada, si se pide por número
+        self.assertTrue(o.atender(self.estado(), ["/tiktok"], ahora=self.AHORA)[0].startswith("🎵 Te preparo para TikTok 2"))
+
+    def test_reintento_espera(self):
+        from shorts import ordenes as o
+        e = self.estado()
+        i = e["vods"]["yt:HTYCXKcycYM"]["ideas"][0]
+        i.update(tiktok="pedido", tiktok_reintentar="2026-12-19T17:30:00Z")
+        self.assertEqual(o.tiktok_pendientes(e, self.AHORA), [])
+        self.assertEqual(len(o.tiktok_pendientes(e, self.AHORA + timedelta(minutes=31))), 1)
+
+
+class TestTikTokRonda(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.ruta = os.path.join(self.tmp, "estado.json")
+
+    def _montar(self, yt_id, idea, analisis, archivo, registro=print):
+        os.makedirs(os.path.dirname(archivo), exist_ok=True)
+        with open(archivo, "wb") as f:
+            f.write(b"mp4")
+
+    def test_paquetes_por_ronda(self):
+        from shorts import largos, tiktok
+        e = {"vods": {"yt:3vFmtU2TPR0": {"titulo": "B", "youtube_largo": "3vFmtU2TPR0", "ideas": [
+            _idea_tiktok(192, publicar_en="2026-12-28T18:00:00Z", tiktok="pedido"),
+            _idea_tiktok(191, "Antes", publicar_en="2026-12-24T18:00:00Z", tiktok="pedido", youtube="v191")]}}}
+        est.guardar(e, self.ruta)
+        mandados = []
+        with mock.patch.object(largos, "_subtitulos", lambda *a, **k: {"subtitulos": [[0, 1, "hola"]]}), \
+                mock.patch.object(largos, "_montar_idea", self._montar), \
+                mock.patch.object(tiktok, "mandar", lambda archivo, idea, v=None, tope=48: mandados.append(idea["n"]) or True):
+            largos.paquetes_tiktok({"tiktok": {"activo": True, "max_por_ronda": 1}}, self.ruta, self.tmp)
+        self.assertEqual(mandados, [191])                                  # la que sale antes; una por vuelta
+        ideas = {i["n"]: i for i in est.cargar(self.ruta)["vods"]["yt:3vFmtU2TPR0"]["ideas"]}
+        self.assertEqual((ideas[191]["tiktok"], ideas[192]["tiktok"]), ("mandado", "pedido"))
+
+    def test_tras_programar_llega_solo(self):
+        from shorts import largos, ordenes as o, tiktok
+        idea = dict(_idea_tiktok(192, publicar_en="2026-12-28T18:00:00Z"), estado="en_cola", youtube=None)
+        e = {"vods": {"yt:3vFmtU2TPR0": {"titulo": "B", "youtube_largo": "3vFmtU2TPR0", "segundos": 600, "ideas": [idea]}}}
+        est.guardar(e, self.ruta)
+        paquetes = []
+        with mock.patch.object(largos, "_subtitulos", lambda *a, **k: {"subtitulos": [[0, 1, "hola"]]}), \
+                mock.patch.object(largos, "_montar_idea", self._montar), \
+                mock.patch.object(largos, "acceso", lambda: "tok"), \
+                mock.patch.object(youtube, "subidas_recientes", lambda *a, **k: {}), \
+                mock.patch.object(youtube, "subir", lambda token, archivo, meta: "nuevoVid123"), \
+                mock.patch.object(o, "mandar", lambda *a, **k: True), \
+                mock.patch.object(tiktok, "mandar", lambda archivo, idea, v=None, tope=48: paquetes.append(idea["n"]) or True):
+            largos.montar({"tiktok": {"activo": True}}, self.ruta, self.tmp, "yt:3vFmtU2TPR0", fallo=lambda *a: None)
+            largos.montar({"tiktok": {"activo": False}}, self.ruta, self.tmp, "yt:3vFmtU2TPR0", fallo=lambda *a: None)
+        guardada = est.cargar(self.ruta)["vods"]["yt:3vFmtU2TPR0"]["ideas"][0]
+        self.assertEqual((guardada["estado"], guardada["youtube"], guardada["tiktok"]), ("programada", "nuevoVid123", "mandado"))
+        self.assertEqual(paquetes, [192])
+
+
+class TestSoloAdministradores(unittest.TestCase):
+    def _updates(self, admins_ok=True):
+        def api(metodo, datos=None, timeout=30, token=None):
+            self.llamadas.append((metodo, datos))
+            if metodo == "getUpdates":
+                return resp(200, {"ok": True, "result": [
+                    {"update_id": 1, "message": {"chat": {"id": -100}, "from": {"id": 11}, "text": "/subir 1 ya"}},
+                    {"update_id": 2, "message": {"chat": {"id": -100}, "from": {"id": 22}, "text": "/no 3 feo"}},
+                    {"update_id": 3, "message": {"chat": {"id": -100}, "from": {"id": 1087968824},
+                                                 "sender_chat": {"id": -100}, "text": "/cola"}},
+                    {"update_id": 4, "message": {"chat": {"id": -100}, "from": {"id": 22}, "text": "hola"}},
+                    {"update_id": 5, "channel_post": {"chat": {"id": -100}, "text": "/ideas"}},
+                    {"update_id": 6, "message": {"chat": {"id": 555}, "from": {"id": 22}, "text": "/vincular"}}]})
+            if metodo == "getChatAdministrators":
+                return resp(200, {"ok": True, "result": [{"user": {"id": 11}}]}) if admins_ok else resp(500, {"ok": False})
+            return resp(200, {"ok": True})
+        return api
+
+    def setUp(self):
+        self.llamadas = []
+
+    def test_solo_los_administradores(self):
+        from shorts import ordenes as o
+        with mock.patch.object(o, "_api", self._updates()), \
+                mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "t", "TELEGRAM_CHAT_ID": "-100"}):
+            textos, siguiente = o.mensajes_nuevos(0)
+        self.assertEqual(textos, ["/subir 1 ya", "/cola", "/ideas"])
+        self.assertEqual(siguiente, 7)
+        avisos = [d for m, d in self.llamadas if m == "sendMessage"]
+        self.assertTrue(any("administradores" in d["text"] and d["chat_id"] == "-100" for d in avisos))
+        self.assertTrue(any(d["chat_id"] == "555" for d in avisos))           # /vincular sigue contestando allí
+
+    def test_si_telegram_no_da_la_lista_no_se_pierde_nada(self):
+        from shorts import ordenes as o
+        with mock.patch.object(o, "_api", self._updates(admins_ok=False)), \
+                mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "t", "TELEGRAM_CHAT_ID": "-100"}):
+            textos, _ = o.mensajes_nuevos(0)
+        self.assertEqual(textos, ["/subir 1 ya", "/no 3 feo", "/cola", "/ideas"])
+
+
+class TestVideoDelCanal(unittest.TestCase):
+    def _pedir(self, info):
+        from shorts import largos, ordenes as o
+        e = {"vods": {}, "pedido_video": "https://youtu.be/AbCdEfGhIjK",
+             "latido": {"principal": est.iso(est.ahora())}}
+        mandados, lanzados = [], []
+        with mock.patch.object(largos, "credenciales", lambda: {"x": 1}), \
+                mock.patch.object(largos, "acceso", lambda: "tok"), \
+                mock.patch.object(largos, "info_video", lambda token, vid: dict(info, id=vid)), \
+                mock.patch.object(youtube, "canal_del_token", lambda token: ("UCprincipal", "Cacharrear con Juan")), \
+                mock.patch.object(largos, "en_marcha", lambda e, vid: False), \
+                mock.patch.object(principal, "_lanzar_largo", lambda e, video, aviso: lanzados.append(video["id"]) or True), \
+                mock.patch.object(o, "mandar", mandados.append):
+            principal._videos_largos(e)
+        return mandados, lanzados
+
+    def test_de_otro_canal_no(self):
+        mandados, lanzados = self._pedir({"titulo": "GTA 6 #17", "segundos": 7800, "directo": True, "privacidad": "public",
+                                          "emision": "none", "canal": "UCdirecto"})
+        self.assertEqual(lanzados, [])
+        self.assertIn("no es de Cacharrear con Juan", mandados[0])
+
+    def test_estreno_largo_del_canal_si(self):
+        mandados, lanzados = self._pedir({"titulo": "Guía completa", "segundos": 3000, "directo": True, "privacidad": "public",
+                                          "emision": "none", "canal": "UCprincipal"})
+        self.assertEqual(lanzados, ["AbCdEfGhIjK"])
+
+    def test_short_no(self):
+        mandados, lanzados = self._pedir({"titulo": "Un Short", "segundos": 50, "directo": False, "privacidad": "public",
+                                          "emision": "none", "canal": "UCprincipal"})
+        self.assertIn("es un Short", mandados[0])
+
+
+class TestNuevoLargoQueParaceDirecto(unittest.TestCase):
+    def test_avisa_una_vez(self):
+        from shorts import largos, ordenes as o
+        e = {"principal": {"vistos": ["viejo"], "desde": "2026-12-19T00:00:00Z"}}
+        lista = [{"id": "nuevo50", "titulo": "Guía completa de Proxmox", "privacidad": "public", "directo": True,
+                  "segundos": 3000, "emision": "none", "publicado": "2026-12-19T15:00:00Z"},
+                 {"id": "normal", "titulo": "Truco DNS", "privacidad": "public", "directo": False,
+                  "segundos": 600, "emision": "none", "publicado": "2026-12-19T15:00:00Z"}]
+        mandados = []
+        with mock.patch.object(youtube, "listar_subidas", lambda tok, n=15: [dict(x) for x in lista]), \
+                mock.patch.object(o, "mandar", mandados.append):
+            self.assertEqual([x["id"] for x in largos.nuevos(e, {}, token="tok")], ["normal"])
+            self.assertEqual(largos.nuevos(e, {}, token="tok"), [])
+        self.assertEqual(len(mandados), 1)
+        self.assertIn("/video https://youtu.be/nuevo50", mandados[0])

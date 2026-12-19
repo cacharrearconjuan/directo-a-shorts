@@ -124,5 +124,10 @@
     "duracion_min": 30,
     "duracion_max": 120,
     "ventana_s": 480
+  },
+  "tiktok": {
+    "activo": true,
+    "max_por_ronda": 4,
+    "mb_telegram": 48
   }
 }

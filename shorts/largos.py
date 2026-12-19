@@ -20,7 +20,7 @@ import tempfile
 from datetime import timedelta
 
 from . import estado as est
-from . import fuente, ia, montaje, ordenes, red, seleccion, youtube
+from . import fuente, ia, montaje, ordenes, red, seleccion, tiktok, youtube
 
 PREFIJO = "yt:"
 NOMBRE = "Cacharrear con Juan"
@@ -93,17 +93,26 @@ def nuevos(e, conf, token=None):
     minimo = (conf.get("principal") or {}).get("min_segundos", 180)
     largos = [x for x in lista if x["privacidad"] == "public" and not x.get("directo") and x["segundos"] > minimo
               and x.get("emision", "none") == "none"]     # un estreno que aún no ha salido, todavía no
+    # Un estreno de 45 min o más no se distingue de un directo con la API: no se procesa solo, pero se avisa
+    # una vez para pedirlo con /video si era un vídeo normal
+    dudosos = [x for x in lista if x["privacidad"] == "public" and x.get("directo") and x.get("emision", "none") == "none"]
     vistos = set(p.get("vistos") or [])
     if "vistos" not in p or "desde" not in p:
         # Primera vez (o primera con esta regla): lo que ya hay se da por visto y solo cuenta lo que se
         # publique a partir de ahora. Así un cambio de criterio (p. ej. que los estrenos ya cuenten) no
         # dispara ideas de golpe de vídeos viejos.
-        p["vistos"] = list(vistos | {x["id"] for x in largos})[-200:]
+        p["vistos"] = list(vistos | {x["id"] for x in largos + dudosos})[-200:]
         p["desde"] = est.iso(est.ahora())
         return []
     desde = est.fecha(p["desde"])
-    nuevos_ = [x for x in largos if x["id"] not in vistos
-               and (not desde or not est.fecha(x.get("publicado")) or est.fecha(x["publicado"]) >= desde - timedelta(days=7))]
+
+    def reciente(x):
+        return not desde or not est.fecha(x.get("publicado")) or est.fecha(x["publicado"]) >= desde - timedelta(days=7)
+    nuevos_ = [x for x in largos if x["id"] not in vistos and reciente(x)]
+    for x in [x for x in dudosos if x["id"] not in vistos and reciente(x)]:
+        ordenes.mandar(f"🔧 He visto «{x['titulo']}» ({x['segundos'] // 60} min) en {NOMBRE}, pero parece un directo y "
+                       f"no saco ideas solo. Si era un vídeo normal, pídelo con /video https://youtu.be/{x['id']}")
+        vistos.add(x["id"])
     p["vistos"] = (list(vistos | {x["id"] for x in nuevos_}))[-200:]
     return nuevos_
 
@@ -129,7 +138,8 @@ def info_video(token, yt_id):
     return {"id": v["id"], "titulo": v["snippet"]["title"], "segundos": seg,
             "vistas": int((v.get("statistics") or {}).get("viewCount") or 0), "directo": youtube.es_directo(v, seg),
             "privacidad": (v.get("status") or {}).get("privacyStatus"),
-            "emision": (v.get("snippet") or {}).get("liveBroadcastContent", "none")}
+            "emision": (v.get("snippet") or {}).get("liveBroadcastContent", "none"),
+            "canal": (v.get("snippet") or {}).get("channelId", "")}
 
 
 def _pedir_bien(url, cab, intentos=3):
@@ -575,6 +585,66 @@ def descripcion(v, idea):
                       "", "#Shorts"])
 
 
+def _montar_idea(yt_id, idea, analisis, archivo, registro=print):
+    """Baja por el proxy solo el tramo de la idea (1080p) y monta el Short vertical con sus subtítulos."""
+    a, b = min(x[0] for x in idea["trozos"]), max(x[1] for x in idea["trozos"])
+    if not fuente.proxy():
+        raise montaje.FalloMontaje("el proxy de casa no responde")
+    lista = fuente.espejo(yt_id, 0.0, tempfile.mkdtemp(prefix="tramo_"), a - 3, b + 3, registro=registro)
+    montaje.montar_trozos(lista, idea["trozos"], idea["titulo"],
+                          lambda x, y: seleccion.subtitulos_para(analisis, x, y), archivo, registro, marca="")
+
+
+def _subtitulos(ruta_estado, clave, v, registro=print):
+    """El análisis (subtítulos) del vídeo: de la caché o, si no viene en esta ronda, otra vez de YouTube."""
+    analisis = est.cargar_analisis(ruta_estado, clave) or {}
+    if not analisis.get("subtitulos") and fuente.proxy():
+        try:
+            frases = subtitulos_del_video(v["youtube_largo"], tempfile.mkdtemp(prefix="subs_"), registro, intentos=2)
+        except AunNoSale:
+            frases = []
+        if frases:
+            analisis = {"subtitulos": eventos(frases), "duracion": v.get("segundos") or frases[-1][1]}
+            est.guardar_analisis(ruta_estado, clave, analisis)
+    return analisis
+
+
+def _paquete_tiktok(conf, archivo, idea, v):
+    """Tras programar un Short: el vídeo y el texto para TikTok al grupo (si está activo en config.json)."""
+    tk = conf.get("tiktok") or {}
+    if not tk.get("activo"):
+        return
+    try:
+        ok = tiktok.mandar(archivo, idea, v, tk.get("mb_telegram", tiktok.TOPE_MB))
+    except Exception as ex:                         # TikTok nunca frena la subida a YouTube
+        print(f"[tiktok] {idea['n']}: {type(ex).__name__}: {red.sin_urls(ex)}")
+        ok = False
+    tiktok.apuntar(idea, ok)
+
+
+def paquetes_tiktok(conf, ruta_estado, trabajo, registro=print):
+    """/tiktok N o un envío que falló: vuelve a montar el Short (sin tocar YouTube) y manda el paquete.
+    Como mucho `max_por_ronda` por vuelta, los que salen antes primero."""
+    tk = conf.get("tiktok") or {}
+    e = est.cargar(ruta_estado)
+    pendientes = ordenes.tiktok_pendientes(e)[:int(tk.get("max_por_ronda", 4))]
+    os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
+    for clave, idea in pendientes:
+        v = e["vods"][clave]
+        archivo = os.path.join(trabajo, "salida", f"tiktok_{v['youtube_largo']}_{idea['n']}.mp4")
+        try:
+            analisis = _subtitulos(ruta_estado, clave, v, registro)
+            if not analisis.get("subtitulos"):
+                raise montaje.FalloMontaje("YouTube no ha dado los subtítulos ahora")
+            _montar_idea(v["youtube_largo"], idea, analisis, archivo, registro)
+            ok = tiktok.mandar(archivo, idea, v, tk.get("mb_telegram", tiktok.TOPE_MB))
+        except Exception as ex:
+            print(f"[tiktok] {idea['n']}: {type(ex).__name__}: {red.sin_urls(ex)}")
+            ok = False
+        tiktok.apuntar(idea, ok)
+        est.guardar(e, ruta_estado)
+
+
 def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajustar=None):
     e = est.cargar(ruta_estado)
     clave, cola = ordenes.en_cola(e, clave)
@@ -590,16 +660,8 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
             fallo(idea, "subir (YouTube del canal principal)", ex)
         est.guardar(e, ruta_estado)
         return
-    analisis = est.cargar_analisis(ruta_estado, clave) or {}
-    if not analisis.get("subtitulos") and fuente.proxy():
-        # Sin la caché de este vídeo (la ronda solo trae una): los subtítulos se vuelven a leer de YouTube
-        try:
-            frases = subtitulos_del_video(yt_id, tempfile.mkdtemp(prefix="subs_"), registro, intentos=2)
-        except AunNoSale:
-            frases = []
-        if frases:
-            analisis = {"subtitulos": eventos(frases), "duracion": v.get("segundos") or frases[-1][1]}
-            est.guardar_analisis(ruta_estado, clave, analisis)
+    # Sin la caché de este vídeo (la ronda solo trae una), los subtítulos se vuelven a leer de YouTube
+    analisis = _subtitulos(ruta_estado, clave, v, registro)
     for idea in cola:
         if seleccion.palabras_prohibidas(idea["titulo"]):      # antes de bajar nada
             idea["estado"] = "frenada"
@@ -612,13 +674,8 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
             est.guardar(e, ruta_estado)
             continue
         archivo = os.path.join(trabajo, "salida", f"idea_{yt_id}_{idea['n']}.mp4")
-        a, b = min(x[0] for x in idea["trozos"]), max(x[1] for x in idea["trozos"])
         try:
-            if not fuente.proxy():
-                raise montaje.FalloMontaje("el proxy de casa no responde")
-            lista = fuente.espejo(yt_id, 0.0, tempfile.mkdtemp(prefix="tramo_"), a - 3, b + 3, registro=registro)
-            montaje.montar_trozos(lista, idea["trozos"], idea["titulo"],
-                                  lambda x, y: seleccion.subtitulos_para(analisis, x, y), archivo, registro, marca="")
+            _montar_idea(yt_id, idea, analisis, archivo, registro)
         except Exception as ex:                     # (red, ffmpeg, YouTube…): se reintenta con espera
             fallo(idea, "montar", ex)
             est.guardar(e, ruta_estado)
@@ -651,4 +708,6 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
                        f"https://youtu.be/{vid}\n"
                        + (f"Sale el {cuando} (hora de España) en {NOMBRE}." if idea.get("publicar_en")
                           else f"Ya es público en {NOMBRE}."))
+        _paquete_tiktok(conf, archivo, idea, v)
+        est.guardar(e, ruta_estado)
     est.guardar(e, ruta_estado)
