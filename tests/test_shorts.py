@@ -2438,3 +2438,77 @@ class TestYouTubeLimitaCasa(unittest.TestCase):
             fuente._ytdlp, fuente._segmentar = viejos
         self.assertEqual(len(llamadas[:2]), 2)
         self.assertIn("youtube:player_client=mweb", llamadas[1])
+
+
+class TestWhisperDeRespaldo(unittest.TestCase):
+    def test_partir_frases_largas(self):
+        from shorts import largos
+        texto = " ".join(f"palabra{k}" for k in range(30))
+        trozos = largos._partir(10.0, 25.0, texto)
+        self.assertGreaterEqual(len(trozos), 3)
+        self.assertEqual(" ".join(t for _, _, t in trozos), texto)
+        self.assertEqual(trozos[0][0], 10.0)
+        self.assertAlmostEqual(trozos[-1][1], 25.0, places=1)
+        self.assertTrue(all(b - a <= 6.5 for a, b, _ in trozos))
+        self.assertEqual(largos._partir(1.0, 3.0, "frase corta"), [(1.0, 3.0, "frase corta")])
+
+    def test_transcribir_con_groq(self):
+        import subprocess as sp
+        from shorts import largos
+        d = tempfile.mkdtemp()
+        video = os.path.join(d, "v.mp4")
+        sp.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+                "-c:a", "aac", video], check=True)
+        pedidos = []
+
+        def falso(url, cab, datos, metodo):
+            pedidos.append((url, cab, datos))
+            segs = [{"start": 0.0, "end": 2.0, "text": " Hola, hoy vamos a reutilizar un router.", "no_speech_prob": 0.01},
+                    {"start": 2.0, "end": 3.0, "text": " Subtítulos realizados por la comunidad de Amara.org",
+                     "no_speech_prob": 0.2},
+                    {"start": 2.5, "end": 3.0, "text": " ruido", "no_speech_prob": 0.95}]
+            return red.Resp(status=200, cuerpo=json.dumps({"text": "x", "segments": segs}).encode())
+        viejo = red.FALSO
+        red.FALSO = falso
+        try:
+            with mock.patch.dict(os.environ, {"GROQ_API_KEY": "gsk_prueba"}):
+                frases = largos.transcribir(video, d, lambda *_: None)
+            with mock.patch.dict(os.environ, {"GROQ_API_KEY": ""}):
+                self.assertEqual(largos.transcribir(video, d, lambda *_: None), [])
+        finally:
+            red.FALSO = viejo
+        self.assertEqual(frases, [(0.0, 2.0, "Hola, hoy vamos a reutilizar un router.")])
+        url, cab, datos = pedidos[0]
+        self.assertIn("audio/transcriptions", url)
+        self.assertTrue(cab["Content-Type"].startswith("multipart/form-data; boundary="))
+        self.assertIn(b'name="model"\r\n\r\nwhisper-large-v3-turbo', datos)
+        self.assertIn(b'name="language"\r\n\r\nes', datos)
+
+    def test_procesar_tira_de_whisper_si_youtube_limita(self):
+        from shorts import largos, fuente, ordenes as o, estado as est
+        d = tempfile.mkdtemp()
+        ruta = os.path.join(d, "estado.json")
+        e = est.cargar(ruta)
+        largos.entrada(e, {"id": "VeoHzFHckiA", "titulo": "Router", "segundos": 540})
+        est.guardar(e, ruta)
+        mensajes, llamadas = [], []
+
+        def limitado(*a, **k):
+            raise largos.Limitado("limita")
+        frases = [(t, t + 4.0, f"frase {t}") for t in range(0, 120, 5)]
+        viejos = (largos.subtitulos_del_video, largos.bajar_para_mirar, largos.transcribir, largos.proponer,
+                  o.mandar, fuente.proxy)
+        largos.subtitulos_del_video = limitado
+        largos.bajar_para_mirar = lambda yt_id, carpeta, registro=print: llamadas.append("bajar") or "lista.m3u8"
+        largos.transcribir = lambda lista, carpeta, registro=print: llamadas.append(f"whisper {lista}") or frases
+        largos.proponer = lambda conf, v, fr, ctx, registro=print, gustos="": llamadas.append(len(fr)) or []
+        o.mandar = mensajes.append
+        fuente.proxy = lambda: "http://proxy"
+        try:
+            largos.procesar({}, ruta, "VeoHzFHckiA", tempfile.mkdtemp(), registro=lambda *_: None, base=250)
+        finally:
+            (largos.subtitulos_del_video, largos.bajar_para_mirar, largos.transcribir, largos.proponer,
+             o.mandar, fuente.proxy) = viejos
+        self.assertEqual(llamadas, ["bajar", "whisper lista.m3u8", len(frases)])
+        self.assertIn("no he visto momentos", mensajes[0])
+        self.assertTrue(est.cargar_analisis(ruta, "yt:VeoHzFHckiA").get("subtitulos"))

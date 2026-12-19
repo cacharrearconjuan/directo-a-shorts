@@ -307,6 +307,105 @@ def subtitulos_api(yt_id, registro=print):
     return []
 
 
+GROQ_AUDIO = "https://api.groq.com/openai/v1/audio/transcriptions"
+# Frases que Whisper se inventa en los silencios (en castellano, sobre todo la de Amara)
+INVENTADAS = re.compile(r"amara\.org|subt[ií]tulos (?:realizados|hechos|por) |subtitulado por|^\W*$", re.I)
+
+
+def _partir(t0, t1, texto, max_s=6.0, max_c=84):
+    """Una frase larga de Whisper en trozos de unos 6 s (como los avisos de YouTube): los cortes y los
+    subtítulos quemados van por líneas."""
+    palabras = texto.split()
+    if (t1 - t0 <= max_s and len(texto) <= max_c) or len(palabras) < 4:
+        return [(t0, t1, texto)]
+    n = min(max(-(-(t1 - t0) // max_s), -(-len(texto) // max_c)), len(palabras) // 2)
+    n = max(1, int(n))
+    tam = -(-len(palabras) // n)
+    grupos = [palabras[i:i + tam] for i in range(0, len(palabras), tam)]
+    total = sum(len(" ".join(g)) for g in grupos) or 1
+    out, t, hecho = [], t0, 0
+    for g in grupos:
+        hecho += len(" ".join(g))
+        fin = t0 + (t1 - t0) * hecho / total
+        out.append((round(t, 2), round(fin, 2), " ".join(g)))
+        t = fin
+    return out
+
+
+def _multipart(campos, archivo):
+    limite = "----shorts" + os.urandom(12).hex()
+    cuerpo = b"".join(f'--{limite}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+                      for k, v in campos)
+    with open(archivo, "rb") as f:
+        cuerpo += (f'--{limite}\r\nContent-Disposition: form-data; name="file"; filename="audio.mp3"\r\n'
+                   'Content-Type: audio/mpeg\r\n\r\n').encode() + f.read() + f"\r\n--{limite}--\r\n".encode()
+    return cuerpo, "multipart/form-data; boundary=" + limite
+
+
+def transcribir(lista, carpeta, registro=print, trozo_s=1200):
+    """Lo que se dice, con Whisper (whisper-large-v3-turbo en Groq, gratis), del vídeo ya bajado: para cuando
+    YouTube no da los subtítulos (el 19-dic limitó la conexión de casa, y por la API hace falta un permiso
+    que la clave no tiene). Audio mono a 16 kHz y 32 kbit/s en trozos de 20 min (Groq gratis: 25 MB por
+    archivo y 2 h de audio por hora). [] si no hay clave o falla algún trozo (a medias despistaría)."""
+    import time
+    clave = os.environ.get("GROQ_API_KEY", "").strip()
+    if not clave or not lista:
+        return []
+    for x in glob.glob(os.path.join(carpeta, "audio_*.mp3")):
+        os.remove(x)
+    p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", lista, "-vn",
+                        "-ac", "1", "-ar", "16000", "-b:a", "32k", "-f", "segment", "-segment_time", str(trozo_s),
+                        "-reset_timestamps", "1", os.path.join(carpeta, "audio_%03d.mp3")],
+                       capture_output=True, text=True, timeout=1800)
+    trozos = sorted(glob.glob(os.path.join(carpeta, "audio_*.mp3")))
+    if p.returncode or not trozos:
+        registro(f"[largos] Whisper: no pude sacar el audio ({(p.stderr or '')[-120:]})")
+        return []
+    frases = []
+    for k, archivo in enumerate(trozos):
+        cuerpo, tipo = _multipart([("model", "whisper-large-v3-turbo"), ("language", "es"), ("temperature", "0"),
+                                   ("response_format", "verbose_json")], archivo)
+        for intento in range(3):
+            r = red.pedir(GROQ_AUDIO, timeout=300, datos=cuerpo,
+                          cabeceras={"Authorization": "Bearer " + clave, "Content-Type": tipo})
+            if r.status == 429 or r.status >= 500 or r.status == 0:
+                try:
+                    espera = min(90.0, float(r.cabecera("retry-after") or 20))
+                except ValueError:
+                    espera = 20.0
+                registro(f"[largos] Whisper: HTTP {r.status} en el trozo {k + 1}; reintento en {espera:.0f} s")
+                time.sleep(espera)
+                continue
+            break
+        if not r.ok:
+            registro(f"[largos] Whisper: HTTP {r.status} en el trozo {k + 1} de {len(trozos)}")
+            return []
+        try:
+            segmentos = r.json().get("segments") or []
+        except ValueError:
+            segmentos = []
+        desde = k * trozo_s
+        for s in segmentos:
+            texto = " ".join(str(s.get("text") or "").split())
+            if not texto or INVENTADAS.search(texto) or float(s.get("no_speech_prob") or 0) > 0.8:
+                continue
+            frases += _partir(round(desde + float(s.get("start") or 0), 2), round(desde + float(s.get("end") or 0), 2),
+                              texto)
+    registro(f"[largos] Whisper: {len(frases)} líneas de lo que se dice ({len(trozos)} trozo(s) de audio)")
+    return frases
+
+
+def bajar_para_mirar(yt_id, carpeta, registro=print):
+    """El vídeo entero en 480p (basta para mirarlo, para Whisper y para las muestras; el Short sale en 1080p).
+    Si YouTube limita la conexión de casa, con el cliente mweb (360p). None si no se puede."""
+    try:
+        return fuente.espejo(yt_id, 0.0, os.path.join(carpeta, "video"), alto=480, registro=registro,
+                             respaldo=("mweb",))
+    except (fuente.FalloFuente, OSError, subprocess.SubprocessError) as ex:
+        registro(f"[largos] no pude bajar el vídeo: {str(ex)[:150]}")
+        return None
+
+
 def subtitulos_del_video(yt_id, carpeta, registro=print, intentos=4):
     """Subtítulos (automáticos o puestos a mano) en castellano: primero por la API oficial; si no, con
     yt-dlp por la conexión de casa (YouTube a veces responde 429: se reintenta). Lanza Limitado si YouTube
@@ -656,18 +755,24 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
         return _esperar(e, v, ruta_estado, "sin proxy", "el proxy de casa no responde y sin él no puedo bajarlo.")
     registro(f"[largos] {yt_id} «{v.get('titulo')}» ({v.get('segundos', 0) // 60} min), ideas desde {base + 1}")
     carpeta = tempfile.mkdtemp(prefix=f"largo_{yt_id}_")
+    limitado, bajado, lista = False, False, None
     try:
         frases = subtitulos_del_video(yt_id, carpeta, registro)
     except AunNoSale:
         return _esperar(e, v, ruta_estado, "aún no sale", "el estreno todavía no ha empezado.", horas=1, maximo=8)
     except Limitado:
-        return _esperar(e, v, ruta_estado, "youtube limita",
-                        "YouTube está limitando la conexión de casa («demuestra que no eres un bot»: pasa tras bajar "
-                        "mucho en un día) y no me deja leer lo que dices.", horas=2, maximo=4)
+        frases, limitado = [], True
+    if not frases:                                  # YouTube no los da: lo que dices, con Whisper del propio vídeo
+        lista, bajado = bajar_para_mirar(yt_id, carpeta, registro), True
+        frases = transcribir(lista, carpeta, registro) if lista else []
     if not frases:
+        if limitado or not lista:
+            return _esperar(e, v, ruta_estado, "youtube limita",
+                            "YouTube está limitando la conexión de casa («demuestra que no eres un bot»: pasa tras "
+                            "bajar mucho en un día) y no me deja ni leer los subtítulos ni bajar el vídeo.",
+                            horas=2, maximo=4)
         return _esperar(e, v, ruta_estado, "sin subtítulos",
-                        "YouTube aún no tiene los subtítulos (con los vídeos recién salidos tarda un rato) y sin "
-                        "saber lo que dices no elijo bien.")
+                        "no tengo lo que dices: YouTube aún no da los subtítulos y Whisper no ha respondido.")
     analisis = {"subtitulos": eventos(frases), "duracion": v.get("segundos") or frases[-1][1]}
     est.guardar_analisis(ruta_estado, clave, analisis)
     ctx = {}
@@ -678,12 +783,8 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
         est.guardar(e, ruta_estado)
         ordenes.mandar(f"🤷 🔧 «{v.get('titulo')}»: no he visto momentos que se entiendan solos como Short.")
         return v
-    try:                                            # el vídeo (480p basta para mirarlo y para las muestras;
-        lista = fuente.espejo(yt_id, 0.0, os.path.join(carpeta, "video"), alto=480,   # el Short sale en 1080p)
-                              registro=registro, respaldo=("mweb",))
-    except (fuente.FalloFuente, OSError, subprocess.SubprocessError) as ex:
-        registro(f"[largos] no pude bajar el vídeo: {str(ex)[:150]}")
-        lista = None
+    if not bajado:
+        lista = bajar_para_mirar(yt_id, carpeta, registro)
     momentos, flojas = mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro, gustos)
     if not momentos:
         est.marcar(v, "sin_momentos")
