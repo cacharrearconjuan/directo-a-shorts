@@ -688,6 +688,15 @@ class TestFlujo(FlujoBase):
         v = self.ronda()
         self.assertEqual(v["estado"], "sin_momentos")
 
+    def test_sin_ninguna_idea_avisa(self):
+        from shorts import ordenes
+        self.rutas["super-ia.example"] = respuesta_ia([])
+        mandados = []
+        with mock.patch.object(ordenes, "mandar", lambda txt, *a, **k: mandados.append(txt)):
+            v = self.ronda()
+        self.assertEqual(v["estado"], "sin_momentos")
+        self.assertEqual(len([m for m in mandados if m.startswith("😕") and "#23" in m]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -956,6 +965,91 @@ class TestFuenteYouTube(unittest.TestCase):
             self.assertEqual(u["fuente"], "twitch")
         finally:
             twitch.urls_hls = viejo
+
+
+class TestAnalisisDeYouTube(unittest.TestCase):
+    """19-dic: el #16, sacado de YouTube, se quedó sin ideas: un fotograma cada 6 s (sus fotogramas clave) y a
+    480p (4 subtítulos en 3 h), así que se descartaron todos los momentos y no se avisó."""
+
+    def test_twitch_primero_para_analizar(self):
+        from shorts import fuente
+        vod, v = {"id": "123", "segundos": 600}, {"yt_tramos": [["A", 1.0, 610]]}
+        llamadas = []
+
+        def espejo(*a, **k):
+            llamadas.append((a[0], a[3], k.get("alto")))
+            return "yt.m3u8"
+        fuente._espejos.clear()
+        with mock.patch.dict(os.environ, {"YT_PROXY": "http://proxy:8888"}), \
+                mock.patch.object(twitch, "urls_hls", lambda vid: {"video": "tw.m3u8", "audio": "tw-a.m3u8"}), \
+                mock.patch.object(fuente, "espejo", espejo):
+            u = fuente.urls({"fuente_directos": "youtube"}, vod, v)
+            self.assertEqual((u["fuente"], u["video"]), ("twitch", "tw.m3u8"))     # analizar: Twitch, sin bajar nada
+            self.assertEqual(fuente.urls({"fuente_directos": "youtube"}, vod, v, 100, 140)["fuente"], "youtube:A")
+        self.assertEqual(llamadas, [("A", 100, None)])                               # el Short sigue siendo de YouTube
+
+        def sin_twitch(vid):
+            raise twitch.FalloTwitch("sin permiso de reproducción")
+        fuente._espejos.clear()
+        llamadas.clear()
+        with mock.patch.dict(os.environ, {"YT_PROXY": "http://proxy:8888"}), \
+                mock.patch.object(twitch, "urls_hls", sin_twitch), \
+                mock.patch.object(fuente, "alto_analisis", lambda carpeta, s: 720), \
+                mock.patch.object(fuente, "espejo", espejo):
+            u = fuente.urls({"fuente_directos": "youtube"}, vod, v, registro=lambda *_: None)
+        self.assertEqual((u["fuente"], llamadas), ("youtube:A", [("A", None, 720)]))
+        fuente._espejos.clear()
+
+    def test_alto_analisis(self):
+        from shorts import fuente
+        with mock.patch.object(fuente.shutil, "disk_usage", lambda p: mock.Mock(free=60 * 10 ** 9)):
+            self.assertEqual(fuente.alto_analisis("/tmp", 3 * 3600), 720)
+        with mock.patch.object(fuente.shutil, "disk_usage", lambda p: mock.Mock(free=5 * 10 ** 9)):
+            self.assertEqual(fuente.alto_analisis("/tmp", 3 * 3600), 480)          # 3 h en 720p no caben en 5 GB
+
+    def test_linea_hud_con_fotogramas_separados(self):
+        from shorts import senales
+        cada6 = [{"t": float(t), "hud": True} for t in range(0, 120, 6)]
+        self.assertIsNone(seleccion.tramo_de_partida(senales.linea_hud(cada6, 120, hueco_max=2), 30, 70))  # el fallo
+        linea = senales.linea_hud(cada6, 120)
+        self.assertNotIn("?", linea[:114])
+        self.assertIsNotNone(seleccion.tramo_de_partida(linea, 30, 70))
+        cada1 = [{"t": float(t), "hud": t < 50} for t in range(100)]
+        self.assertEqual(senales.linea_hud(cada1, 100), "1" * 50 + "0" * 50)       # con Twitch, igual que siempre
+
+    def test_analisis_escaso(self):
+        self.assertTrue(principal._analisis_escaso({"fotogramas": 1768, "duracion": 10607}))      # el del #16
+        self.assertFalse(principal._analisis_escaso({"fotogramas": 11420, "duracion": 11431}))    # el #20, de Twitch
+        self.assertFalse(principal._analisis_escaso(analisis_falso()))                            # sin el dato: vale
+        self.assertFalse(principal._analisis_escaso(None))
+
+    def test_texto_sin_momentos(self):
+        vod = {"id": "ytd-RC7-XlRIX98", "titulo": "GTA 6 Modo Historia #16 | CAPITULO 3 | PS5"}
+        partida = {"tramo": [0, 900], "descartado": {}, "motivo": "no hay partida seguida suficiente (cinemática, "
+                                                                   "menú o sin datos)"}
+        self.assertIn("Ojo", principal.texto_sin_momentos(vod, [partida] * 15))
+        otro = {"tramo": [0, 900], "descartado": {}, "motivo": "la IA lo marca como cinemática"}
+        texto = principal.texto_sin_momentos(vod, [partida] * 3 + [otro] * 5)
+        self.assertIn("#16", texto)
+        self.assertNotIn("Ojo", texto)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "sin ffmpeg")
+    def test_espejo_local_un_fotograma_por_segundo(self):
+        import subprocess
+        from shorts import fuente, senales
+        d = tempfile.mkdtemp()
+        try:
+            mp4 = os.path.join(d, "v.mp4")
+            subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                            "testsrc2=size=320x180:rate=30", "-t", "30", "-c:v", "libx264", "-preset", "ultrafast",
+                            "-g", "180", "-keyint_min", "180", "-sc_threshold", "0", "-pix_fmt", "yuv420p", mp4],
+                           check=True, timeout=120)
+            lista = fuente._segmentar(mp4, d, 0.0)          # fotogramas clave cada 6 s, como la copia del #16
+            tiempos = [t for t, _ in senales.fotogramas(lista, 30)]
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+        self.assertGreaterEqual(len(tiempos), 29)
+        self.assertTrue(all(abs(b - a - 1.0) < 0.1 for a, b in zip(tiempos, tiempos[1:])), tiempos)
 
 
 class TestLargos(unittest.TestCase):
@@ -1940,7 +2034,10 @@ class TestNuevoLargoQueParaceDirecto(unittest.TestCase):
         lista = [{"id": "nuevo50", "titulo": "Guía completa de Proxmox", "privacidad": "public", "directo": True,
                   "segundos": 3000, "emision": "none", "publicado": "2026-12-19T15:00:00Z"},
                  {"id": "normal", "titulo": "Truco DNS", "privacidad": "public", "directo": False,
-                  "segundos": 600, "emision": "none", "publicado": "2026-12-19T15:00:00Z"}]
+                  "segundos": 600, "emision": "none", "publicado": "2026-12-19T15:00:00Z"},
+                 # 19-dic: el directo #22 de GTA, en el canal principal, sacó un aviso que solo confundía
+                 {"id": "zCOyte5qQhw", "titulo": "GTA 6 Modo Historia #22 | CAPITULO 4 | PS5", "privacidad": "public",
+                  "directo": True, "segundos": 6360, "emision": "none", "publicado": "2026-12-19T16:00:00Z"}]
         mandados = []
         with mock.patch.object(youtube, "listar_subidas", lambda tok, n=15: [dict(x) for x in lista]), \
                 mock.patch.object(o, "mandar", mandados.append):
@@ -1948,3 +2045,4 @@ class TestNuevoLargoQueParaceDirecto(unittest.TestCase):
             self.assertEqual(largos.nuevos(e, {}, token="tok"), [])
         self.assertEqual(len(mandados), 1)
         self.assertIn("/video https://youtu.be/nuevo50", mandados[0])
+        self.assertIn("zCOyte5qQhw", e["principal"]["vistos"])           # visto, sin aviso

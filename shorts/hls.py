@@ -24,6 +24,7 @@ class FalloHLS(Exception):
 class Lista:
     def __init__(self, url, texto):
         self.url = url
+        self.local = "://" not in str(url)      # espejo de YouTube ya bajado (o una prueba), no Twitch
         self.terminada = "#EXT-X-ENDLIST" in texto
         self.segmentos = []          # [(inicio, duración, url absoluta)]
         t, dur = 0.0, None

@@ -1,8 +1,10 @@
 """Análisis del directo entero: lo que se ve y lo que se oye, sin descargarlo.
 
 - Vídeo: ffmpeg lee la emisión de Twitch y decodifica solo los fotogramas clave (uno cada
-  ~2 s), a 1280×720. De cada uno: movimiento, si sale el minimapa (partida) o no
+  1-2 s), a 1280×720. De cada uno: movimiento, si sale el minimapa (partida) o no
   (cinemática), si es el menú de pausa (capítulo y misión) y los subtítulos del juego (OCR).
+  Un espejo de YouTube ya bajado trae los fotogramas clave cada 6 s o más (el 19-dic el #16 salió
+  sin ideas por eso): ahí se decodifica todo y se coge uno por segundo, como con Twitch.
 - Audio: la pista de solo audio, volumen segundo a segundo.
 
 Todo se resume en ventanas de 20 s, que es lo que lee la IA.
@@ -33,6 +35,7 @@ VIGILANTE = 180      # segundos sin datos = ffmpeg colgado
 OCR_TIEMPO = 30      # segundos como mucho por cada lectura de tesseract
 OCR_FALLOS_MAX = 8   # lecturas fallidas a partir de las que se deja de leer texto (el resto sigue)
 AVISO_CADA = 120     # segundos entre avisos de progreso en el registro
+CADA_LOCAL = 1.0     # espejo local (YouTube): un fotograma por segundo, como los clave de Twitch
 RE_PTS = re.compile(rb"Parsed_showinfo.*?pts_time:\s*(-?[0-9.]+)")
 
 
@@ -266,17 +269,22 @@ def _leer_exacto(f, n):
     return b"".join(trozos)
 
 
-def _leer_trozo(lista, desde, hasta):
-    """Fotogramas clave de [desde, hasta): (segundo del VOD, imagen BGR 1280×720).
+def _leer_trozo(lista, desde, hasta, cada=None):
+    """Fotogramas clave de [desde, hasta): (segundo del VOD, imagen BGR 1280×720). Con `cada` (s), en vez
+    de los clave se decodifica todo y se coge un fotograma cada `cada` s, con su tiempo real.
 
     Lee una lista con solo los segmentos de ese trozo (ver hls.py): sin «-ss», así que los
     tiempos de ffmpeg empiezan en el primer segmento y basta con sumarle su inicio."""
     carpeta = tempfile.mkdtemp(prefix="trozo_")
     ruta = os.path.join(carpeta, "trozo.m3u8")
     base = lista.escribir(desde, hasta, ruta)
-    cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "info", *hls.ENTRADA, "-skip_frame", "nokey",
+    if cada:
+        saltar, elegir = [], f"select='isnan(prev_selected_t)+gte(t-prev_selected_t,{cada:g})',"
+    else:
+        saltar, elegir = ["-skip_frame", "nokey"], ""
+    cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "info", *hls.ENTRADA, *saltar,
            "-i", ruta, "-map", "0:v:0", "-an",
-           "-vf", f"scale={ANCHO}:{ALTO}:flags=bilinear,showinfo", "-fps_mode", "passthrough",
+           "-vf", f"{elegir}scale={ANCHO}:{ALTO}:flags=bilinear,showinfo", "-fps_mode", "passthrough",
            "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
     tiempos, cola, ultimas = [], queue.Queue(maxsize=6), collections.deque(maxlen=5)
@@ -335,12 +343,13 @@ def fotogramas(url, duracion, registro=print, trozo=TROZO):
     """Recorre el VOD por trozos; si un trozo se corta, lo retoma desde donde iba (3 intentos).
     `url` es la lista HLS del vídeo (o un hls.Lista ya cargado)."""
     lista = hls.cargar(url)
+    cada = CADA_LOCAL if getattr(lista, "local", False) else None
     t = 0.0
     while t < duracion - 1:
         fin, ultimo, intentos = min(duracion, t + trozo), t, 0
         while ultimo < fin - 1:
             try:
-                for ts, img in _leer_trozo(lista, ultimo, fin):
+                for ts, img in _leer_trozo(lista, ultimo, fin, cada):
                     if ts + 0.01 < ultimo:
                         continue
                     ultimo = ts + 0.5
@@ -423,10 +432,16 @@ def volumen(url, duracion, registro=print):
 
 # --- Resumen en ventanas -------------------------------------------------------------------
 
-def linea_hud(fotos, duracion, hueco_max=2):
+def linea_hud(fotos, duracion, hueco_max=None):
     """Un carácter por segundo: «1» partida (se ve el minimapa), «0» sin minimapa, «m» menú de
     pausa, «f» pantalla de «HAS FALLADO» (es partida), «?» sin fotograma. Los huecos cortos (fotogramas clave cada 2 s) se rellenan con el
-    anterior; los largos se quedan en «?», que el filtro de cinemáticas cuenta como «no»."""
+    anterior; los largos se quedan en «?», que el filtro de cinemáticas cuenta como «no».
+    Si los fotogramas vienen más separados (una fuente con los clave cada 6 s), se rellena hasta ese
+    paso: si no, todo el directo quedaría «sin datos» y se descartarían todos los momentos."""
+    if hueco_max is None:
+        pasos = [b["t"] - a["t"] for a, b in zip(fotos, fotos[1:]) if b["t"] > a["t"]]
+        paso = statistics.median(pasos) if pasos else 2.0
+        hueco_max = 2 if paso <= 2.5 else int(math.ceil(paso * 1.3))
     n = max(0, int(math.ceil(duracion)))
     out = ["?"] * n
     for f in fotos:

@@ -11,7 +11,9 @@ Shorts. No depende de ningún ordenador de casa: si la LXC de super-ia está apa
    Los directos se bajan de Twitch, que guarda el mismo multidirecto 7 días y no bloquea a los
    servidores de GitHub como hace YouTube.
 2. **Analiza** el directo sin descargarlo entero, en unos 5 minutos por cada 2 horas. Los
-   fotogramas clave (uno por segundo en Twitch) y el audio segundo a segundo:
+   fotogramas clave (uno por segundo en Twitch) y el audio segundo a segundo. Si Twitch ya lo
+   borró, se baja de YouTube en 720p y se coge un fotograma por segundo (sus fotogramas clave van
+   cada 6 s). Si no sale ninguna idea, se avisa por Telegram:
    - volumen y movimiento;
    - si se ve el minimapa (partida) o no (cinemática);
    - el menú de pausa, para saber capítulo y misión;

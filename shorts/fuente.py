@@ -6,12 +6,16 @@ se trocea en una lista HLS local, y todo lo demás (análisis, fotogramas, monta
 que con Twitch. Los tiempos siguen siendo los del VOD de Twitch: el espejo se desplaza con el
 desfase entre las dos emisiones (youtube.alinear_directo), que suele ser de ±1 s.
 
-- Para analizar y proponer ideas: el directo entero en 480p (una vez por trabajo).
+- Para analizar y proponer ideas: Twitch mientras guarde el directo (7 días): da un fotograma clave
+  por segundo en 1080p sin bajar nada ni gastar la conexión de casa. Si Twitch ya no lo tiene, el
+  directo entero de YouTube en 720p (a 480p los subtítulos del juego no se leen: el 19-dic salieron
+  4 en 3 h, frente a unos 1500 con Twitch), o en 480p si no cabe en el disco.
 - Para el Short que se sube: solo el tramo pedido, en 1080p, cortado exacto.
 Si no hay proxy, el directo no está en YouTube o algo falla, se usa Twitch como hasta ahora.
 Un directo que Twitch ya borró (lo guarda 7 días) y se pidió de YouTube («ytd-<id>») va en tiempos de
 YouTube y no tiene Twitch al que volver: sin proxy, o si YouTube no deja, falla con FalloFuente.
 """
+import contextlib
 import glob
 import json
 import os
@@ -86,10 +90,20 @@ def _tramo_youtube(v, desde=None, hasta=None):
     return None, None
 
 
+def alto_analisis(carpeta, segundos, mbit=4.0):
+    """720p para analizar el directo entero; 480p si no cabe en el disco (al juntar y al trocear hay dos
+    copias a la vez: unos 12 GB para 3 h de 720p60)."""
+    try:
+        libre = shutil.disk_usage(carpeta).free
+    except OSError:
+        return 720
+    return 720 if libre > (segundos or 0) * mbit * 1e6 / 8 * 2.2 else 480
+
+
 def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=print):
     """Baja de YouTube (entero o el tramo [desde, hasta) en tiempo de Twitch) y devuelve la lista local."""
     os.makedirs(carpeta, exist_ok=True)
-    alto = alto or (1080 if desde is not None else 480)
+    alto = alto or (1080 if desde is not None else 720)
     formato = (f"bv*[height<={alto}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={alto}]+ba/b[height<={alto}]/bv*+ba/b")
     args = ["-f", formato, "--merge-output-format", "mp4", "-o", os.path.join(carpeta, "v.%(ext)s")]
     origen = -desfase
@@ -103,7 +117,7 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
     # ios y web solo dan 180p; android_vr y mweb, 360p). Un 403 suele ser pasajero: se espera y se repite.
     for intento in range(5):
         try:
-            _ytdlp([*args, f"https://www.youtube.com/watch?v={yt_id}"], timeout=3600 if desde is None else 900)
+            _ytdlp([*args, f"https://www.youtube.com/watch?v={yt_id}"], timeout=5400 if desde is None else 900)
             break
         except FalloFuente as ex:
             # 403/429 de googlevideo: suele ser pasajero (varios vídeos a la vez por la misma conexión)
@@ -126,6 +140,13 @@ def urls(conf, vod, v, desde=None, hasta=None, registro=print):
     """{"video", "audio", "fuente"} para ffmpeg. YouTube si se puede; si no, Twitch."""
     solo_yt = youtube.id_directo(vod["id"])         # Twitch ya lo borró: solo está en YouTube
     quiere_yt = (solo_yt or (conf.get("fuente_directos") or "twitch") == "youtube") and proxy()
+    if quiere_yt and desde is None and not solo_yt:
+        # Para analizar el directo entero, Twitch mientras lo tenga (lo probado: un fotograma clave por
+        # segundo en 1080p, sin bajar nada). El Short que se sube sigue saliendo de YouTube.
+        try:
+            return dict(twitch.urls_hls(vod["id"]), fuente="twitch")
+        except (twitch.FalloTwitch, OSError, subprocess.SubprocessError) as ex:
+            registro(f"[fuente] Twitch ya no lo da ({str(ex)[:80]}); lo bajo de YouTube")
     if quiere_yt:
         yt_id, desfase = _tramo_youtube(v, desde, hasta)
         if solo_yt and not yt_id:                   # (un tramo que roza el final del vídeo)
@@ -136,7 +157,14 @@ def urls(conf, vod, v, desde=None, hasta=None, registro=print):
         if yt_id:
             try:
                 carpeta = tempfile.mkdtemp(prefix=f"yt_{yt_id}_")
-                lista = espejo(yt_id, desfase, carpeta, desde, hasta, registro=registro)
+                alto = None
+                if desde is None:
+                    alto = alto_analisis(carpeta, vod.get("segundos"))
+                    with contextlib.suppress(OSError):
+                        registro(f"[fuente] disco: {shutil.disk_usage(carpeta).free / 1e9:.0f} GB libres")
+                    if alto < 720:
+                        registro("[fuente] no cabe en 720p en el disco: lo bajo en 480p")
+                lista = espejo(yt_id, desfase, carpeta, desde, hasta, alto=alto, registro=registro)
                 _espejos[clave] = {"video": lista, "audio": lista, "fuente": f"youtube:{yt_id}"}
                 return _espejos[clave]
             except (FalloFuente, OSError, subprocess.SubprocessError) as ex:

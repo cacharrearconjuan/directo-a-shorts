@@ -110,8 +110,12 @@ def nuevos(e, conf, token=None):
         return not desde or not est.fecha(x.get("publicado")) or est.fecha(x["publicado"]) >= desde - timedelta(days=7)
     nuevos_ = [x for x in largos if x["id"] not in vistos and reciente(x)]
     for x in [x for x in dudosos if x["id"] not in vistos and reciente(x)]:
-        ordenes.mandar(f"🔧 He visto «{x['titulo']}» ({x['segundos'] // 60} min) en {NOMBRE}, pero parece un directo y "
-                       f"no saco ideas solo. Si era un vídeo normal, pídelo con /video https://youtu.be/{x['id']}")
+        # Un directo de la serie («GTA 6 Modo Historia #22») va por /directo a Directo con Juan: sin aviso
+        # (el 19-dic salió uno por el #22 y solo confundía). Solo se avisa de un estreno largo de los de siempre.
+        if not re.search(r"#\s*\d+\b", x.get("titulo") or ""):
+            ordenes.mandar(f"🔧 Ha salido «{x['titulo']}» ({x['segundos'] // 60} min) en {NOMBRE}. Como es un directo o "
+                           f"un estreno largo, no saco Shorts de él yo solo. Si los quieres, escribe "
+                           f"/video https://youtu.be/{x['id']}")
         vistos.add(x["id"])
     p["vistos"] = (list(vistos | {x["id"] for x in nuevos_}))[-200:]
     return nuevos_

@@ -939,6 +939,24 @@ def _pisa(m, otros, separacion):
     return any(not (m["fin"] + separacion <= o["inicio"] or o["fin"] + separacion <= m["inicio"]) for o in otros)
 
 
+def _analisis_escaso(a):
+    """¿Análisis guardado con muy pocos fotogramas (menos de uno cada 3 s)? Le pasó al #16 el 19-dic: sacado
+    de YouTube con un fotograma cada 6 s, se descartaron todos los momentos. Se repite en vez de reutilizarlo."""
+    return bool(a) and isinstance(a.get("fotogramas"), int) and a["fotogramas"] < (a.get("duracion") or 0) / 3
+
+
+def texto_sin_momentos(vod, informe):
+    """Aviso de que un directo se quedó sin ideas (antes no se decía nada y parecía que no había terminado)."""
+    motivos = [x.get("motivo") or "" for x in informe or [] if "descartado" in x]
+    sin_partida = [m for m in motivos if m.startswith(("no hay partida seguida", "sin datos de partida"))]
+    texto = (f"😕 He mirado «{vod.get('titulo') or vod.get('id')}» entero y no he encontrado ningún momento que "
+             "valga para un Short, así que esta vez no hay ideas.")
+    if len(motivos) >= 5 and len(sin_partida) >= 0.8 * len(motivos):
+        texto += (f" Ojo: descarté los {len(motivos)} que vi por no encontrar partida seguida, y eso suele ser un "
+                  "fallo al analizar el vídeo, no del directo.")
+    return texto
+
+
 def _fotogramas(conf, vod, v):
     """Función t -> fotograma del directo (para mirar la imagen antes de poner título)."""
     urls = {}
@@ -977,6 +995,12 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
 
     # 1. Análisis (se guarda para no repetirlo)
     analisis = est.cargar_analisis(ruta_estado, vod_id)
+    if _analisis_escaso(analisis):
+        registro(f"[procesar] el análisis guardado tiene pocos fotogramas ({analisis.get('fotogramas')} en "
+                 f"{(analisis.get('duracion') or 0) / 60:.0f} min): lo repito")
+        analisis = None
+        for k in ("momentos", "reserva"):
+            v.pop(k, None)
     if analisis:
         registro("[procesar] análisis guardado de otra vez")
     else:
@@ -1007,6 +1031,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         f.write(linea.texto(0, analisis["duracion"] + 1))
 
     # 2. Momentos
+    informe = None
     if v.get("momentos") is None:
         try:
             ultimo_intento = v["intentos"] >= conf.get("max_intentos", 8)
@@ -1039,6 +1064,8 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         est.marcar(v, "sin_momentos")
         guardar()
         registro("[procesar] la IA no vio ningún momento que valga la pena")
+        if modo == "ronda" and informe is not None:        # (una vez: solo cuando se acaban de elegir)
+            ordenes.mandar(texto_sin_momentos(vod, informe))
         return v
 
     if modo_ideas:
