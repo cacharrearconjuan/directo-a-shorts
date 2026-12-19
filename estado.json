@@ -38,7 +38,7 @@
    "Cómo añadir un repo externo en Payload Manager PS5"
   ]
  },
- "ideas_vod": "2955517776",
+ "ideas_vod": "ytd-RC7-XlRIX98",
  "ideas_vod_principal": "yt:JmN2TupXad4",
  "latido": {
   "cron": "2026-12-19T18:51:01Z",
@@ -2156,13 +2156,288 @@
    "youtube_largo": "vtWRY-Fb_0E"
   },
   "ytd-RC7-XlRIX98": {
-   "actualizado": "2026-12-19T16:31:14Z",
+   "actualizado": "2026-12-19T18:59:51Z",
    "creado": "2026-12-10T10:29:23Z",
-   "estado": "sin_momentos",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "frenada",
+     "fin": 579.0,
+     "gancho": "La tensión de este robo es brutal.",
+     "inicio": 534.0,
+     "n": 1,
+     "tipo": "accion",
+     "titulo": "Abriendo la caja fuerte en GTA 6 sin que me vean 🕵️",
+     "trozos": [
+      [
+       534.0,
+       579.0
+      ]
+     ],
+     "vista": ""
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 978.0,
+     "gancho": "La tensión en GTA 6 es brutal.",
+     "inicio": 921.0,
+     "n": 2,
+     "tipo": "accion",
+     "titulo": "Vice City me tiene en vilo: ¿sobrevivo a este caos?",
+     "trozos": [
+      [
+       921.0,
+       978.0
+      ]
+     ],
+     "vista": ""
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 1909.0,
+     "gancho": "Una fuga caótica tras el robo",
+     "inicio": 1850.0,
+     "n": 3,
+     "tipo": "accion",
+     "titulo": "¡Me lío con la combinación y la poli ya viene! 🏍️",
+     "trozos": [
+      [
+       1850.0,
+       1909.0
+      ]
+     ],
+     "vista": ""
+    },
+    {
+     "accion": 8,
+     "estado": "propuesta",
+     "fin": 7545.0,
+     "gancho": "El robo salió fatal y acabé eliminado.",
+     "inicio": 7486.6,
+     "n": 4,
+     "tipo": "tension",
+     "titulo": "Me elimino intentando robar el revólver compacto 💥",
+     "trozos": [
+      [
+       7486.6,
+       7545.0
+      ]
+     ],
+     "vista": "Un personaje con gorra y chaleco corre por una calle urbana esquivando coches de policía y, finalmente, aparece el mensaje de 'eliminada' sobre un fondo rojo."
+    },
+    {
+     "accion": 5,
+     "estado": "propuesta",
+     "fin": 8463.0,
+     "gancho": "Creía que iba a salir bien, pero me quedé KO.",
+     "inicio": 8422.6,
+     "n": 5,
+     "tipo": "accion",
+     "titulo": "Intento de robo que acaba en desastre 💀",
+     "trozos": [
+      [
+       8422.6,
+       8463.0
+      ]
+     ],
+     "vista": "Una mujer con casco y mochila se acerca a un coche de policía estacionado, abre el maletero y luego la puerta del conductor. En el último fotograma, la escena se oscurece y la mujer aparece agachada entre unos arbustos."
+    }
+   ],
    "intentos": 0,
-   "momentos": [],
+   "momentos": [
+    {
+     "_fin_ampliado": true,
+     "accion": null,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 579.0,
+     "gancho": "La tensión de este robo es brutal.",
+     "hud": 0.98,
+     "inicio": 534.0,
+     "nota": 8,
+     "por_que": "Es un momento de partida (P) con acción clara: el jugador está en la misión de la caja fuerte, aparece la policía (subtítulo 'Librate de la policía') y hay un subidón de volumen (v9) y movimiento alto",
+     "puntos": 111.9,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Abriendo la caja fuerte en GTA 6 sin que me vean 🕵️",
+     "vista": ""
+    },
+    {
+     "_fin_ampliado": true,
+     "accion": null,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 978.0,
+     "gancho": "La tensión en GTA 6 es brutal.",
+     "hud": 1.0,
+     "inicio": 921.0,
+     "nota": 8,
+     "por_que": "Es el tramo con mayor intensidad visual y sonora (v9↑, m7-8) continuo. Aunque no hay subtítulos claros que indiquen el contexto específico, la alta actividad sugiere una persecución o tiroteo importan",
+     "puntos": 111.0,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Vice City me tiene en vilo: ¿sobrevivo a este caos?",
+     "vista": ""
+    },
+    {
+     "_fin_ampliado": true,
+     "accion": null,
+     "cartel": [],
+     "cinematica": false,
+     "fin": 1909.0,
+     "gancho": "Una fuga caótica tras el robo",
+     "hud": 1.0,
+     "inicio": 1850.0,
+     "nota": 9,
+     "por_que": "Secuencia de acción completa: atraco, caos, llegada de la policía y huida en moto. Cumple con las reglas de partida (P), tiene alto movimiento y volumen, y cuenta una historia cerrada (inicio del atra",
+     "puntos": 120.9,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "¡Me lío con la combinación y la poli ya viene! 🏍️",
+     "vista": ""
+    },
+    {
+     "_fin_ampliado": true,
+     "accion": 8,
+     "cartel": [
+      "ELIMINADO"
+     ],
+     "cinematica": false,
+     "fallo": 7541.6,
+     "fin": 7545.0,
+     "gancho": "El robo salió fatal y acabé eliminado.",
+     "hud": 0.97,
+     "inicio": 7486.6,
+     "nota": 8,
+     "por_que": "Muestra la acción intensa con mucho movimiento y subidón de volumen, culminando en el fallo visualmente impactante.",
+     "puntos": 129.0,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "tension",
+     "titulo": "Me elimino intentando robar el revólver compacto 💥",
+     "vista": "Un personaje con gorra y chaleco corre por una calle urbana esquivando coches de policía y, finalmente, aparece el mensaje de 'eliminada' sobre un fondo rojo."
+    },
+    {
+     "_fin_ampliado": true,
+     "accion": 5,
+     "cartel": [
+      "ELIMINADO"
+     ],
+     "cinematica": false,
+     "fallo": 8477.6,
+     "fin": 8463.0,
+     "gancho": "Creía que iba a salir bien, pero me quedé KO.",
+     "hud": 0.93,
+     "inicio": 8422.6,
+     "nota": 8,
+     "por_que": "Secuencia de acción intensa (volumen y movimiento altos) que culmina con la pantalla de misión fallida, siguiendo la regla de oro de los Shorts de este canal.",
+     "puntos": 138.2,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Intento de robo que acaba en desastre 💀",
+     "vista": "Una mujer con casco y mochila se acerca a un coche de policía estacionado, abre el maletero y luego la puerta del conductor. En el último fotograma, la escena se oscurece y la mujer aparece agachada entre unos arbustos."
+    }
+   ],
    "pedido_en": "2026-12-19T16:20:55Z",
-   "reserva": [],
+   "reserva": [
+    {
+     "_fin_ampliado": true,
+     "cinematica": false,
+     "fin": 2080.0,
+     "gancho": "Corriendo por los callejones para despistar a los perseguidores.",
+     "hud": 0.88,
+     "inicio": 2021.0,
+     "nota": 8,
+     "por_que": "Persecución a pie con alto movimiento (m9) y volumen (v9↑). Es un momento de tensión pura que se entiende sin contexto previo: huir por callejones. Evita el menú de pausa que interrumpe la acción just",
+     "puntos": 116.9,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "tension",
+     "titulo": "Persecución nocturna por los callejones de Vice City 🌃"
+    },
+    {
+     "_fin_ampliado": true,
+     "cinematica": false,
+     "fin": 3374.0,
+     "gancho": "Una fuga tensa mientras la seguridad del cártel los persigue.",
+     "hud": 1.0,
+     "inicio": 3339.0,
+     "nota": 8,
+     "por_que": "Muestra acción directa, mucho movimiento y volumen, con un objetivo claro (escapar con la rehén) y un final cerrado.",
+     "puntos": 104.0,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Escapo con Nicole bajo fuego en el banco 💥"
+    },
+    {
+     "_fin_ampliado": true,
+     "cinematica": false,
+     "fin": 5732.0,
+     "gancho": "Un personaje muy peculiar intenta reclutar a la protagonista con comentarios dudosos.",
+     "hud": 1.0,
+     "inicio": 5673.0,
+     "nota": 8,
+     "por_que": "Es un momento de humor y tensión social dentro de la partida (P). Los subtítulos muestran una interacción absurda y cómica ('talla de bragas', 'nombre artístico') que encaja con el gusto de Juan por l",
+     "puntos": 103.0,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "humor",
+     "titulo": "El manager de strippers me ofrece un contrato en GTA 6 💃"
+    },
+    {
+     "_fin_ampliado": true,
+     "cinematica": false,
+     "fin": 10254.0,
+     "gancho": "Conduzco a fondo mientras el HUD vibra",
+     "hud": 1.0,
+     "inicio": 10195.0,
+     "nota": 7,
+     "por_que": "Secuencia de alta velocidad (v7 m7) que muestra una persecución breve y emocionante en 40 s.",
+     "puntos": 101.6,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "accion",
+     "titulo": "Desafiando el tráfico con velocidad máxima"
+    },
+    {
+     "_fin_ampliado": true,
+     "cinematica": false,
+     "fin": 4254.0,
+     "gancho": "¡La persecución continúa!",
+     "hud": 1.0,
+     "inicio": 4195.0,
+     "nota": 8,
+     "por_que": "Seguimiento de la entrega con ritmo intenso.",
+     "puntos": 100.0,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "acción",
+     "titulo": "Continuamos la entrega: tensión y velocidad"
+    },
+    {
+     "_fin_ampliado": true,
+     "cinematica": false,
+     "fin": 3794.0,
+     "gancho": "¡Cuidado con el coche que te persigue!",
+     "hud": 0.96,
+     "inicio": 3746.0,
+     "nota": 8,
+     "por_que": "Alta velocidad y tensión en la zona de entrega.",
+     "puntos": 95.3,
+     "sexual": false,
+     "spoiler": false,
+     "tipo": "acción",
+     "titulo": "En plena persecución por la zona de la entrega 🚓"
+    }
+   ],
    "segundos": 10607,
    "titulo": "GTA 6 Modo Historia #16 | CAPITULO 3 | PS5",
    "yt_directo": "RC7-XlRIX98",
