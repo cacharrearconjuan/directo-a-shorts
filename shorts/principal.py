@@ -359,7 +359,20 @@ def _orden_de(texto):
     return r[0] if r else None
 
 
-def _subidas_youtube():
+def calendario(conf, ruta_estado, dias=14):
+    """Modo «calendario»: ¿un Short cada día en cada canal? Al registro (público) solo van fechas y
+    cuántos hay; el detalle, con títulos, va a Telegram."""
+    e = est.cargar(ruta_estado)
+    programados = _subidas_youtube(n=50)
+    tabla = ordenes.shorts_por_dia(e, programados, dias)
+    for canal, por_dia in tabla.items():
+        for f, lista in por_dia.items():
+            print(f"[calendario] {f.isoformat()} {canal:9} {len(lista)}"
+                  + "".join(f" {h}" for h, _, _ in lista) + ("  ⚠️ hueco" if not lista else ""))
+    ordenes.mandar(ordenes.texto_calendario(e, programados, dias))
+
+
+def _subidas_youtube(n=20):
     if not os.environ.get("YT_REFRESH_TOKEN"):
         return None
     try:
@@ -374,7 +387,7 @@ def _subidas_youtube():
     if youtube.CADUCA_EN:
         print(f"[ordenes] el permiso de YouTube caduca en {int(youtube.CADUCA_EN) // 3600} h")
     try:
-        subidas = [dict(x, canal="directo") for x in youtube.listar_subidas(acceso)]
+        subidas = [dict(x, canal="directo") for x in youtube.listar_subidas(acceso, n=n)]
     except Exception as ex:
         print(f"[ordenes] YouTube no contesta: {type(ex).__name__}")
         return None
@@ -382,7 +395,7 @@ def _subidas_youtube():
     if largos.credenciales():
         caduca = youtube.CADUCA_EN                  # que la clave del principal no tape el aviso de caducidad
         try:
-            subidas += [dict(x, canal="principal") for x in youtube.listar_subidas(largos.acceso())
+            subidas += [dict(x, canal="principal") for x in youtube.listar_subidas(largos.acceso(), n=n)
                         if not x.get("directo")]
         except Exception as ex:
             print(f"[ordenes] YouTube (canal principal) no contesta: {type(ex).__name__}")

@@ -6,7 +6,7 @@ on:
       modo:
         description: "Qué hacer"
         type: choice
-        options: [ronda, ordenes, ideas, directo, largo, lote, prueba, diagnostico, proxy]
+        options: [ronda, ordenes, ideas, directo, largo, lote, calendario, prueba, diagnostico, proxy]
         default: ronda
       vod:
         description: "Prueba, ideas o directo: id del VOD de Twitch (en prueba, vacío = el último terminado)"
@@ -51,7 +51,7 @@ permissions:
 # directo (30-40 min), y dos procesados nunca van a la vez. Prueba y diagnóstico van aparte; /directo,
 # /video y el lote, uno por vídeo. Al guardar, el estado se mezcla.
 concurrency:
-  group: ${{ (inputs.modo == 'directo' || inputs.modo == 'largo' || inputs.modo == 'lote') && format('shorts-{0}-{1}', inputs.modo, inputs.vod) || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico' || inputs.modo == 'proxy') && 'shorts-manual' || format('shorts-ronda-{0}', github.run_id)) }}
+  group: ${{ (inputs.modo == 'directo' || inputs.modo == 'largo' || inputs.modo == 'lote') && format('shorts-{0}-{1}', inputs.modo, inputs.vod) || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico' || inputs.modo == 'proxy' || inputs.modo == 'calendario') && 'shorts-manual' || format('shorts-ronda-{0}', github.run_id)) }}
   cancel-in-progress: false
 
 jobs:
@@ -495,6 +495,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
+
+  # Calendario a mano: ¿hay un Short cada día en cada canal? (detalle a Telegram; al registro, solo cuántos)
+  calendario:
+    if: github.event_name == 'workflow_dispatch' && inputs.modo == 'calendario'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONUNBUFFERED: "1"
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Traer el estado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash herramientas/estado.sh traer
+      - name: Mirar los Shorts de cada día
+        env:
+          DIAS: ${{ inputs.vod }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
+        run: python3 -m shorts calendario --vod="$DIAS" --estado _estado/estado.json
 
   prueba:
     if: github.event_name == 'workflow_dispatch' && inputs.modo == 'prueba'

@@ -37,6 +37,7 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "/subir 4 sábado 19:00 título: Persigo a Halifax — con el título corregido\n"
          "/forzar 3 — súbela aunque el filtro de desnudos haya avisado (después de verla)\n"
          "/cola — qué está programado y cuándo sale\n"
+         "/calendario — Shorts día a día (los dos canales) y qué días faltan\n"
          "/cancelar 3 — quita de la cola una idea que aún no se ha subido\n"
          "/personaje Halifax: jefe del muelle — enseña un nombre para que salga en los títulos\n"
          "/ideas — vuelve a mandar la lista\n"
@@ -276,6 +277,9 @@ def interpretar(texto):
         return "ideas", None
     if orden in ("cola", "programados", "agenda"):
         return "cola", None
+    if orden in ("calendario", "dias", "huecos"):
+        m_d = re.search(r"\d+", resto)
+        return "calendario", max(3, min(31, int(m_d.group()))) if m_d else 14
     if orden in ("cancelar", "quitar"):
         nums = numeros(resto)[0]
         if not nums:
@@ -503,6 +507,81 @@ def texto_cola(e, programados):
     return "\n".join(lineas)
 
 
+NOMBRE_CANAL = {"principal": "🔧 Cacharrear con Juan", "directo": "Directo con Juan"}
+_DIA_SEM = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
+
+
+def shorts_por_dia(e, programados, dias=14, ahora=None):
+    """{canal: {fecha: [(hora, título, estado)]}} de hoy en adelante (hora de España): los Shorts que
+    YouTube tiene publicados o programados (≤ 3 min y no directos) y los que están en cola montándose."""
+    ahora = (ahora or datetime.now(timezone.utc)).astimezone(MADRID)
+    hoy = ahora.date()
+    fechas = [hoy + timedelta(days=k) for k in range(dias)]
+    out = {c: {f: [] for f in fechas} for c in NOMBRE_CANAL}
+    vistos = set()
+    for p in programados or []:
+        if p.get("directo") or not p.get("segundos") or p["segundos"] > 180:
+            continue
+        if p.get("privacidad") == "public":
+            cuando, estado = p.get("publicado"), "publicado"
+        elif p.get("publicar_en"):
+            cuando, estado = p["publicar_en"], "programado"
+        else:
+            continue                                # borrador privado u oculto: no sale
+        c = est.fecha(cuando)
+        if not c:
+            continue
+        c = c.astimezone(MADRID)
+        canal = p.get("canal", "directo")
+        if c.date() in out.get(canal, {}):
+            out[canal][c.date()].append((c.strftime("%H:%M"), p.get("titulo", "").split(" | ")[0], estado))
+            vistos.add(p.get("id"))
+    for k, v in (e.get("vods") or {}).items():
+        for i in v.get("ideas") or []:
+            if i.get("estado") == "en_cola" and i.get("publicar_en") and i.get("youtube") not in vistos:
+                c = est.fecha(i["publicar_en"]).astimezone(MADRID)
+                if c.date() in out[canal_de(k)]:
+                    out[canal_de(k)][c.date()].append((c.strftime("%H:%M"), i["titulo"], "en cola"))
+    for canal in out:
+        for f in out[canal]:
+            out[canal][f].sort()
+    return out
+
+
+def texto_calendario(e, programados, dias=14, ahora=None):
+    """¿Hay al menos un Short cada día en cada canal? Lista día a día, los huecos y qué ideas los llenarían."""
+    tabla = shorts_por_dia(e, programados, dias, ahora)
+    lineas = [f"📅 Shorts por día, próximos {dias} días (hora de España):"]
+    for canal, por_dia in tabla.items():
+        lineas.append(f"\n{NOMBRE_CANAL[canal]}:")
+        huecos = []
+        for f, lista in por_dia.items():
+            dia = f"{_DIA_SEM[f.weekday()]} {f.day}/{f.month}"
+            if lista:
+                txt = "; ".join(f"{h} {t[:38]}" + (" (en cola)" if est_ == "en cola" else "") for h, t, est_ in lista[:2])
+                lineas.append(f"• {dia}: {txt}" + (f" (+{len(lista) - 2})" if len(lista) > 2 else ""))
+            else:
+                lineas.append(f"• {dia}: ⚠️ ninguno")
+                huecos.append(f)
+        if huecos:
+            libres = [i for k, v in (e.get("vods") or {}).items() if canal_de(k) == canal
+                      for i in v.get("ideas") or [] if i.get("estado") == "propuesta"]
+            if canal == "directo":
+                libres = [i for i in libres if i in ((e.get("vods") or {}).get(e.get("ideas_vod")) or {}).get("ideas", [])]
+            lineas.append(f"Faltan {len(huecos)} día(s)." + (
+                " Ideas sin usar: " + ", ".join(str(i["n"]) for i in sorted(libres, key=lambda i: i["n"])[:12])
+                if libres else " No me quedan ideas sin usar para este canal."))
+            if libres:
+                ejemplo = huecos[0]
+                lineas.append(f"Ejemplo: /subir {sorted(libres, key=lambda i: i['n'])[0]['n']} "
+                              f"{ejemplo.day}/{ejemplo.month} 19:00")
+        else:
+            lineas.append("✅ Todos los días tienen al menos uno.")
+    if programados is None:
+        lineas.append("\n(YouTube no ha contestado: solo veo lo que tengo en cola)")
+    return "\n".join(lineas)
+
+
 def mapa_ideas(e):
     """(n → idea, números repetidos). Números 1-100 (directos): manda el último directo con ideas
     (ideas_vod) y luego los demás por fecha. Números > 100 (canal principal, 🔧): cada uno es de un solo
@@ -560,6 +639,9 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
         return
     if orden == "cola":
         respuestas.append(texto_cola(e, programados))
+        return
+    if orden == "calendario":
+        respuestas.append(texto_calendario(e, programados, dias=datos, ahora=ahora))
         return
     if orden == "personajes":
         g = e.get("personajes") or {}

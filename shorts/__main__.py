@@ -18,7 +18,7 @@ from . import principal
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="shorts")
     ap.add_argument("orden", choices=["mirar", "marcar", "procesar", "prueba", "diagnostico", "ordenes",
-                                      "ordenes-montar", "preparar", "largo", "lote"])
+                                      "ordenes-montar", "preparar", "largo", "lote", "calendario"])
     ap.add_argument("--vod", default="", help="id del VOD de Twitch (o del vídeo de YouTube en «largo»)")
     ap.add_argument("--base", default="", help="largo: decena reservada para numerar sus ideas (170 → 171…)")
     ap.add_argument("--estado", default="_estado/estado.json")
@@ -41,6 +41,8 @@ def main(argv=None):
         vid, _, base = a.vod.strip().removeprefix("yt:").partition("@")   # (antes iba como «id@170»)
         base = a.base.strip() or base
         largos.procesar(conf, a.estado, vid, a.trabajo, base=int(base) if base.isdigit() else 0)
+    elif a.orden == "calendario":
+        principal.calendario(conf, a.estado, int(a.vod) if a.vod.strip().isdigit() else 14)
     elif a.orden == "lote":
         principal.lote_largos(conf, a.estado, a.vod.strip())
     elif a.orden == "preparar":

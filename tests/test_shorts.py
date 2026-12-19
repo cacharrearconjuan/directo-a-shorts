@@ -1184,3 +1184,27 @@ class TestHoraConH(unittest.TestCase):
         ahora = datetime(2026, 12, 19, 3, 53, tzinfo=timezone.utc)
         for t in ("28 Diciembre 19:00h", "28/12 19h00", "lunes 28 19:00 h", "28 diciembre 19 h"):
             self.assertEqual(o.leer_cuando(t, ahora), "2026-12-28T18:00:00Z", t)
+
+
+class TestCalendario(unittest.TestCase):
+    def test_huecos_por_canal(self):
+        from shorts import ordenes as o
+        ahora = datetime(2026, 12, 19, 13, 40, tzinfo=timezone.utc)          # sábado 19
+        prog = [{"id": "a", "titulo": "Aviso", "privacidad": "private", "publicar_en": "2026-12-19T18:00:00Z",
+                 "segundos": 50, "canal": "principal"},
+                {"id": "b", "titulo": "Domingo", "privacidad": "private", "publicar_en": "2026-12-20T16:00:00Z",
+                 "segundos": 40, "canal": "principal"},
+                {"id": "c", "titulo": "Largo", "privacidad": "private", "publicar_en": "2026-12-21T16:00:00Z",
+                 "segundos": 900, "canal": "principal"},                     # no es un Short
+                {"id": "d", "titulo": "GTA", "privacidad": "public", "publicado": "2026-12-19T09:00:00Z",
+                 "segundos": 55, "canal": "directo"}]
+        e = {"ideas_vod": "x", "vods": {"yt:Z": {"ideas": [{"n": 301, "titulo": "Lunes", "estado": "en_cola",
+                                                            "publicar_en": "2026-12-21T18:00:00Z"},
+                                                           {"n": 302, "titulo": "Libre", "estado": "propuesta"}]}}}
+        t = o.shorts_por_dia(e, prog, dias=3, ahora=ahora)
+        self.assertEqual([len(t["principal"][f]) for f in sorted(t["principal"])], [1, 1, 1])
+        self.assertEqual([len(t["directo"][f]) for f in sorted(t["directo"])], [1, 0, 0])
+        txt = o.texto_calendario(e, prog, dias=3, ahora=ahora)
+        self.assertIn("✅ Todos los días", txt)
+        self.assertIn("Faltan 2 día(s)", txt)
+        self.assertEqual(o.interpretar("/calendario 21"), ("calendario", 21))
