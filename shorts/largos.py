@@ -391,7 +391,11 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200):
                 continue
             frases += _partir(round(desde + float(s.get("start") or 0), 2), round(desde + float(s.get("end") or 0), 2),
                               texto)
-    registro(f"[largos] Whisper: {len(frases)} líneas de lo que se dice ({len(trozos)} trozo(s) de audio)")
+    hablado = sum(b - a for a, b, _ in frases)
+    palabras = sum(len(t.split()) for _, _, t in frases)
+    registro(f"[largos] Whisper: {len(frases)} líneas, {palabras} palabras en {hablado / 60:.1f} min hablados "
+             f"({len(trozos)} trozo(s) de audio)" + (f"; empieza: «{' '.join(t for _, _, t in frases[:4])[:160]}»"
+                                                     if frases else ""))
     return frases
 
 
@@ -541,7 +545,8 @@ def _comprobar_trozo(t0, t1, hablado=True):
         ms = [m for m in out["momentos"] if isinstance(m, dict)]
         if not ms:
             if hablado:
-                raise ia.FalloIA("no propuso ningún momento")
+                import json  # noqa: WPS433
+                raise ia.FalloIA("no propuso ningún momento: " + json.dumps(out, ensure_ascii=False)[:160])
             return
         inicios = [seleccion.leer_tiempo(str(m.get("inicio", ""))) for m in ms]
         if not any(a is not None and t0 - 60 <= a <= t1 + 60 for a in inicios):
