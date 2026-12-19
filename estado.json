@@ -1633,15 +1633,15 @@
    "youtube_largo": "VMCEpp2b09k"
   },
   "yt:VeoHzFHckiA": {
-   "actualizado": "2026-12-19T20:59:35Z",
+   "actualizado": "2026-12-19T21:12:57Z",
    "base": 250,
    "canal": "principal",
    "estado": "esperando",
    "intentos": 0,
-   "motivo": "youtube limita",
-   "reintentos": 2,
+   "motivo": "sin subtítulos",
+   "reintentos": 3,
    "segundos": 580,
-   "siguiente": "2026-12-19T22:59:35Z",
+   "siguiente": "2026-12-19T22:12:57Z",
    "titulo": "Reutilizar Router antiguo para ampliar señal Wifi",
    "youtube_largo": "VeoHzFHckiA"
   },
