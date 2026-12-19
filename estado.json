@@ -86,7 +86,7 @@
   ]
  },
  "telegram": {
-  "offset": 166282928
+  "offset": 166282929
  },
  "version": 1,
  "vods": {
@@ -2129,6 +2129,15 @@
    "segundos": 0,
    "titulo": "",
    "youtube_largo": "vtWRY-Fb_0E"
+  },
+  "ytd-RC7-XlRIX98": {
+   "actualizado": "2026-12-19T16:20:55Z",
+   "creado": "2026-12-10T10:29:23Z",
+   "estado": "pedido",
+   "intentos": 0,
+   "pedido_en": "2026-12-19T16:20:55Z",
+   "segundos": 10607,
+   "titulo": "GTA 6 Modo Historia #16 | CAPITULO 3 | PS5"
   }
  }
 }
