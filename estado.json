@@ -1917,13 +1917,12 @@
    "youtube_largo": "kC1Z8rCfjIg"
   },
   "yt:mIJNxNlFCCU": {
-   "actualizado": "2026-12-19T21:00:44Z",
+   "actualizado": "2026-12-19T21:52:09Z",
    "base": 260,
    "canal": "principal",
-   "estado": "esperando",
+   "estado": "sin_voz",
    "intentos": 0,
    "motivo": "youtube limita",
-   "reintentos": 2,
    "segundos": 2051,
    "siguiente": "2026-12-19T23:00:44Z",
    "titulo": "Desmontar HP DV6 / Cambio ventilador",
