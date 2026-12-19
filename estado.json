@@ -1633,10 +1633,10 @@
    "youtube_largo": "VMCEpp2b09k"
   },
   "yt:VeoHzFHckiA": {
-   "actualizado": "2026-12-19T21:12:57Z",
+   "actualizado": "2026-12-19T21:23:32Z",
    "base": 250,
    "canal": "principal",
-   "estado": "esperando",
+   "estado": "sin_momentos",
    "intentos": 0,
    "motivo": "sin subtítulos",
    "reintentos": 3,
