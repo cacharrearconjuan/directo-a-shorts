@@ -580,8 +580,9 @@ jobs:
         run: |
           IP=$(tailscale ip -4 omv-yt-proxy 2>/dev/null | head -1)
           if [ -z "$IP" ]; then tailscale status; echo "::error::No veo omv-yt-proxy en la tailnet"; exit 1; fi
+          echo "::add-mask::$IP"
           echo "url=http://$IP:8888" >> "$GITHUB_OUTPUT"
-          echo "proxy en la tailnet: $IP"
+          echo "proxy encontrado en la tailnet"
       - name: Una web que no es YouTube tiene que dar 403
         run: |
           set +e
