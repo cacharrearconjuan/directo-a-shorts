@@ -4,8 +4,8 @@
 # Permisos que pide: subir vídeos (youtube.upload) y ver el canal (youtube.readonly).
 # Con -Principal autoriza el canal Cacharrear con Juan (Shorts de los vídeos largos) y el token va a
 # YT_REFRESH_TOKEN_PRINCIPAL; sin él, Directo con Juan y YT_REFRESH_TOKEN, como siempre.
-# En Cacharrear con Juan pide además editar vídeos (youtube.force-ssl), para que el bot pueda cambiar
-# la hora de un Short ya programado (regla: a las 19:00, o 2 horas antes de un vídeo de ese día).
+# Nunca pide editar vídeos (youtube.force-ssl): Juan no da ese permiso. Las horas de los Shorts ya
+# programados las cambia él en Studio; el bot solo avisa.
 param([switch]$Principal)
 $ErrorActionPreference = 'Stop'
 # Ojo: en PowerShell las variables no distinguen mayúsculas (por eso el canal esperado no se llama $canal, que pisaría la respuesta)
@@ -59,10 +59,6 @@ $state = [guid]::NewGuid().ToString('N')
 $puerto = Get-Random -Minimum 49200 -Maximum 64900
 $scope = 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly'
 $necesarios = @('youtube.upload', 'youtube.readonly')
-if ($Principal) {
-  $scope += ' https://www.googleapis.com/auth/youtube.force-ssl'
-  $necesarios += 'youtube.force-ssl'
-}
 
 # Escucha la vuelta de Google en este PC. Si 127.0.0.1 da «acceso denegado» (pasa en algunos
 # Windows sin permisos de administrador), se usa localhost: Google acepta los dos.

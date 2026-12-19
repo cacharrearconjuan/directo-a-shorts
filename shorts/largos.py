@@ -74,15 +74,6 @@ def acceso():
     return token
 
 
-def puede_editar():
-    """¿La clave del canal principal tiene permiso para cambiar la hora de un Short ya programado?"""
-    try:
-        acceso()
-    except Exception:
-        return False
-    return youtube.puede_editar(PERMISOS)
-
-
 # --- Vídeos nuevos ---------------------------------------------------------------------------
 
 def nuevos(e, conf, token=None):
@@ -270,43 +261,6 @@ class Limitado(Exception):
 LIMITADO = re.compile(r"not a bot|confirm you.re not|Too Many Requests|\b429\b|page needs to be reloaded", re.I)
 
 
-def subtitulos_api(yt_id, registro=print):
-    """Los subtítulos por la API oficial, con la clave del canal (el dueño puede bajarlos, también los
-    automáticos). No pasan por la conexión de casa: el 19-dic, tras bajar un directo entero, YouTube la
-    limitó («no eres un bot» y 429 en los subtítulos). Cuesta 250 unidades de cuota (lista 50 + descarga 200).
-    [] si no hay pista en castellano o la API no deja (entonces se prueba con yt-dlp)."""
-    try:
-        token = acceso()
-    except Exception as ex:  # sin clave: yt-dlp
-        registro(f"[largos] subtítulos por la API: sin clave ({type(ex).__name__})")
-        return []
-    if not youtube.puede_editar(PERMISOS):          # captions.download pide youtube.force-ssl
-        registro("[largos] subtítulos por la API: la clave del canal no tiene permiso para editar vídeos "
-                 f"(youtube.force-ssl); tiene: {youtube.nombres_permisos(PERMISOS)}")
-        return []
-    cab = {"Authorization": "Bearer " + token}
-    r = red.pedir(f"{youtube.API}/captions?part=snippet&videoId={yt_id}", cabeceras=cab, timeout=30)
-    if not r.ok:
-        registro(f"[largos] subtítulos por la API: la lista dio HTTP {r.status}")
-        return []
-    pistas = [x for x in (r.json().get("items") or [])
-              if str((x.get("snippet") or {}).get("language", "")).lower().startswith("es")
-              and (x.get("snippet") or {}).get("trackKind") != "forced"]
-    # Los puestos a mano antes que los automáticos (ASR)
-    pistas.sort(key=lambda x: (x["snippet"].get("trackKind") == "ASR", x["snippet"].get("isDraft") is True))
-    for p in pistas[:2]:
-        d = red.pedir(f"{youtube.API}/captions/{p['id']}?tfmt=vtt", cabeceras=cab, timeout=60)
-        if d.ok and "-->" in d.texto:
-            frases = _limpiar_vtt(d.texto)
-            if frases:
-                registro(f"[largos] subtítulos por la API ({p['snippet'].get('trackKind', '?')}): {len(frases)} líneas")
-                return frases
-        registro(f"[largos] subtítulos por la API: la descarga dio HTTP {d.status}")
-    if not pistas:
-        registro("[largos] subtítulos por la API: no hay pista en castellano")
-    return []
-
-
 GROQ_AUDIO = "https://api.groq.com/openai/v1/audio/transcriptions"
 # Frases que Whisper se inventa con música o en silencio (en castellano, sobre todo la de Amara y la de la Iglesia)
 INVENTADAS = re.compile(r"amara\.org|subt[ií]tulos (?:realizados|hechos|por) |subtitulado por|iglesia de jesucristo|"
@@ -350,8 +304,8 @@ def _multipart(campos, archivo):
 
 def transcribir(lista, carpeta, registro=print, trozo_s=1200):
     """Lo que se dice, con Whisper (whisper-large-v3-turbo en Groq, gratis), del vídeo ya bajado: para cuando
-    YouTube no da los subtítulos (el 19-dic limitó la conexión de casa, y por la API hace falta un permiso
-    que la clave no tiene). Audio mono a 16 kHz y 32 kbit/s en trozos de 20 min (Groq gratis: 25 MB por
+    YouTube no da los subtítulos (el 19-dic limitó la conexión de casa; por la API harían falta permisos de
+    editar vídeos, y Juan no los da). Audio mono a 16 kHz y 32 kbit/s en trozos de 20 min (Groq gratis: 25 MB por
     archivo y 2 h de audio por hora). [] si no hay clave o falla algún trozo (a medias despistaría)."""
     import time
     clave = os.environ.get("GROQ_API_KEY", "").strip()
@@ -429,12 +383,9 @@ def bajar_para_mirar(yt_id, carpeta, registro=print):
 
 
 def subtitulos_del_video(yt_id, carpeta, registro=print, intentos=4):
-    """Subtítulos (automáticos o puestos a mano) en castellano: primero por la API oficial; si no, con
-    yt-dlp por la conexión de casa (YouTube a veces responde 429: se reintenta). Lanza Limitado si YouTube
-    está limitando la conexión de casa en todos los intentos."""
-    frases = subtitulos_api(yt_id, registro)
-    if frases:
-        return frases
+    """Subtítulos (automáticos o puestos a mano) en castellano, con yt-dlp por la conexión de casa (YouTube a
+    veces responde 429: se reintenta). Por la API oficial harían falta permisos de editar vídeos, y Juan no
+    los da. Lanza Limitado si YouTube está limitando la conexión de casa en todos los intentos."""
     limitado = 0
     for i in range(intentos):
         for x in glob.glob(os.path.join(carpeta, "subs*")):

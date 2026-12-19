@@ -189,6 +189,10 @@ Se contesta en el mismo canal:
 | `/tiktok 171` · `/tiktok todos` | vuelve a montar un Short de Cacharrear con Juan ya programado (o todos los que faltan) y manda el vídeo y el texto para TikTok. Los nuevos llegan solos al programarlos |
 | `/ideas` · `/ayuda` | vuelve a mandar la lista · ayuda |
 
+Las claves de YouTube solo tienen permiso para subir y para leer: el bot nunca edita vídeos ya subidos.
+Si un vídeo o un estreno cae a menos de 2 horas de un Short ya programado, avisa con el enlace de Studio
+y la hora buena, y Juan lo cambia allí; el bot lee esos cambios y los apunta.
+
 Las órdenes se leen al final de cada ronda (y con «Run workflow › ordenes»). En un grupo solo se atienden
 las de sus administradores (el bot se lo pregunta a Telegram; no hace falta ningún secreto más). Avisos automáticos al
 canal: si cron-job.org lleva más de 90 min sin lanzar rondas, si YouTube rechaza o restringe un Short

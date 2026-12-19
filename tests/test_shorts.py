@@ -1444,76 +1444,6 @@ class TestHoraShort(unittest.TestCase):
         self.assertEqual(o.hora_short(e, prog, "2026-12-28T18:00:00Z", ahora=self.AHORA), ("2026-12-28T18:00:00Z", None))
 
 
-class TestMoverShorts(unittest.TestCase):
-    def test_reprogramar_manda_el_status_entero(self):
-        from shorts import youtube, red
-        llamadas = []
-
-        def falso(url, cab, cuerpo, metodo):
-            llamadas.append((metodo, url, json.loads(cuerpo) if cuerpo else None))
-            if metodo == "GET":
-                return red.Resp(200, json.dumps({"items": [{"status": {
-                    "privacyStatus": "private", "publishAt": "2026-12-20T16:00:00Z", "embeddable": True,
-                    "license": "youtube", "publicStatsViewable": True, "selfDeclaredMadeForKids": False}}]}).encode(), url)
-            return red.Resp(200, b"{}", url)
-        viejo = red.FALSO
-        red.FALSO = falso
-        try:
-            youtube.reprogramar("tok", "abc", "2026-12-20T18:00:00Z")
-        finally:
-            red.FALSO = viejo
-        metodo, url, cuerpo = llamadas[-1]
-        self.assertEqual(metodo, "PUT")
-        self.assertEqual(cuerpo["status"]["publishAt"], "2026-12-20T18:00:00Z")
-        self.assertEqual(cuerpo["status"]["license"], "youtube")          # lo demás, tal cual estaba
-        self.assertFalse(cuerpo["status"]["selfDeclaredMadeForKids"])
-
-    def test_sin_permiso(self):
-        from shorts import youtube, red
-
-        def falso(url, cab, cuerpo, metodo):
-            if metodo == "GET":
-                return red.Resp(200, json.dumps({"items": [{"status": {"privacyStatus": "private",
-                                                                        "publishAt": "2026-12-20T16:00:00Z"}}]}).encode(), url)
-            return red.Resp(403, json.dumps({"error": {"errors": [{"reason": "insufficientPermissions"}]}}).encode(), url)
-        viejo = red.FALSO
-        red.FALSO = falso
-        try:
-            with self.assertRaises(youtube.SinPermiso):
-                youtube.reprogramar("tok", "abc", "2026-12-20T18:00:00Z")
-        finally:
-            red.FALSO = viejo
-        self.assertTrue(youtube.puede_editar("https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl"))
-        self.assertFalse(youtube.puede_editar("https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"))
-
-    def test_plan_mover(self):
-        from shorts import principal, largos, ordenes as o
-        e = {"principal": {"mover": [{"n": 211, "id": "s211", "de": "2026-12-27T16:00:00Z", "a": "2026-12-27T15:00:00Z"},
-                                     {"n": 192, "id": "s192", "de": "2026-12-28T16:00:00Z", "a": "2026-12-28T18:00:00Z"}]},
-             "vods": {"yt:A": {"ideas": [{"n": 211, "titulo": "A", "estado": "programada", "youtube": "s211",
-                                          "publicar_en": "2026-12-27T16:00:00Z"},
-                                         {"n": 192, "titulo": "B", "estado": "programada", "youtube": "s192",
-                                          "publicar_en": "2026-12-28T16:00:00Z"}]}}}
-        subidas = [{"id": "s211", "titulo": "A", "privacidad": "private", "publicar_en": "2026-12-27T16:00:00Z",
-                    "segundos": 50, "canal": "principal"},
-                   {"id": "s192", "titulo": "B", "privacidad": "private", "publicar_en": "2026-12-28T17:30:00Z",
-                    "segundos": 50, "canal": "principal"},                      # Juan ya lo movió a mano
-                   {"id": "v", "titulo": "Vídeo", "privacidad": "private", "publicar_en": "2026-12-27T17:00:00Z",
-                    "segundos": 900, "canal": "principal"}]
-        movidos, mandados = [], []
-        viejos = (largos.puede_editar, principal._mover_short, o.mandar)
-        largos.puede_editar = lambda: True
-        principal._mover_short = lambda e_, c, vid, nueva: movidos.append((vid, nueva)) or (True, "")
-        o.mandar = mandados.append
-        try:
-            principal._plan_mover(e, subidas)
-        finally:
-            largos.puede_editar, principal._mover_short, o.mandar = viejos
-        self.assertEqual(movidos, [("s211", "2026-12-27T15:00:00Z")])
-        self.assertEqual(e["principal"]["mover"], [])
-        self.assertIn("ya lo habías cambiado tú", mandados[0])
-
-
 # --- Directos que Twitch ya borró: se sacan de YouTube (19-dic) ------------------------------
 
 YT17 = "Yt17_abcdef"
@@ -2343,62 +2273,8 @@ class TestDirectosConJuez(unittest.TestCase):
 class TestYouTubeLimitaCasa(unittest.TestCase):
     """19-dic: tras bajar un directo entero, YouTube limitó la conexión de casa («no eres un bot» y 429)."""
 
-    VTT = ("WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nhola a todos hoy vamos a reutilizar un router\n\n"
-           "00:00:04.000 --> 00:00:08.000\npara ampliar la señal wifi de casa\n")
-
-    def _api(self, items, vtt_status=200):
-        def falso(url, cab, datos, metodo):
-            self.assertEqual(cab.get("Authorization"), "Bearer tok")
-            if "/captions?" in url:
-                return red.Resp(status=200, cuerpo=json.dumps({"items": items}).encode())
-            if "/captions/" in url:
-                return red.Resp(status=vtt_status, cuerpo=self.VTT.encode() if vtt_status == 200 else b"")
-            return red.Resp(status=404)
-        return falso
-
-    def _con(self, falso, permisos="https://www.googleapis.com/auth/youtube.force-ssl"):
-        from shorts import largos
-        viejos = (red.FALSO, largos.acceso)
-
-        def acceso():
-            largos.PERMISOS = permisos
-            return "tok"
-        red.FALSO, largos.acceso = falso, acceso
-        return viejos
-
-    def test_subtitulos_por_la_api_prefiere_los_puestos_a_mano(self):
-        from shorts import largos
-        items = [{"id": "asr1", "snippet": {"language": "es", "trackKind": "ASR"}},
-                 {"id": "man1", "snippet": {"language": "es-ES", "trackKind": "standard"}},
-                 {"id": "en1", "snippet": {"language": "en", "trackKind": "standard"}}]
-        pedidas = []
-        base = self._api(items)
-
-        def falso(url, cab, datos, metodo):
-            pedidas.append(url)
-            return base(url, cab, datos, metodo)
-        viejos = self._con(falso)
-        try:
-            frases = largos.subtitulos_api("VeoHzFHckiA", lambda *_: None)
-        finally:
-            red.FALSO, largos.acceso = viejos
-        self.assertEqual(len(frases), 2)
-        self.assertIn("/captions/man1?tfmt=vtt", pedidas[1])
-
-    def test_sin_permiso_de_editar_no_usa_la_api(self):
-        from shorts import largos
-        pedidas = []
-        viejos = self._con(lambda url, *a: pedidas.append(url) or red.Resp(status=404),
-                           permisos="https://www.googleapis.com/auth/youtube.readonly")
-        try:
-            self.assertEqual(largos.subtitulos_api("VeoHzFHckiA", lambda *_: None), [])
-        finally:
-            red.FALSO, largos.acceso = viejos
-        self.assertEqual(pedidas, [])
-
     def test_limitado_si_youtube_pide_no_ser_un_bot(self):
         from shorts import largos, fuente
-        viejos = self._con(self._api([]))
         viejo_yt = fuente._ytdlp
 
         clientes = []
@@ -2412,7 +2288,6 @@ class TestYouTubeLimitaCasa(unittest.TestCase):
                 with self.assertRaises(largos.Limitado):
                     largos.subtitulos_del_video("VeoHzFHckiA", tempfile.mkdtemp(), lambda *_: None, intentos=2)
         finally:
-            red.FALSO, largos.acceso = viejos
             fuente._ytdlp = viejo_yt
         self.assertEqual(clientes, ["normal", "mweb"])          # limitado: el segundo intento, con mweb
 
