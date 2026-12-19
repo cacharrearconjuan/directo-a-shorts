@@ -735,15 +735,15 @@ class TestOrdenes(unittest.TestCase):
             {"n": 2, "titulo": "Dos", "estado": "propuesta", "trozos": [[1, 2]], "inicio": 1, "fin": 2}]}}}
         prog = [{"id": "abc", "titulo": "Avioneta | GTA 6", "publicar_en": "2026-12-18T18:00:00Z"}]
         r = self.o.atender(e, ["/subir 1 hoy 19:00"], ahora, prog)
-        self.assertIn("ya sale «Avioneta | GTA 6»", r[0])
+        self.assertIn("ya sale el Short «Avioneta | GTA 6»", r[0])
         self.assertEqual(e["vods"]["X"]["ideas"][0]["estado"], "propuesta")
         r = self.o.atender(e, ["/subir 1 hoy 19:00 igual"], ahora, prog)
         self.assertEqual(e["vods"]["X"]["ideas"][0]["estado"], "en_cola")
         r = self.o.atender(e, ["/subir 2 hoy 19:00"], ahora, [])      # choca con la 1, ya en cola
-        self.assertIn("ya sale «Uno»", r[0])
+        self.assertIn("ya sale el Short «Uno»", r[0])
         r = self.o.atender(e, ["/cancelar 1"], ahora)
         self.assertEqual(e["vods"]["X"]["ideas"][0]["estado"], "propuesta")
-        self.assertIn("Avioneta", self.o.texto_cola(e, prog))
+        self.assertIn("Avioneta", self.o.texto_cola(e, prog, ahora))
         self.assertEqual(self.o.interpretar("/subir 3 y 4 Domingo 19:00 y Lunes 19:00"),
                          ("subir", ([([3], "Domingo 19:00"), ([4], "Lunes 19:00")], "", False)))
         self.assertEqual(self.o.interpretar("/subir 3 domingo 19:00 y 4 lunes 20:00"),
@@ -1250,3 +1250,39 @@ class TestFechasMalEscritas(unittest.TestCase):
         from shorts import ordenes as o
         self.assertEqual(o.interpretar("/directo https://youtu.be/JmN2TupXad4"), ("video", "https://youtu.be/JmN2TupXad4"))
         self.assertEqual(o.interpretar("/cacharrea https://youtu.be/JmN2TupXad4")[0], "video")
+
+
+class TestMargenShortVideo(unittest.TestCase):
+    AHORA = datetime(2026, 12, 19, 14, 30, tzinfo=timezone.utc)
+
+    def test_dos_horas_con_un_video_una_con_un_short(self):
+        from shorts import ordenes as o
+        e = {"vods": {"yt:A": {"ideas": [{"n": 211, "titulo": "DNS", "estado": "propuesta"},
+                                         {"n": 212, "titulo": "FTP", "estado": "propuesta"}]}}}
+        prog = [{"id": "v1", "titulo": "Vídeo nuevo", "publicar_en": "2026-12-26T17:00:00Z", "segundos": 700,
+                 "canal": "principal"},
+                {"id": "s1", "titulo": "Otro Short", "publicar_en": "2026-12-27T18:00:00Z", "segundos": 50,
+                 "canal": "principal"}]
+        r = o.atender(e, ["/subir 211 26/12 19:00"], ahora=self.AHORA, programados=prog)   # 1 h 30 tras el vídeo
+        self.assertIn("al menos 2 horas", r[0])
+        r = o.atender(e, ["/subir 211 26/12 20:00"], ahora=self.AHORA, programados=prog)   # 2 h justas: vale
+        self.assertIn("Monto y reviso", r[0])
+        r = o.atender(e, ["/subir 212 27/12 20:00"], ahora=self.AHORA, programados=prog)   # 1 h tras otro Short: vale
+        self.assertIn("Monto y reviso", r[0])
+
+    def test_estreno_programado_cuenta_como_video(self):
+        from shorts import ordenes as o
+        self.assertTrue(o.es_video({"segundos": 600}))
+        self.assertTrue(o.es_video({"estreno": True, "segundos": 0}))
+        self.assertFalse(o.es_video({"segundos": 45}))
+
+    def test_choques_ya_programados(self):
+        from shorts import ordenes as o
+        e = {"vods": {"yt:A": {"ideas": [{"n": 171, "titulo": "Short", "estado": "programada", "youtube": "s1",
+                                          "publicar_en": "2026-12-20T16:00:00Z"}]}}}
+        prog = [{"id": "s1", "titulo": "Short", "publicar_en": "2026-12-20T16:00:00Z", "segundos": 40, "canal": "principal"},
+                {"id": "v1", "titulo": "Vídeo", "publicar_en": "2026-12-20T17:00:00Z", "segundos": 900, "canal": "principal",
+                 "estreno": True}]
+        c = o.choques_short_video(e, prog)
+        self.assertEqual(len(c), 1)
+        self.assertEqual((c[0][1][3], c[0][2][3]), ("s1", "v1"))

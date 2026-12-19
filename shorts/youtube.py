@@ -350,8 +350,13 @@ def listar_subidas(acceso, n=20):
             bloqueo = bloqueo or f"bloqueado en {len(bloq)} países" + (" (también en España)" if "ES" in bloq else "")
         elif perm is not None and "ES" not in perm:
             bloqueo = bloqueo or f"no se ve en España (solo en {len(perm)} países)"
+        emision = (v.get("snippet") or {}).get("liveBroadcastContent", "none")
+        ld = v.get("liveStreamingDetails") or {}
+        # Un ESTRENO (o un directo) programado no trae publishAt: sale a su scheduledStartTime
+        publicar_en = st.get("publishAt") or (ld.get("scheduledStartTime") if emision == "upcoming" else None)
         out.append({"id": v["id"], "titulo": (v.get("snippet") or {}).get("title", ""),
-                    "privacidad": st.get("privacyStatus"), "publicar_en": st.get("publishAt"),
+                    "privacidad": st.get("privacyStatus"), "publicar_en": publicar_en,
+                    "estreno": emision == "upcoming",
                     "duracion": dur, "segundos": segundos, "bloqueo": bloqueo,
                     "directo": es_directo(v, segundos),
                     "emision": (v.get("snippet") or {}).get("liveBroadcastContent", "none"),

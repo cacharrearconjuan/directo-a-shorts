@@ -129,10 +129,11 @@ def leer_ordenes(conf, ruta_estado):
     toca_revisar = (est.fecha(lat.get("youtube")) or est.ahora() - timedelta(days=1)) < est.ahora() - timedelta(minutes=55)
     programados = None
     if hace_falta_yt or toca_revisar:
-        subidas = _subidas_youtube()
+        subidas = _subidas_youtube(n=50)
         if subidas is not None:
             lat["youtube"] = est.iso(est.ahora())
             _avisar_bloqueos(e, subidas)
+            _avisar_choques(e, subidas)
             if youtube.CADUCA_EN and int(youtube.CADUCA_EN) < 3 * 86400 and not lat.get("aviso_token"):
                 ordenes.mandar(f"⚠️ El permiso de YouTube caduca en {int(youtube.CADUCA_EN) // 3600} horas (se creó con el "
                                "proyecto en «Prueba»). Pasa «Autorizar YouTube.bat» en el Windows y pon el token nuevo "
@@ -359,16 +360,42 @@ def _orden_de(texto):
     return r[0] if r else None
 
 
+def _avisar_choques(e, subidas):
+    """Un aviso (una vez por pareja) si en un canal un Short y un vídeo largo o estreno salen a menos de
+    2 horas: pasa si Juan programa un vídeo en Studio encima de un Short que ya estaba."""
+    ahora = est.ahora()
+    vistos = e.setdefault("avisos_choque", [])
+    for canal, s_, v in ordenes.choques_short_video(e, subidas):
+        if max(s_[0], v[0]) < ahora:
+            continue
+        clave = f"{s_[3] or s_[1][:30]}|{v[3]}|{est.iso(s_[0])}|{est.iso(v[0])}"
+        if clave in vistos:
+            continue
+        vistos.append(clave)
+        n = next((i["n"] for x in e["vods"].values() for i in x.get("ideas") or [] if s_[3] and i.get("youtube") == s_[3]), None)
+        donde = f"https://studio.youtube.com/video/{s_[3]}/edit" if s_[3] else "con /cancelar y otra hora"
+        ordenes.mandar(f"⚠️ {ordenes.NOMBRE_CANAL[canal]}: el {ordenes.bonito(est.iso(s_[0]))} sale el Short "
+                       f"{f'{n} ' if n else ''}«{s_[1][:60]}» y el {ordenes.bonito(est.iso(v[0]))} el vídeo «{v[1][:60]}». "
+                       f"Están a menos de 2 horas: cambia la hora del Short ({donde}).")
+        print(f"[ordenes] aviso de choque: Short {n or '?'} {est.iso(s_[0])} ↔ vídeo {est.iso(v[0])} ({canal})")
+    del vistos[:-60]
+
+
 def calendario(conf, ruta_estado, dias=14):
     """Modo «calendario»: ¿un Short cada día en cada canal? Al registro (público) solo van fechas y
     cuántos hay; el detalle, con títulos, va a Telegram."""
     e = est.cargar(ruta_estado)
     programados = _subidas_youtube(n=50)
     tabla = ordenes.shorts_por_dia(e, programados, dias)
+    videos = ordenes.videos_por_dia(programados, dias)
     for canal, por_dia in tabla.items():
         for f, lista in por_dia.items():
             print(f"[calendario] {f.isoformat()} {canal:9} {len(lista)}"
-                  + "".join(f" {h}" for h, _, _ in lista) + ("  ⚠️ hueco" if not lista else ""))
+                  + "".join(f" {h}" for h, _, _ in lista) + ("  ⚠️ hueco" if not lista else "")
+                  + "".join(f"  🎬 vídeo {h}" for h, _ in videos[canal].get(f, [])))
+    for canal, s_, v in ordenes.choques_short_video(e, programados):
+        n = next((i["n"] for x in e["vods"].values() for i in x.get("ideas") or [] if s_[3] and i.get("youtube") == s_[3]), None)
+        print(f"[calendario] ⚠️ choque en {canal}: Short {n or '(subido a mano)'} {est.iso(s_[0])} ↔ vídeo {est.iso(v[0])}")
     ordenes.mandar(ordenes.texto_calendario(e, programados, dias))
 
 

@@ -500,38 +500,86 @@ def canal_de_idea(e, idea):
     return "directo"
 
 
+MARGEN_VIDEO_MIN = 120          # entre un Short y un vídeo largo (o un estreno, o un directo): 2 horas
+MARGEN_SHORT_MIN = 59           # entre dos Shorts: 1 hora
+
+
+def es_video(p):
+    """¿Es un vídeo largo (o estreno o directo programado) y no un Short? (los Shorts duran ≤ 3 min)."""
+    seg = p.get("segundos")
+    if p.get("directo"):
+        return True
+    if p.get("estreno") and not seg:                # directo programado: aún no tiene duración
+        return True
+    return bool(seg) and seg > 180
+
+
 def _ocupadas(e, programados, excepto=None, canal=None):
-    """[(fecha, título)] de lo que ya sale en ese canal: ideas en cola o programadas, y lo programado en YouTube."""
+    """[(fecha, título, es_vídeo, id)] de lo que ya sale en ese canal: ideas en cola o programadas, y lo
+    programado en YouTube (Shorts, vídeos y estrenos)."""
     out = []
+    ids_ideas = set()
     for vid, v in (e.get("vods") or {}).items():
         if canal and canal_de(vid) != canal:
             continue
         for i in v.get("ideas") or []:
+            if i.get("youtube"):
+                ids_ideas.add(i["youtube"])
             if i is not excepto and i.get("publicar_en") and i.get("estado") in ("en_cola", "programada"):
-                out.append((est.fecha(i["publicar_en"]), i["titulo"]))
+                out.append((est.fecha(i["publicar_en"]), i["titulo"], False, i.get("youtube")))
     for p in programados or []:
         if canal and p.get("canal", "directo") != canal:
             continue
+        if p.get("id") in ids_ideas and not es_video(p):
+            continue                                # ese Short ya está contado por su idea
         if p.get("publicar_en") and (not excepto or p.get("titulo", "").split(" | ")[0] != excepto.get("titulo")):
-            out.append((est.fecha(p["publicar_en"]), p.get("titulo", "")))
-    return [(f, t) for f, t in out if f]
+            out.append((est.fecha(p["publicar_en"]), p.get("titulo", ""), es_video(p), p.get("id")))
+    return [x for x in out if x[0]]
+
+
+def choque_detalle(e, programados, cuando, excepto=None, canal=None, margen_short=None, margen_video=None):
+    """Lo que sale en el mismo canal demasiado cerca de `cuando` (un Short nuevo): a menos de 2 h si es un
+    vídeo largo o un estreno, a menos de 1 h si es otro Short. {titulo, video, cuando} o None."""
+    c = est.fecha(cuando)
+    ms = MARGEN_SHORT_MIN if margen_short is None else margen_short
+    mv = MARGEN_VIDEO_MIN if margen_video is None else margen_video
+    cerca = []
+    for f, t, video, _ in _ocupadas(e, programados, excepto, canal):
+        dist = abs((f - c).total_seconds())
+        if dist < (mv if video else ms + 1) * 60:
+            cerca.append((not video, dist, {"titulo": t, "video": video, "cuando": est.iso(f)}))
+    return sorted(cerca, key=lambda x: (x[0], x[1]))[0][2] if cerca else None
 
 
 def choque(e, programados, cuando, excepto=None, margen_min=59, canal=None):
-    """Título de lo que sale en el mismo canal a menos de una hora de `cuando` (comparado como fechas)."""
-    c = est.fecha(cuando)
-    for f, t in _ocupadas(e, programados, excepto, canal):
-        if abs((f - c).total_seconds()) <= margen_min * 60:
-            return t
-    return None
+    """Título de lo que sale demasiado cerca de `cuando` en el mismo canal (ver choque_detalle)."""
+    d = choque_detalle(e, programados, cuando, excepto, canal, margen_short=margen_min)
+    return d["titulo"] if d else None
 
 
-def texto_cola(e, programados):
+def choques_short_video(e, programados, horas=2):
+    """Parejas (Short, vídeo) del mismo canal a menos de `horas` (para avisar aunque nadie use /subir:
+    p. ej. si Juan programa un vídeo en Studio encima de un Short). [(canal, short, vídeo)]"""
+    out = []
+    for canal in NOMBRE_CANAL:
+        cosas = _ocupadas(e, programados, canal=canal)
+        shorts = [x for x in cosas if not x[2]]
+        videos = [x for x in cosas if x[2]]
+        for s_ in shorts:
+            for v in videos:
+                if abs((s_[0] - v[0]).total_seconds()) < horas * 3600:
+                    out.append((canal, s_, v))
+    return out
+
+
+def texto_cola(e, programados, ahora=None):
     filas = {}
     marca = {"principal": "🔧 ", "directo": ""}
     for p in programados or []:
-        if p.get("publicar_en"):
-            filas[(p["publicar_en"], marca[p.get("canal", "directo")] + p["titulo"].split(" | ")[0])] = \
+        hace_1h = (ahora or datetime.now(timezone.utc)) - timedelta(hours=1)
+        if p.get("publicar_en") and (est.fecha(p["publicar_en"]) or hace_1h) >= hace_1h:   # lo ya salido, fuera
+            tipo = ("🎬 estreno: " if p.get("estreno") else "🎬 vídeo: ") if es_video(p) else ""
+            filas[(p["publicar_en"], marca[p.get("canal", "directo")] + tipo + p["titulo"].split(" | ")[0])] = \
                 f"https://youtu.be/{p['id']}"
     for k, v in (e.get("vods") or {}).items():
         for i in v.get("ideas") or []:
@@ -539,7 +587,7 @@ def texto_cola(e, programados):
                 filas.setdefault((i.get("publicar_en") or "", marca[canal_de(k)] + i["titulo"]), "⏳ montándose")
     if not filas:
         return "📭 No hay nada programado."
-    lineas = ["📅 Programado (hora de España; 🔧 = Cacharrear con Juan):"]
+    lineas = ["📅 Programado en los dos canales (hora de España; 🔧 = Cacharrear con Juan, 🎬 = vídeo largo o estreno):"]
     for (cuando, titulo), extra in sorted(filas.items()):
         lineas.append(f"• {bonito(cuando) if cuando else 'ya'} — {titulo}\n   {extra}")
     if programados is None:
@@ -588,20 +636,40 @@ def shorts_por_dia(e, programados, dias=14, ahora=None):
     return out
 
 
+def videos_por_dia(programados, dias=14, ahora=None):
+    """{canal: {fecha: [(hora, título)]}} de los vídeos largos y estrenos programados o publicados."""
+    ahora = (ahora or datetime.now(timezone.utc)).astimezone(MADRID)
+    hoy = ahora.date()
+    fechas = {hoy + timedelta(days=k) for k in range(dias)}
+    out = {c: {} for c in NOMBRE_CANAL}
+    for p in programados or []:
+        if not es_video(p) or p.get("directo") and not p.get("estreno"):
+            continue
+        cuando = p.get("publicar_en") or (p.get("publicado") if p.get("privacidad") == "public" else None)
+        c = est.fecha(cuando) if cuando else None
+        if c and c.astimezone(MADRID).date() in fechas:
+            c = c.astimezone(MADRID)
+            out.setdefault(p.get("canal", "directo"), {}).setdefault(c.date(), []).append(
+                (c.strftime("%H:%M"), p.get("titulo", "").split(" | ")[0]))
+    return out
+
+
 def texto_calendario(e, programados, dias=14, ahora=None):
     """¿Hay al menos un Short cada día en cada canal? Lista día a día, los huecos y qué ideas los llenarían."""
     tabla = shorts_por_dia(e, programados, dias, ahora)
-    lineas = [f"📅 Shorts por día, próximos {dias} días (hora de España):"]
+    videos = videos_por_dia(programados, dias, ahora)
+    lineas = [f"📅 Shorts por día, próximos {dias} días (hora de España; 🎬 = vídeo largo o estreno):"]
     for canal, por_dia in tabla.items():
         lineas.append(f"\n{NOMBRE_CANAL[canal]}:")
         huecos = []
         for f, lista in por_dia.items():
             dia = f"{_DIA_SEM[f.weekday()]} {f.day}/{f.month}"
+            pelis = "".join(f" · 🎬 {h} {t[:30]}" for h, t in videos[canal].get(f, []))
             if lista:
                 txt = "; ".join(f"{h} {t[:38]}" + (" (en cola)" if est_ == "en cola" else "") for h, t, est_ in lista[:2])
-                lineas.append(f"• {dia}: {txt}" + (f" (+{len(lista) - 2})" if len(lista) > 2 else ""))
+                lineas.append(f"• {dia}: {txt}" + (f" (+{len(lista) - 2})" if len(lista) > 2 else "") + pelis)
             else:
-                lineas.append(f"• {dia}: ⚠️ ninguno")
+                lineas.append(f"• {dia}: ⚠️ ningún Short" + pelis)
                 huecos.append(f)
         if huecos:
             libres = [i for k, v in (e.get("vods") or {}).items() if canal_de(k) == canal
@@ -617,6 +685,12 @@ def texto_calendario(e, programados, dias=14, ahora=None):
                               f"{ejemplo.day}/{ejemplo.month} 19:00")
         else:
             lineas.append("✅ Todos los días tienen al menos uno.")
+    choques = choques_short_video(e, programados)
+    if choques:
+        lineas.append("\n⚠️ Short y vídeo a menos de 2 horas (cambia la hora del Short):")
+        for canal, s_, v in choques:
+            lineas.append(f"• {NOMBRE_CANAL[canal]}: Short {bonito(est.iso(s_[0]))} «{s_[1][:40]}» ↔ vídeo "
+                          f"{bonito(est.iso(v[0]))} «{v[1][:40]}»")
     if programados is None:
         lineas.append("\n(YouTube no ha contestado: solo veo lo que tengo en cola)")
     return "\n".join(lineas)
@@ -678,7 +752,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
         respuestas.append("🔎 🔧 Busco ese vídeo en Cacharrear con Juan; te aviso en cuanto me ponga.")
         return
     if orden == "cola":
-        respuestas.append(texto_cola(e, programados))
+        respuestas.append(texto_cola(e, programados, ahora))
         return
     if orden == "calendario":
         respuestas.append(texto_calendario(e, programados, dias=datos, ahora=ahora))
@@ -773,11 +847,18 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
                 if i.get("estado") in ("subida", "programada"):
                     respuestas.append(f"ℹ️ La {n} ya está subida: https://youtu.be/{i.get('youtube')}")
                     continue
-                ya_sale = (choque(e, programados, cuando, excepto=i, canal=canal_de_idea(e, i))
-                           if cuando else None)
-                if ya_sale and not igual:
-                    respuestas.append(f"⚠️ Cerca del {bonito(cuando)} ya sale «{ya_sale}». No subo la {n}: "
-                                      f"elige otra hora, o escribe /subir {n} {cuando_txt} igual")
+                cerca = (choque_detalle(e, programados, cuando, excepto=i, canal=canal_de_idea(e, i))
+                         if cuando else None)
+                ya_sale = cerca["titulo"] if cerca else None
+                if cerca and not igual:
+                    if cerca["video"]:
+                        respuestas.append(f"⚠️ El {bonito(cerca['cuando'])} sale el vídeo «{cerca['titulo'][:60]}». Entre "
+                                          f"un Short y un vídeo tiene que haber al menos 2 horas, así que no subo la "
+                                          f"{n}: elige otra hora, o escribe /subir {n} {cuando_txt} igual")
+                    else:
+                        respuestas.append(f"⚠️ El {bonito(cerca['cuando'])} ya sale el Short «{cerca['titulo'][:60]}» "
+                                          f"(a menos de 1 hora). No subo la {n}: elige otra hora, o escribe "
+                                          f"/subir {n} {cuando_txt} igual")
                     continue
                 i.update(estado="en_cola", publicar_en=cuando)
                 for k in ("fallos", "reintentar_en", "error"):
