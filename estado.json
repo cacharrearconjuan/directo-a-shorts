@@ -39,7 +39,7 @@
   ]
  },
  "ideas_vod": "ytd-RC7-XlRIX98",
- "ideas_vod_principal": "yt:VKhhkHn636M",
+ "ideas_vod_principal": "yt:YpwLJ3B73JA",
  "latido": {
   "cron": "2026-12-19T21:20:52Z",
   "principal": "2026-12-19T21:41:05Z",
@@ -1702,6 +1702,56 @@
    "siguiente": "2026-12-19T22:12:57Z",
    "titulo": "Reutilizar Router antiguo para ampliar señal Wifi",
    "youtube_largo": "VeoHzFHckiA"
+  },
+  "yt:YpwLJ3B73JA": {
+   "actualizado": "2026-12-19T21:48:54Z",
+   "base": 280,
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 322.6,
+     "gancho": "Usa la app Downloader para instalar el APK sin complicaciones",
+     "inicio": 278.0,
+     "n": 281,
+     "nota_juez": 8,
+     "que_pasa": "Instalación del APK de AceStream Local con Downloader y apertura de la app",
+     "tipo": "largo",
+     "titulo": "⚙️ Instala AceStream Local con Downloader en un solo toque",
+     "trozos": [
+      [
+       278.0,
+       322.6
+      ]
+     ],
+     "vista": "Se observa la pantalla de un ordenador donde se descarga un archivo APK mediante el navegador y se muestra una ventana emergente para elegir el instalador, seguida de la interfaz de la aplicación 'Ace Serve' con una pantalla de carga."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 461.9,
+     "gancho": "El último clic que lanza el video sin cortes",
+     "inicio": 430.5,
+     "n": 282,
+     "nota_juez": 9,
+     "que_pasa": "Pulsar ‘Go’ en ACE SERVE y reproducción inmediata del stream",
+     "tipo": "largo",
+     "titulo": "▶️ Reproduce al instante: pulsa ‘Go’ y disfruta del stream",
+     "trozos": [
+      [
+       430.5,
+       461.9
+      ]
+     ],
+     "vista": "Se observa la interfaz de una aplicación de escritorio llamada 'ACE SERVE' con opciones de control de stream, junto a capturas de pantalla de una conversación en Telegram."
+    }
+   ],
+   "intentos": 0,
+   "segundos": 493,
+   "titulo": "¡REVOLUCIÓN STREAMING! 🎥 ACESERVE: El reemplazo Local de Acestream (Sin cortes ni anuncios)",
+   "youtube_largo": "YpwLJ3B73JA"
   },
   "yt:YsynSQfoLAE": {
    "actualizado": "2026-12-18T22:32:36Z",
