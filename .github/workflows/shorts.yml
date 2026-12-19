@@ -615,18 +615,39 @@ jobs:
           if grep -q "403" salida.txt; then echo "✅ example.com bloqueada (403)"; else echo "❌ example.com NO está bloqueada"; exit 1; fi
       - name: YouTube sí (10 s de vídeo en 360p y, si deja, subtítulos)
         env:
-          URL: ${{ inputs.vod }}
           P: ${{ steps.proxy.outputs.url }}
         run: |
           sudo apt-get install -y -qq ffmpeg >/dev/null
           pip install -q -U "yt-dlp[default,curl-cffi]"
-          [ -n "$URL" ] || URL="https://www.youtube.com/@DirectoconJuan/videos"
+          URL="https://www.youtube.com/@DirectoconJuan/videos"
           yt-dlp --proxy "$P" --js-runtimes node --playlist-items 1 -f "bv*[height<=360]+ba/b[height<=360]" \
                  --download-sections "*00:10:00-00:10:10" -o "trozo.%(ext)s" "$URL" 2>&1 | tail -15
           ls -la trozo.* 2>/dev/null && echo "✅ Vídeo de YouTube descargado por el proxy" || { echo "❌ sin vídeo"; exit 1; }
           yt-dlp --proxy "$P" --js-runtimes node --playlist-items 1 --write-auto-subs --sub-langs "es.*" \
                  --skip-download -o "subs.%(ext)s" "$URL" 2>&1 | tail -5 || true
           ls subs.* 2>/dev/null && echo "✅ subtítulos" || echo "⚠️ subtítulos no (no es imprescindible)"
+      - name: "Con un vídeo concreto (vod): qué formatos da cada cliente de YouTube y si baja 10 s en 1080p"
+        if: inputs.vod != ''
+        env:
+          VID: ${{ inputs.vod }}
+          P: ${{ steps.proxy.outputs.url }}
+        run: |
+          set +e
+          URL="https://www.youtube.com/watch?v=${VID##*[=/]}"
+          FMT='bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b'
+          for C in default tv web_safari android_vr mweb ios web; do
+            EXTRA=(); [ "$C" = default ] || EXTRA=(--extractor-args "youtube:player_client=$C")
+            yt-dlp --proxy "$P" --js-runtimes node "${EXTRA[@]}" -F "$URL" > f.txt 2>&1
+            ALTO=$(grep -oE '[0-9]{3,4}x[0-9]{3,4}' f.txt | cut -dx -f2 | sort -n | tail -1)
+            AVC=$(grep -cE 'avc1' f.txt); N=$(grep -cE '^[0-9a-z-]+ +(mp4|webm|m4a|mhtml)' f.txt)
+            ERR=$(grep -m1 ERROR f.txt | sed -E 's#https?://[^ ]+#[enlace]#g' | cut -c1-140)
+            rm -f t.*
+            timeout 300 yt-dlp --proxy "$P" --js-runtimes node "${EXTRA[@]}" -f "$FMT" --download-sections "*00:00:30-00:00:40" \
+              --force-keyframes-at-cuts -o "t.%(ext)s" "$URL" > d.txt 2>&1
+            if ls t.* >/dev/null 2>&1; then BAJA="✅ baja ($(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,height -of csv=p=0 t.* 2>/dev/null | head -1))"
+            else BAJA="❌ no baja: $(grep -m1 ERROR d.txt | sed -E 's#https?://[^ ]+#[enlace]#g' | cut -c1-120)"; fi
+            echo "$C: $N formatos, máx ${ALTO:-?}p, avc1=$AVC ${ERR:+| $ERR} | $BAJA"
+          done
       - name: Salir de la tailnet
         if: always()
         run: sudo tailscale logout || true

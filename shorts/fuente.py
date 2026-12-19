@@ -88,7 +88,7 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
     """Baja de YouTube (entero o el tramo [desde, hasta) en tiempo de Twitch) y devuelve la lista local."""
     os.makedirs(carpeta, exist_ok=True)
     alto = alto or (1080 if desde is not None else 480)
-    formato = (f"bv*[height<={alto}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={alto}]+ba/b[height<={alto}]")
+    formato = (f"bv*[height<={alto}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={alto}]+ba/b[height<={alto}]/bv*+ba/b")
     args = ["-f", formato, "--merge-output-format", "mp4", "-o", os.path.join(carpeta, "v.%(ext)s")]
     origen = -desfase
     if desde is not None:
@@ -108,7 +108,8 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
         except FalloFuente as ex:
             # 403/429 de googlevideo: suele ser pasajero (varios vídeos a la vez por la misma conexión)
             if intento == 3 or not re.search(r"\b(403|429)\b|Forbidden|Too Many|Error opening input|Server returned|"
-                                             r"Connection (?:reset|refused|timed out)|timed out|HTTP Error 5\d\d", str(ex)):
+                                             r"Connection (?:reset|refused|timed out)|timed out|HTTP Error 5\d\d|"
+                                             r"Requested format is not available|Only images are available", str(ex)):
                 raise
             espera = (30, 60, 120)[intento]
             registro(f"[fuente] YouTube cortó la descarga ({str(ex)[:80]}); reintento en {espera} s con el "
