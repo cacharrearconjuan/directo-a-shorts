@@ -1263,10 +1263,14 @@ class TestMargenShortVideo(unittest.TestCase):
                  "canal": "principal"},
                 {"id": "s1", "titulo": "Otro Short", "publicar_en": "2026-12-27T18:00:00Z", "segundos": 50,
                  "canal": "principal"}]
-        r = o.atender(e, ["/subir 211 26/12 19:00"], ahora=self.AHORA, programados=prog)   # 1 h 30 tras el vídeo
-        self.assertIn("al menos 2 horas", r[0])
+        # Vídeo a las 18:00 → el Short de las 19:00 va a las 16:00 (regla de Juan: 2 horas antes del vídeo)
+        r = o.atender(e, ["/subir 211 26/12 19:00"], ahora=self.AHORA, programados=prog)
+        self.assertIn("2 horas antes", r[0])
+        self.assertEqual(e["vods"]["yt:A"]["ideas"][0]["publicar_en"], "2026-12-26T15:00:00Z")
+        e["vods"]["yt:A"]["ideas"][0]["estado"] = "propuesta"
         r = o.atender(e, ["/subir 211 26/12 20:00"], ahora=self.AHORA, programados=prog)   # 2 h justas: vale
         self.assertIn("Monto y reviso", r[0])
+        self.assertEqual(e["vods"]["yt:A"]["ideas"][0]["publicar_en"], "2026-12-26T19:00:00Z")
         r = o.atender(e, ["/subir 212 27/12 20:00"], ahora=self.AHORA, programados=prog)   # 1 h tras otro Short: vale
         self.assertIn("Monto y reviso", r[0])
 
@@ -1298,3 +1302,18 @@ class TestHoraMovidaEnStudio(unittest.TestCase):
         self.assertEqual(o.choques_short_video(e, prog), [])          # Juan lo movió a las 21:00: ya no choca
         self.assertEqual(o.sincronizar_horas(e, prog), 1)
         self.assertEqual(e["vods"]["yt:A"]["ideas"][0]["publicar_en"], "2026-12-21T20:00:00Z")
+
+
+class TestHoraShort(unittest.TestCase):
+    AHORA = datetime(2026, 12, 19, 14, 30, tzinfo=timezone.utc)
+
+    def test_dos_horas_antes_y_si_no_cabe_despues(self):
+        from shorts import ordenes as o
+        e = {"vods": {}}
+        prog = [{"id": "v", "titulo": "V", "publicar_en": "2026-12-27T17:00:00Z", "segundos": 800, "canal": "principal"}]
+        self.assertEqual(o.hora_short(e, prog, "2026-12-27T18:00:00Z", ahora=self.AHORA)[0], "2026-12-27T15:00:00Z")
+        # Si 2 h antes ya hay otro Short, va 2 h después
+        prog2 = prog + [{"id": "s", "titulo": "S", "publicar_en": "2026-12-27T15:00:00Z", "segundos": 40, "canal": "principal"}]
+        self.assertEqual(o.hora_short(e, prog2, "2026-12-27T18:00:00Z", ahora=self.AHORA)[0], "2026-12-27T19:00:00Z")
+        # Sin vídeo cerca, se queda como está
+        self.assertEqual(o.hora_short(e, prog, "2026-12-28T18:00:00Z", ahora=self.AHORA), ("2026-12-28T18:00:00Z", None))

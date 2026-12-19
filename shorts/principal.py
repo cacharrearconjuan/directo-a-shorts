@@ -376,9 +376,14 @@ def _avisar_choques(e, subidas):
         vistos.append(clave)
         n = next((i["n"] for x in e["vods"].values() for i in x.get("ideas") or [] if s_[3] and i.get("youtube") == s_[3]), None)
         donde = f"https://studio.youtube.com/video/{s_[3]}/edit" if s_[3] else "con /cancelar y otra hora"
+        nueva, _ = ordenes.hora_short(e, subidas, est.iso(s_[0]), idea={"youtube": s_[3], "titulo": s_[1]}, canal=canal)
+        consejo = (f"Pásalo a las {est.fecha(nueva).astimezone(ordenes.MADRID):%H:%M} del mismo día (2 horas antes del vídeo)"
+                   if nueva and nueva < est.iso(v[0]) else
+                   f"Pásalo a las {est.fecha(nueva).astimezone(ordenes.MADRID):%H:%M} (2 horas después del vídeo)" if nueva
+                   else "Ese día no cabe con 2 horas de margen: pásalo a otro día")
         ordenes.mandar(f"⚠️ {ordenes.NOMBRE_CANAL[canal]}: el {ordenes.bonito(est.iso(s_[0]))} sale el Short "
                        f"{f'{n} ' if n else ''}«{s_[1][:60]}» y el {ordenes.bonito(est.iso(v[0]))} el vídeo «{v[1][:60]}». "
-                       f"Están a menos de 2 horas: cambia la hora del Short ({donde}).")
+                       f"{consejo}: {donde}")
         print(f"[ordenes] aviso de choque: Short {n or '?'} {est.iso(s_[0])} ↔ vídeo {est.iso(v[0])} ({canal})")
     del vistos[:-60]
 
@@ -525,20 +530,37 @@ def _aviso_proxy(ruta_estado, conf):
                    "encendido y el contenedor en marcha.")
 
 
+def _ajustador(programados):
+    """Antes de subir: si desde el /subir se ha programado un vídeo a menos de 2 horas, el Short se mueve
+    (2 horas antes del vídeo; si no cabe, 2 después) y se avisa."""
+    def ajustar(e, idea, canal):
+        if programados is None or not idea.get("publicar_en"):
+            return
+        vieja = idea["publicar_en"]
+        nueva, cerca = ordenes.hora_short(e, programados, vieja, idea=idea, canal=canal)
+        if nueva and est.fecha(nueva) != est.fecha(vieja):
+            idea["publicar_en"] = nueva
+            ordenes.mandar(f"🕓 La {idea['n']} saldrá el {ordenes.bonito(nueva)} y no el {ordenes.bonito(vieja)}: ese día "
+                           f"sale el vídeo «{(cerca or {}).get('titulo', '')[:50]}» y entre los dos tiene que haber 2 horas.")
+    return ajustar
+
+
 def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
     """Monta, revisa y sube (o programa) las ideas que Juan ha pedido con /subir, de todos los directos.
     Un vídeo que falla (p. ej. un directo que Twitch ya borró) no frena a los demás."""
     _aviso_proxy(ruta_estado, conf)
     restaurado = os.environ.get("SHORTS_VOD_ANALISIS", "").strip()
-    for vid in ordenes.vods_en_cola(est.cargar(ruta_estado)):
+    pendientes = ordenes.vods_en_cola(est.cargar(ruta_estado))
+    ajustar = _ajustador(_subidas_youtube(n=50) if pendientes else None)
+    for vid in pendientes:
         try:
             if largos.es_largo(vid):
-                largos.montar(conf, ruta_estado, trabajo, vid, registro, fallo=_fallo_idea)
+                largos.montar(conf, ruta_estado, trabajo, vid, registro, fallo=_fallo_idea, ajustar=ajustar)
             elif restaurado and vid != restaurado and not est.cargar_analisis(ruta_estado, vid):
                 # Su análisis (subtítulos) no viene en esta ronda: espera a la siguiente, sin contar fallo
                 print(f"[ordenes] {vid}: sin su análisis en esta ronda; va en la siguiente")
             else:
-                _montar_vod(conf, ruta_estado, trabajo, vid, registro)
+                _montar_vod(conf, ruta_estado, trabajo, vid, registro, ajustar=ajustar)
         except Exception as ex:
             print(f"[ordenes] {vid}: {type(ex).__name__}: {red.sin_urls(ex)}")
             e = est.cargar(ruta_estado)
@@ -565,7 +587,7 @@ def _fallo_idea(idea, que, detalle):
             ordenes.mandar(f"⚠️ No pude {que} la {idea['n']} ({detalle}). Lo reintento en 30 min.")
 
 
-def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print):
+def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print, ajustar=None):
     from . import vision
     e = est.cargar(ruta_estado)
     vod_id, cola = ordenes.en_cola(e, vod_id)
@@ -629,6 +651,8 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print):
             _fallo_idea(idea, "pasar el filtro de desnudos a", detalle)
             est.guardar(e, ruta_estado)
             continue
+        if ajustar and not idea.get("subiendo_desde"):
+            ajustar(e, idea, "directo")             # si se programó un vídeo cerca después del /subir
         m = dict(idea, por_que="elegido por Juan")
         meta = youtube.metadatos(_titulo_youtube(m, etiqueta), _descripcion(m, vod, v, conf, etiqueta, tags),
                                  [etiqueta, vod["juego"], "Directo con Juan", "gameplay en español"],

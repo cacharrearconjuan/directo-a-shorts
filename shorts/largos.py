@@ -560,7 +560,7 @@ def descripcion(v, idea):
                       "", "#Shorts"])
 
 
-def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None):
+def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajustar=None):
     e = est.cargar(ruta_estado)
     clave, cola = ordenes.en_cola(e, clave)
     if not cola:
@@ -608,6 +608,8 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None):
             fallo(idea, "montar", ex)
             est.guardar(e, ruta_estado)
             continue
+        if ajustar and not idea.get("subiendo_desde"):
+            ajustar(e, idea, "principal")           # si se programó un vídeo cerca después del /subir
         meta = youtube.metadatos(idea["titulo"], descripcion(v, idea), [NOMBRE, "informática", "tutorial"],
                                  privacidad="public", publicar_en=idea.get("publicar_en"))
         meta["snippet"]["categoryId"] = "28"        # Ciencia y tecnología

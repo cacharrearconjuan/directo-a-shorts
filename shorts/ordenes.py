@@ -32,6 +32,7 @@ DIAS = {"lunes": 0, "martes": 1, "miercoles": 2, "jueves": 3, "viernes": 4, "sab
 AYUDA = ("Órdenes (escríbelas aquí):\n"
          "/subir 1 hoy 19:00, 3 sábado 19:00, 5 ya — monta, revisa y sube o programa (hora de España)\n"
          "   Números 1-100: Directo con Juan · del 101 en adelante 🔧: Cacharrear con Juan\n"
+         "   Sin hora, a las 19:00. Si ese día hay un vídeo a menos de 2 h, el Short va 2 h antes del vídeo\n"
          "/no 2 4 motivo — descarta; el motivo me sirve para aprender lo que te gusta\n"
          "/titulo 3 Nuevo título — cambia el título antes de subir\n"
          "/subir 4 sábado 19:00 título: Persigo a Halifax — con el título corregido\n"
@@ -570,6 +571,25 @@ def choque(e, programados, cuando, excepto=None, margen_min=59, canal=None):
     return d["titulo"] if d else None
 
 
+def hora_short(e, programados, cuando, idea=None, canal="principal", ahora=None):
+    """Regla de Juan: los Shorts, a las 19:00; si ese día hay un vídeo (o estreno) a menos de 2 horas, el
+    Short va 2 horas ANTES del vídeo (vídeo a las 18:00 → Short a las 16:00), y si no cabe, 2 horas
+    después. Devuelve (iso, vídeo que obligó a moverlo o None), o (None, motivo) si no hay hueco."""
+    c = est.fecha(cuando)
+    ahora = ahora or datetime.now(timezone.utc)
+    cerca = choque_detalle(e, programados, cuando, excepto=idea, canal=canal)
+    if not cerca or not cerca["video"]:
+        return cuando, None
+    videos = sorted(f for f, _, video, _ in _ocupadas(e, programados, idea, canal)
+                    if video and abs((f - c).total_seconds()) < MARGEN_VIDEO_MIN * 60)
+    for propuesta in (videos[0] - timedelta(minutes=MARGEN_VIDEO_MIN), videos[-1] + timedelta(minutes=MARGEN_VIDEO_MIN)):
+        mismo_dia = propuesta.astimezone(MADRID).date() == c.astimezone(MADRID).date()
+        if mismo_dia and propuesta > ahora + timedelta(minutes=20) and \
+                not choque_detalle(e, programados, est.iso(propuesta), excepto=idea, canal=canal):
+            return est.iso(propuesta), cerca
+    return None, cerca
+
+
 def choques_short_video(e, programados, horas=2):
     """Parejas (Short, vídeo) del mismo canal a menos de `horas` (para avisar aunque nadie use /subir:
     p. ej. si Juan programa un vídeo en Studio encima de un Short). [(canal, short, vídeo)]"""
@@ -862,6 +882,15 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
                     continue
                 cerca = (choque_detalle(e, programados, cuando, excepto=i, canal=canal_de_idea(e, i))
                          if cuando else None)
+                movida = ""
+                if cerca and cerca["video"] and not igual:
+                    nueva, _ = hora_short(e, programados, cuando, idea=i, canal=canal_de_idea(e, i), ahora=ahora)
+                    if nueva:
+                        movida = (f" — a las {est.fecha(cerca['cuando']).astimezone(MADRID):%H:%M} sale el vídeo "
+                                  f"«{cerca['titulo'][:40]}», así que va 2 horas antes" if nueva < cuando else
+                                  f" — a las {est.fecha(cerca['cuando']).astimezone(MADRID):%H:%M} sale el vídeo "
+                                  f"«{cerca['titulo'][:40]}» y antes no cabe, así que va 2 horas después")
+                        cuando, cerca = nueva, None
                 ya_sale = cerca["titulo"] if cerca else None
                 if cerca and not igual:
                     if cerca["video"]:
@@ -877,7 +906,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
                 for k in ("fallos", "reintentar_en", "error"):
                     i.pop(k, None)
                 canal = " en Cacharrear con Juan 🔧" if canal_de_idea(e, i) == "principal" else ""
-                hechas.append(f"{n} ({bonito(cuando)}{canal})" + (" — coincide con otro, como pediste" if ya_sale else ""))
+                hechas.append(f"{n} ({bonito(cuando)}{canal}{movida})" + (" — coincide con otro, como pediste" if ya_sale else ""))
         if hechas:
             respuestas.append("⏳ Monto y reviso: " + ", ".join(hechas) + ". Te aviso con el enlace.")
     elif orden == "no":
