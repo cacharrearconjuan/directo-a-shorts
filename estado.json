@@ -33,7 +33,8 @@
    "Instalar Juego + Update PKG a la vez desde NAS en PS5 🎮",
    "Actualizar Y2JB sin reinstalar: cambia solo el download0.dat por FTP 🔧",
    "Error fantasma: «refrescar» miente, hay que relanzar nano DNS 🔁",
-   "DNS 127.0.0.1 + nano DNS: requisito clave para actualizar Payload Manager 🛜"
+   "DNS 127.0.0.1 + nano DNS: requisito clave para actualizar Payload Manager 🛜",
+   "Cómo añadir un repo externo en Payload Manager PS5"
   ]
  },
  "ideas_vod": "2955517776",
@@ -1354,7 +1355,7 @@
    "ideas": [
     {
      "accion": null,
-     "estado": "en_cola",
+     "estado": "programada",
      "fin": 121.7,
      "gancho": "El truco para que tus payloads se actualicen solos sin tocar nada.",
      "inicio": 72.7,
@@ -1368,7 +1369,8 @@
        121.7
       ]
      ],
-     "vista": "Se observa la interfaz de la herramienta de ciberseguridad PLZMACK en un navegador web, mostrando la configuración de opciones de autenticación y la selección de un payload de tipo 'meterpreter/reverse_tcp'."
+     "vista": "Se observa la interfaz de la herramienta de ciberseguridad PLZMACK en un navegador web, mostrando la configuración de opciones de autenticación y la selección de un payload de tipo 'meterpreter/reverse_tcp'.",
+     "youtube": "9Gx5lvspdMY"
     },
     {
      "accion": null,
