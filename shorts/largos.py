@@ -61,11 +61,26 @@ def credenciales():
     return c if all(c.values()) else None
 
 
+PERMISOS = ""
+
+
 def acceso():
+    global PERMISOS
     cred = credenciales()
     if not cred:
         raise youtube.FalloYouTube("falta YT_REFRESH_TOKEN_PRINCIPAL (clave del canal principal)")
-    return youtube.token_acceso(cred)
+    token = youtube.token_acceso(cred)
+    PERMISOS = youtube.PERMISOS                     # los de la clave del canal principal
+    return token
+
+
+def puede_editar():
+    """¿La clave del canal principal tiene permiso para cambiar la hora de un Short ya programado?"""
+    try:
+        acceso()
+    except Exception:
+        return False
+    return youtube.puede_editar(PERMISOS)
 
 
 # --- Vídeos nuevos ---------------------------------------------------------------------------

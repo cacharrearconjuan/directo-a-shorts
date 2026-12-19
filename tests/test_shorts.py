@@ -1317,3 +1317,73 @@ class TestHoraShort(unittest.TestCase):
         self.assertEqual(o.hora_short(e, prog2, "2026-12-27T18:00:00Z", ahora=self.AHORA)[0], "2026-12-27T19:00:00Z")
         # Sin vídeo cerca, se queda como está
         self.assertEqual(o.hora_short(e, prog, "2026-12-28T18:00:00Z", ahora=self.AHORA), ("2026-12-28T18:00:00Z", None))
+
+
+class TestMoverShorts(unittest.TestCase):
+    def test_reprogramar_manda_el_status_entero(self):
+        from shorts import youtube, red
+        llamadas = []
+
+        def falso(url, cab, cuerpo, metodo):
+            llamadas.append((metodo, url, json.loads(cuerpo) if cuerpo else None))
+            if metodo == "GET":
+                return red.Resp(200, json.dumps({"items": [{"status": {
+                    "privacyStatus": "private", "publishAt": "2026-12-20T16:00:00Z", "embeddable": True,
+                    "license": "youtube", "publicStatsViewable": True, "selfDeclaredMadeForKids": False}}]}).encode(), url)
+            return red.Resp(200, b"{}", url)
+        viejo = red.FALSO
+        red.FALSO = falso
+        try:
+            youtube.reprogramar("tok", "abc", "2026-12-20T18:00:00Z")
+        finally:
+            red.FALSO = viejo
+        metodo, url, cuerpo = llamadas[-1]
+        self.assertEqual(metodo, "PUT")
+        self.assertEqual(cuerpo["status"]["publishAt"], "2026-12-20T18:00:00Z")
+        self.assertEqual(cuerpo["status"]["license"], "youtube")          # lo demás, tal cual estaba
+        self.assertFalse(cuerpo["status"]["selfDeclaredMadeForKids"])
+
+    def test_sin_permiso(self):
+        from shorts import youtube, red
+
+        def falso(url, cab, cuerpo, metodo):
+            if metodo == "GET":
+                return red.Resp(200, json.dumps({"items": [{"status": {"privacyStatus": "private",
+                                                                        "publishAt": "2026-12-20T16:00:00Z"}}]}).encode(), url)
+            return red.Resp(403, json.dumps({"error": {"errors": [{"reason": "insufficientPermissions"}]}}).encode(), url)
+        viejo = red.FALSO
+        red.FALSO = falso
+        try:
+            with self.assertRaises(youtube.SinPermiso):
+                youtube.reprogramar("tok", "abc", "2026-12-20T18:00:00Z")
+        finally:
+            red.FALSO = viejo
+        self.assertTrue(youtube.puede_editar("https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl"))
+        self.assertFalse(youtube.puede_editar("https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"))
+
+    def test_plan_mover(self):
+        from shorts import principal, largos, ordenes as o
+        e = {"principal": {"mover": [{"n": 211, "id": "s211", "de": "2026-12-27T16:00:00Z", "a": "2026-12-27T15:00:00Z"},
+                                     {"n": 192, "id": "s192", "de": "2026-12-28T16:00:00Z", "a": "2026-12-28T18:00:00Z"}]},
+             "vods": {"yt:A": {"ideas": [{"n": 211, "titulo": "A", "estado": "programada", "youtube": "s211",
+                                          "publicar_en": "2026-12-27T16:00:00Z"},
+                                         {"n": 192, "titulo": "B", "estado": "programada", "youtube": "s192",
+                                          "publicar_en": "2026-12-28T16:00:00Z"}]}}}
+        subidas = [{"id": "s211", "titulo": "A", "privacidad": "private", "publicar_en": "2026-12-27T16:00:00Z",
+                    "segundos": 50, "canal": "principal"},
+                   {"id": "s192", "titulo": "B", "privacidad": "private", "publicar_en": "2026-12-28T17:30:00Z",
+                    "segundos": 50, "canal": "principal"},                      # Juan ya lo movió a mano
+                   {"id": "v", "titulo": "Vídeo", "privacidad": "private", "publicar_en": "2026-12-27T17:00:00Z",
+                    "segundos": 900, "canal": "principal"}]
+        movidos, mandados = [], []
+        viejos = (largos.puede_editar, principal._mover_short, o.mandar)
+        largos.puede_editar = lambda: True
+        principal._mover_short = lambda e_, c, vid, nueva: movidos.append((vid, nueva)) or (True, "")
+        o.mandar = mandados.append
+        try:
+            principal._plan_mover(e, subidas)
+        finally:
+            largos.puede_editar, principal._mover_short, o.mandar = viejos
+        self.assertEqual(movidos, [("s211", "2026-12-27T15:00:00Z")])
+        self.assertEqual(e["principal"]["mover"], [])
+        self.assertIn("ya lo habías cambiado tú", mandados[0])

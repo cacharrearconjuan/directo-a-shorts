@@ -1,9 +1,11 @@
 ﻿# Autorizar YouTube para directo-a-shorts (se hace UNA vez, en tu PC con Windows).
 # Pide el Client ID y el Client secret de Google Cloud, abre el navegador para que entres con la
 # cuenta del canal Directo con Juan y deja el token de refresco en el portapapeles para GitHub.
-# Permisos que pide: subir vídeos (youtube.upload) y ver el canal (youtube.readonly). Nada más.
+# Permisos que pide: subir vídeos (youtube.upload) y ver el canal (youtube.readonly).
 # Con -Principal autoriza el canal Cacharrear con Juan (Shorts de los vídeos largos) y el token va a
 # YT_REFRESH_TOKEN_PRINCIPAL; sin él, Directo con Juan y YT_REFRESH_TOKEN, como siempre.
+# En Cacharrear con Juan pide además editar vídeos (youtube.force-ssl), para que el bot pueda cambiar
+# la hora de un Short ya programado (regla: a las 19:00, o 2 horas antes de un vídeo de ese día).
 param([switch]$Principal)
 $ErrorActionPreference = 'Stop'
 # Ojo: en PowerShell las variables no distinguen mayúsculas (por eso el canal esperado no se llama $canal, que pisaría la respuesta)
@@ -56,6 +58,11 @@ $challenge = Base64Url ([Security.Cryptography.SHA256]::Create().ComputeHash([Te
 $state = [guid]::NewGuid().ToString('N')
 $puerto = Get-Random -Minimum 49200 -Maximum 64900
 $scope = 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly'
+$necesarios = @('youtube.upload', 'youtube.readonly')
+if ($Principal) {
+  $scope += ' https://www.googleapis.com/auth/youtube.force-ssl'
+  $necesarios += 'youtube.force-ssl'
+}
 
 # Escucha la vuelta de Google en este PC. Si 127.0.0.1 da «acceso denegado» (pasa en algunos
 # Windows sin permisos de administrador), se usa localhost: Google acepta los dos.
@@ -102,10 +109,10 @@ $tok = Invoke-RestMethod -Method Post -Uri 'https://oauth2.googleapis.com/token'
 if (-not $tok.refresh_token) {
   throw 'Google no devolvió token de refresco. Quita el acceso de la app en myaccount.google.com/permissions y repite.'
 }
-# Google deja desmarcar permisos al aceptar: sin el de subir vídeos, el token no sirve
-foreach ($permiso in @('youtube.upload', 'youtube.readonly')) {
+# Google deja desmarcar permisos al aceptar: sin todos, el token no sirve para lo que tiene que hacer
+foreach ($permiso in $necesarios) {
   if (-not ("$($tok.scope)" -match [regex]::Escape($permiso))) {
-    throw "Falta el permiso $permiso. Repite y deja marcadas las dos casillas al aceptar."
+    throw "Falta el permiso $permiso. Repite y deja marcadas TODAS las casillas al aceptar."
   }
 }
 $respuesta = Invoke-RestMethod -Uri 'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true' `

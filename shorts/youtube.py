@@ -172,7 +172,46 @@ def token_acceso(cred=None):
                                "ponlo «En producción» y vuelve a sacar el token")
         raise FalloYouTube(f"no se pudo renovar el acceso ({motivo})")
     CADUCA_EN = j.get("refresh_token_expires_in")
+    global PERMISOS
+    PERMISOS = j.get("scope") or ""                 # p. ej. «…/youtube.upload …/youtube.force-ssl»
     return j["access_token"]
+
+
+PERMISOS = ""
+
+
+class SinPermiso(Exception):
+    """El token no tiene permiso para editar vídeos (falta youtube.force-ssl)."""
+
+
+def puede_editar(permisos):
+    return "youtube.force-ssl" in permisos or re.search(r"auth/youtube(?:\s|$)", permisos or "") is not None
+
+
+def reprogramar(acceso, video_id, publicar_en):
+    """Cambia la hora a la que sale un vídeo programado (privado con publishAt). Necesita youtube.force-ssl.
+    Se manda el «status» entero tal como está, cambiando solo publishAt (lo que no se manda, YouTube lo
+    pondría por defecto)."""
+    cab = {"Authorization": "Bearer " + acceso}
+    r = red.pedir(f"{API}/videos?part=status&id={video_id}", cabeceras=cab, timeout=30)
+    if not r.ok:
+        raise FalloYouTube(f"no se pudo leer el vídeo ({_motivo(r)})")
+    items = (r.json() or {}).get("items") or []
+    if not items:
+        raise FalloYouTube("ese vídeo ya no está en el canal")
+    st = items[0].get("status") or {}
+    if st.get("privacyStatus") != "private" or not st.get("publishAt"):
+        raise FalloYouTube("ya no está programado (ha salido ya o lo has cambiado a mano)")
+    nuevo = {k: st[k] for k in ("privacyStatus", "embeddable", "license", "publicStatsViewable",
+                                "selfDeclaredMadeForKids", "containsSyntheticMedia") if k in st}
+    nuevo["publishAt"] = publicar_en
+    r = red.pedir(f"{API}/videos?part=status", cabeceras=cab, datos={"id": video_id, "status": nuevo},
+                  metodo="PUT", timeout=30)
+    if r.status in (401, 403) and re.search(r"insufficient|forbidden", _motivo(r), re.I):
+        raise SinPermiso("falta el permiso de editar vídeos")
+    if not r.ok:
+        raise FalloYouTube(f"YouTube no dejó cambiar la hora ({_motivo(r)})")
+    return True
 
 
 def canal_del_token(acceso):

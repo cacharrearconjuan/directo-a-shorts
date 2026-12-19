@@ -135,7 +135,11 @@ def leer_ordenes(conf, ruta_estado):
             _avisar_bloqueos(e, subidas)
             if ordenes.sincronizar_horas(e, subidas):
                 print("[ordenes] horas cambiadas en Studio: apuntadas")
-            _avisar_choques(e, subidas)
+            try:
+                _plan_mover(e, subidas)
+                _avisar_choques(e, subidas)
+            except Exception as ex:                 # cambiar horas nunca tumba las órdenes
+                print(f"[ordenes] horas: {type(ex).__name__}: {red.sin_urls(ex)}")
             if youtube.CADUCA_EN and int(youtube.CADUCA_EN) < 3 * 86400 and not lat.get("aviso_token"):
                 ordenes.mandar(f"⚠️ El permiso de YouTube caduca en {int(youtube.CADUCA_EN) // 3600} horas (se creó con el "
                                "proyecto en «Prueba»). Pasa «Autorizar YouTube.bat» en el Windows y pon el token nuevo "
@@ -362,6 +366,64 @@ def _orden_de(texto):
     return r[0] if r else None
 
 
+def _mover_short(e, canal, video_id, nueva):
+    """Cambia en YouTube la hora de un Short programado (solo Cacharrear con Juan: es la clave con permiso
+    de editar) y la apunta en su idea. (True, "") o (False, motivo)."""
+    if canal != "principal":
+        return False, "en Directo con Juan el bot no tiene permiso para cambiar horas"
+    try:
+        youtube.reprogramar(largos.acceso(), video_id, nueva)
+    except youtube.SinPermiso:
+        return False, "falta el permiso de editar vídeos (pasa «Autorizar YouTube canal principal.bat»)"
+    except (youtube.FalloYouTube, KeyError, ValueError) as ex:
+        return False, red.sin_urls(ex)
+    for v in e["vods"].values():
+        for i in v.get("ideas") or []:
+            if i.get("youtube") == video_id:
+                i["publicar_en"] = est.iso(est.fecha(nueva))
+    return True, ""
+
+
+def _plan_mover(e, subidas):
+    """Cambios de hora pedidos por Juan para Shorts ya programados (principal.mover): se hacen en cuanto
+    la clave del canal principal tiene permiso de editar vídeos."""
+    plan = (e.get("principal") or {}).get("mover") or []
+    if not plan or not largos.puede_editar():
+        return
+    actuales = {p["id"]: p for p in subidas or [] if p.get("id")}
+    hechas, avisos = [], []
+    for paso in list(plan):
+        n, p = paso.get("n"), actuales.get(paso["id"])
+        if not p or p.get("privacidad") != "private" or not p.get("publicar_en"):
+            avisos.append(f"{n}: ya no está programado, lo dejo")
+            plan.remove(paso)
+            continue
+        if est.fecha(p["publicar_en"]) != est.fecha(paso["de"]):
+            avisos.append(f"{n}: ya lo habías cambiado tú ({ordenes.bonito(p['publicar_en'])}), lo dejo")
+            plan.remove(paso)
+            continue
+        destino, idea = paso["a"], {"youtube": paso["id"], "titulo": p.get("titulo", "")}
+        if ordenes.choque_detalle(e, subidas, destino, excepto=idea, canal="principal"):
+            destino, _ = ordenes.hora_short(e, subidas, destino, idea=idea, canal="principal")
+        if not destino or est.fecha(destino) < est.ahora() + timedelta(minutes=15):
+            avisos.append(f"{n}: a la hora pensada ya no cabe; muévelo tú en Studio")
+            plan.remove(paso)
+            continue
+        ok, motivo = _mover_short(e, "principal", paso["id"], destino)
+        if ok:
+            p["publicar_en"] = destino
+            hechas.append(f"{n} → {ordenes.bonito(destino)}")
+            plan.remove(paso)
+        else:
+            avisos.append(f"{n}: {motivo}")
+            if "permiso" not in motivo:
+                plan.remove(paso)
+    if hechas or avisos:
+        ordenes.mandar("🕓 🔧 Horas de los Shorts de Cacharrear con Juan:\n"
+                       + "\n".join(f"• {x}" for x in hechas + avisos))
+    print(f"[ordenes] plan de horas: {len(hechas)} movidos, {len(avisos)} avisos")
+
+
 def _avisar_choques(e, subidas):
     """Un aviso (una vez por pareja) si en un canal un Short y un vídeo largo o estreno salen a menos de
     2 horas: pasa si Juan programa un vídeo en Studio encima de un Short que ya estaba."""
@@ -377,6 +439,17 @@ def _avisar_choques(e, subidas):
         n = next((i["n"] for x in e["vods"].values() for i in x.get("ideas") or [] if s_[3] and i.get("youtube") == s_[3]), None)
         donde = f"https://studio.youtube.com/video/{s_[3]}/edit" if s_[3] else "con /cancelar y otra hora"
         nueva, _ = ordenes.hora_short(e, subidas, est.iso(s_[0]), idea={"youtube": s_[3], "titulo": s_[1]}, canal=canal)
+        if nueva and s_[3] and canal == "principal" and largos.puede_editar():
+            ok, motivo = _mover_short(e, canal, s_[3], nueva)
+            if ok:                                  # la regla de Juan, aplicada sola
+                for p in subidas:
+                    if p.get("id") == s_[3]:
+                        p["publicar_en"] = nueva
+                ordenes.mandar(f"🕓 🔧 He movido el Short {f'{n} ' if n else ''}«{s_[1][:60]}» al {ordenes.bonito(nueva)}: "
+                               f"el {ordenes.bonito(est.iso(v[0]))} sale el vídeo «{v[1][:60]}» y entre los dos tiene "
+                               "que haber 2 horas.")
+                print(f"[ordenes] Short {n or '?'} movido a {nueva} por un vídeo a {est.iso(v[0])}")
+                continue
         consejo = (f"Pásalo a las {est.fecha(nueva).astimezone(ordenes.MADRID):%H:%M} del mismo día (2 horas antes del vídeo)"
                    if nueva and nueva < est.iso(v[0]) else
                    f"Pásalo a las {est.fecha(nueva).astimezone(ordenes.MADRID):%H:%M} (2 horas después del vídeo)" if nueva
