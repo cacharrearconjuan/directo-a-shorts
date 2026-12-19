@@ -1642,3 +1642,47 @@ class TestFlujoDirectoDeYouTube(FlujoBase):
         self.assertEqual(bajadas[-1][:2], (YT17, 0.0))                   # el tramo del Short, también de YouTube
         idea = est.cargar(self.ruta)["vods"][clave]["ideas"][0]
         self.assertEqual(idea["estado"], "subida")
+
+
+class TestDirectosConRestriccionDeEdad(ConRed):
+    """Los directos de GTA 6 en YouTube tienen restricción de edad: sin iniciar sesión no se bajan (visto en
+    los registros del 19-dic con b_0CGN12gbU: «Sign in to confirm your age»)."""
+
+    def test_la_lista_marca_la_restriccion(self):
+        self.rutas["youtube/v3/channels"] = resp(200, {"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "UUx"}}}]})
+        self.rutas["youtube/v3/playlistItems"] = resp(200, {"items": [{"contentDetails": {"videoId": "A"}},
+                                                                      {"contentDetails": {"videoId": "B"}}]})
+        a = _video_api("A", "GTA 6 Modo Historia #17", "2026-12-10T23:30:00Z")
+        a["contentDetails"]["contentRating"] = {"ytRating": "ytAgeRestricted"}
+        b = _video_api("B", "Resident Evil Requiem #1", "2026-12-09T15:00:00Z")
+        self.rutas["youtube/v3/videos"] = resp(200, {"items": [a, b]})
+        self.assertEqual([(x["id"], x["edad"]) for x in youtube.directos_del_canal("tok")], [("A", True), ("B", False)])
+
+    def test_directo_con_restriccion_no_lanza_el_trabajo(self):
+        from shorts import ordenes as o
+        tw = [{"id": "2958571882", "titulo": "GTA 6 Modo Historia #23 | CAPITULO 4 | PS5", "creado": "2026-12-14T14:40:21Z",
+               "segundos": 7056}]
+        yt = [{"id": YT17, "titulo": "GTA 6 Modo Historia #17 | CAPITULO 3 | PS5", "creado": "2026-12-10T23:30:00Z",
+               "publicado": "", "segundos": 7805, "edad": True}]
+        e, lanzados, mandados = {"vods": {}}, [], []
+        with mock.patch.object(twitch, "canal", lambda login, n=10: {"vods": copy.deepcopy(tw)}), \
+                mock.patch.object(principal, "_directos_youtube", lambda: copy.deepcopy(yt)), \
+                mock.patch.object(principal, "lanzar_directo", lambda vid, *a, **k: lanzados.append(vid) or True), \
+                mock.patch.object(o, "mandar", mandados.append):
+            principal._pedido_directo({"twitch": "cacharrearconjuan"}, e, "17")
+        self.assertEqual((lanzados, e["vods"]), ([], {}))
+        self.assertIn("restricción de edad", mandados[0])
+        self.assertIn("#23", mandados[0])                                 # lo que Twitch aún guarda
+
+    def test_fuente_traduce_el_error_de_edad(self):
+        from shorts import fuente
+
+        def edad(*a, **k):
+            raise fuente.FalloFuente("ERROR: [youtube] " + YT17 + ": Sign in to confirm your age. This video may be "
+                                     "inappropriate for some users. Use --cookies-from-browser or --cookies")
+        fuente._espejos.clear()
+        with mock.patch.dict(os.environ, {"YT_PROXY": "http://proxy:8888"}), mock.patch.object(fuente, "espejo", edad):
+            with self.assertRaises(fuente.FalloFuente) as cm:
+                fuente.urls({}, {"id": "ytd-" + YT17}, {"yt_tramos": [[YT17, 0.0, 7805]]})
+        self.assertIn("restricción de edad", str(cm.exception))
+        self.assertNotIn("cookies", str(cm.exception))

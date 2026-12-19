@@ -243,10 +243,12 @@ def candidatos_directo(e, de_twitch, de_youtube):
         if k:
             x = e["vods"][k]
             out.append({"id": k, "titulo": x["titulo"], "creado": x.get("creado") or y["creado"],
-                        "segundos": x["segundos"], "juego": x.get("juego", ""), "fuente": "youtube", "yt": y["id"]})
+                        "segundos": x["segundos"], "juego": x.get("juego", ""), "fuente": "youtube", "yt": y["id"],
+                        "edad": bool(y.get("edad"))})
         else:
             out.append({"id": youtube.DIRECTO_YT + y["id"], "titulo": y["titulo"], "creado": y["creado"],
-                        "segundos": y["segundos"], "juego": "", "fuente": "youtube", "yt": y["id"]})
+                        "segundos": y["segundos"], "juego": "", "fuente": "youtube", "yt": y["id"],
+                        "edad": bool(y.get("edad"))})
     return out
 
 
@@ -276,6 +278,16 @@ def _pedido_directo(conf, e, pedido):
         ordenes.mandar(f"⚠️ /directo {pedido}: {motivo}. Los últimos que encuentro (Twitch y YouTube):\n"
                        f"{ordenes.lista_directos(candidatos)}{nota}\n"
                        "Escribe /directo y el número que lleva tras «#», /directo último o /directo 13/12.")
+        return ""
+    if vod.get("fuente") == "youtube" and vod.get("edad"):
+        # Sin iniciar sesión YouTube no deja bajar un vídeo con restricción de edad (y las cookies no van
+        # en la nube): mejor decirlo ya que lanzar un trabajo de una hora que va a fallar.
+        en_twitch = [c for c in candidatos if c["fuente"] == "twitch"]
+        ordenes.mandar(f"⚠️ /directo {pedido}: Twitch ya borró «{vod['titulo']}» (guarda los directos 7 días) y en "
+                       "YouTube tiene restricción de edad, así que YouTube no deja bajarlo sin iniciar sesión. Si la "
+                       "restricción la pusiste tú, quítala en YouTube Studio y vuelve a pedirlo; si la puso YouTube, "
+                       "solo se puede apelar desde Studio." + (f"\nTwitch aún guarda estos (pídelos antes de que caduquen):\n"
+                                         f"{ordenes.lista_directos(en_twitch)}" if en_twitch else ""))
         return ""
     procesar_vod = ""
     v = est.entrada(e, vod)
@@ -973,7 +985,9 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
             est.marcar(v, "error", error=f"YouTube: {ex}"[:300])
             guardar()
             ordenes.mandar(f"⚠️ No pude bajar «{vod['titulo']}» de YouTube: {ex}. "
-                           + ("Mira que el OMV y el contenedor yt-proxy estén en marcha y vuelve a pedirlo con /directo."
+                           + ("Si la restricción la pusiste tú, quítala en YouTube Studio y vuelve a pedirlo."
+                              if "edad" in str(ex) else
+                              "Mira que el OMV y el contenedor yt-proxy estén en marcha y vuelve a pedirlo con /directo."
                               if not fuente.proxy() else "Vuelve a pedirlo con /directo en un rato."))
             return v
         registro(f"[procesar] vídeo de {urls['fuente']}")

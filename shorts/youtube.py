@@ -137,13 +137,16 @@ def _segundos(dur):
 
 
 def _ficha(v):
-    """{id, titulo, creado (inicio real de la emisión), publicado, segundos, privacidad, canal, emitido}."""
-    sn, ld, st = v.get("snippet") or {}, v.get("liveStreamingDetails") or {}, v.get("status") or {}
-    segundos = _segundos((v.get("contentDetails") or {}).get("duration"))
+    """{id, titulo, creado (inicio real de la emisión), publicado, segundos, privacidad, canal, edad, emitido}.
+    `edad`: tiene restricción de edad; sin iniciar sesión (cookies, que no van en la nube) YouTube no deja
+    bajarlo («Sign in to confirm your age»)."""
+    sn, ld, st, cd = (v.get(k) or {} for k in ("snippet", "liveStreamingDetails", "status", "contentDetails"))
+    segundos = _segundos(cd.get("duration"))
     return {"id": v["id"], "titulo": sn.get("title", ""), "segundos": segundos,
             "creado": ld.get("actualStartTime") or sn.get("publishedAt") or "",
             "publicado": sn.get("publishedAt") or "", "privacidad": st.get("privacyStatus"),
             "canal": sn.get("channelId", ""),
+            "edad": (cd.get("contentRating") or {}).get("ytRating") == "ytAgeRestricted",
             # un directo de verdad (no un estreno), ya terminado y público: se puede bajar por el proxy
             # (sin cookies) y no pasa nada porque su id salga en los registros públicos de GitHub
             "emitido": es_directo(v, segundos) and bool(ld.get("actualEndTime"))

@@ -141,6 +141,8 @@ def urls(conf, vod, v, desde=None, hasta=None, registro=print):
                 return _espejos[clave]
             except (FalloFuente, OSError, subprocess.SubprocessError) as ex:
                 if solo_yt:
+                    if re.search(r"confirm your age|age[- ]restricted|inappropriate for some users", str(ex), re.I):
+                        raise FalloFuente("tiene restricción de edad y YouTube no deja bajarlo sin iniciar sesión")
                     raise FalloFuente(f"YouTube no ha dejado bajarlo ({red.sin_urls(ex)[:160]})")
                 registro(f"[fuente] YouTube no ha podido ({str(ex)[:160]}); uso Twitch")
         else:
