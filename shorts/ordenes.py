@@ -74,7 +74,7 @@ MESES = {"enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6
          "oct": 10, "nov": 11, "dic": 12}
 
 
-_HORA = re.compile(r"\b\d{1,2}[:.h]\d{2}\b|\b\d{1,2}\s*(?:h|horas?)\b|\ba\s+las?\s+\d{1,2}\b")
+_HORA = re.compile(r"\b\d{1,2}[:.h]\d{2}(?!\d)|\b\d{1,2}\s*(?:h|horas?)\b|\ba\s+las?\s+\d{1,2}\b")
 
 
 def _bonito_dia(d):
@@ -134,7 +134,7 @@ def leer_cuando(texto, ahora=None, hora_defecto=(19, 0)):
         raise FechaMal(f"fecha no válida: {texto!r}")
     # 2) La hora: «19:00», «19h», «19.30», «a las 7», «7 de la tarde»
     h, mi = hora_defecto
-    hora = (re.search(r"\b(\d{1,2})[:.h](\d{2})\b", resto) or re.search(r"\b(\d{1,2})\s*(?:h|horas?)\b", resto)
+    hora = (re.search(r"\b(\d{1,2})[:.h](\d{2})(?!\d)", resto) or re.search(r"\b(\d{1,2})\s*(?:h|horas?)\b", resto)
             or re.search(r"\ba\s+las?\s+(\d{1,2})\b", resto) or re.search(r"\b(\d{1,2})\b", resto))
     if hora:
         h = int(hora.group(1))

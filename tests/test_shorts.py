@@ -1176,3 +1176,11 @@ class TestDiaPegado(unittest.TestCase):
         from shorts import ordenes as o
         self.assertEqual(o.leer_cuando("sábado 26 19:00", self.AHORA), "2026-12-26T18:00:00Z")
         self.assertEqual(o.leer_cuando("domingo 20", self.AHORA), "2026-12-20T19:00:00Z")
+
+
+class TestHoraConH(unittest.TestCase):
+    def test_19_00h(self):
+        from shorts import ordenes as o
+        ahora = datetime(2026, 12, 19, 3, 53, tzinfo=timezone.utc)
+        for t in ("28 Diciembre 19:00h", "28/12 19h00", "lunes 28 19:00 h", "28 diciembre 19 h"):
+            self.assertEqual(o.leer_cuando(t, ahora), "2026-12-28T18:00:00Z", t)
