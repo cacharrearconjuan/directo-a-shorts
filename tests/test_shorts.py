@@ -2401,7 +2401,10 @@ class TestYouTubeLimitaCasa(unittest.TestCase):
         viejos = self._con(self._api([]))
         viejo_yt = fuente._ytdlp
 
+        clientes = []
+
         def ytdlp(args, timeout):
+            clientes.append("mweb" if "youtube:player_client=mweb" in args else "normal")
             raise fuente.FalloFuente("ERROR: [youtube] VeoHzFHckiA: Sign in to confirm you’re not a bot.")
         fuente._ytdlp = ytdlp
         try:
@@ -2411,6 +2414,7 @@ class TestYouTubeLimitaCasa(unittest.TestCase):
         finally:
             red.FALSO, largos.acceso = viejos
             fuente._ytdlp = viejo_yt
+        self.assertEqual(clientes, ["normal", "mweb"])          # limitado: el segundo intento, con mweb
 
     def test_espejo_prueba_mweb_si_no_deja(self):
         from shorts import fuente

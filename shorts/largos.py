@@ -318,8 +318,10 @@ def subtitulos_del_video(yt_id, carpeta, registro=print, intentos=4):
     for i in range(intentos):
         for x in glob.glob(os.path.join(carpeta, "subs*")):
             os.remove(x)
+        # Si YouTube limita la conexión de casa, se alterna con el cliente mweb (el 19-dic aún respondía)
+        cliente = ["--extractor-args", "youtube:player_client=mweb"] if limitado and i % 2 else []
         try:
-            fuente._ytdlp(["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "es.*,es",
+            fuente._ytdlp([*cliente, "--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "es.*,es",
                            "--sub-format", "vtt", "-o", os.path.join(carpeta, "subs.%(ext)s"),
                            f"https://www.youtube.com/watch?v={yt_id}"], timeout=180)
         except fuente.FalloFuente as ex:
