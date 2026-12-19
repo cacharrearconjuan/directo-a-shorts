@@ -92,7 +92,7 @@ SISTEMA = (
     "\"que_pasa\": \"una frase\", \"se_entiende_solo\": true|false, \"tiene_final\": true|false, "
     "\"gancho_inicio\": true|false, \"relleno\": true|false, \"repetido_de\": número|null, "
     "\"decision\": \"subir|flojo|descartar\", \"nota\": 1-10, \"titulo\": \"\", \"empieza_en\": \"\", "
-    "\"motivo\": \"corto\"}}]}}"
+    "\"motivo\": \"por qué, en una frase\"}}]}}"
 )
 
 TOPE_SIN_IMAGEN = {"directo": 6, "principal": 7}
@@ -207,6 +207,20 @@ def nota_final(v, canal, con_imagen):
     return max(0, min(10, n))
 
 
+def por_que_tope(v, canal, con_imagen):
+    """Por qué la nota final es menor que la del modelo, para el registro («no se entiende solo»…)."""
+    if not v or v.get("nota") is None:
+        return ""
+    motivos = [m for m, si in (("relleno", v["relleno"]), ("no se entiende solo", v["se_entiende_solo"] is False),
+                               ("lo descarta", v["decision"] == "descartar"),
+                               (f"repetido de {v.get('repetido_de')}", bool(v.get("repetido_de"))),
+                               ("flojo", v["decision"] == "flojo" and v["nota"] > 6),
+                               ("sin final", v["tiene_final"] is False),
+                               ("sin gancho", canal == "principal" and v["gancho_inicio"] is False),
+                               ("sin imagen", not con_imagen)) if si]
+    return ", ".join(motivos)
+
+
 def juzgar(conf, canal, candidatos, ctx, registro=print, que="", gustos=""):
     """Pone a cada candidato «juez» (el veredicto) y «juez_nota» (la nota con topes). True si el juez
     respondió por al menos uno (si no, el que llama elige como antes)."""
@@ -267,8 +281,9 @@ def juzgar(conf, canal, candidatos, ctx, registro=print, que="", gustos=""):
         if v and v.get("titulo") and _titulo_vale(v["titulo"]):
             c["titulo_juez"] = v["titulo"]
         if v:
+            tope = por_que_tope(v, canal, bool(c.get("vista"))) if c["juez_nota"] != v["nota"] else ""
             registro(f"[juez] {k}. «{str(c.get('titulo'))[:60]}»: {v['decision'] or '?'} {v['nota']} → "
-                     f"{c['juez_nota']} · {v['que_pasa'][:110]} · {v['motivo'][:110]}")
+                     f"{c['juez_nota']}{f' ({tope})' if tope else ''} · {v['que_pasa'][:110]} · {v['motivo'][:110]}")
     return any(c.get("juez_nota") is not None for c in candidatos)
 
 

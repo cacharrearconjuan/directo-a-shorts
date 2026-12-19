@@ -2544,3 +2544,16 @@ class TestSinVoz(unittest.TestCase):
                     largos.transcribir(video, d, lambda *_: None)
         finally:
             red.FALSO = viejo
+
+
+class TestJuezRegistro(unittest.TestCase):
+    def test_por_que_tope(self):
+        from shorts import juez
+        v = {"nota": 5, "decision": "flojo", "relleno": False, "se_entiende_solo": False, "tiene_final": True,
+             "gancho_inicio": True, "repetido_de": None}
+        self.assertEqual(juez.nota_final(v, "principal", True), 0)
+        self.assertEqual(juez.por_que_tope(v, "principal", True), "no se entiende solo")
+        v.update(se_entiende_solo=True, gancho_inicio=False)
+        self.assertEqual(juez.nota_final(v, "principal", False), 3)
+        self.assertEqual(juez.por_que_tope(v, "principal", False), "sin gancho, sin imagen")
+        self.assertNotIn("corto", juez.SISTEMA)
