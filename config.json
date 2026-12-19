@@ -8,8 +8,9 @@
   "escalonar_horas": 4,
   "duracion": {
     "min": 30,
-    "max": 90,
-    "contexto_s": 15
+    "max": 59,
+    "contexto_s": 15,
+    "fin_extra_s": 12
   },
   "separacion": 150,
   "ignorar_inicio_s": 300,
@@ -121,6 +122,7 @@
     "ideas_max": 5,
     "segundos_por_idea": 80,
     "duracion_min": 30,
-    "duracion_max": 120
+    "duracion_max": 120,
+    "ventana_s": 480
   }
 }

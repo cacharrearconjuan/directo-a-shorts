@@ -32,6 +32,14 @@ on:
         description: "Prueba: solo este tipo de Short (racha = intentos fallidos seguidos)"
         required: false
         default: ""
+      base:
+        description: "Largo: decena reservada para numerar sus ideas (la pone quien lo lanza)"
+        required: false
+        default: ""
+      espera:
+        description: "Largo: segundos a esperar antes de empezar (para escalonar un lote)"
+        required: false
+        default: "0"
   schedule:
     - cron: "11,41 * * * *"   # respaldo por si cron-job.org falla
 
@@ -39,17 +47,20 @@ on:
 permissions:
   contents: read
 
-# Las rondas no se solapan (una puede tardar más de una hora). Prueba y diagnóstico van aparte, y
-# también /directo (30-40 min), para que las órdenes no le esperen: al guardar, el estado se mezcla.
+# Cada trabajo lleva su propia cola: las órdenes (cada 10 min) no esperan a que acabe de procesarse un
+# directo (30-40 min), y dos procesados nunca van a la vez. Prueba y diagnóstico van aparte; /directo,
+# /video y el lote, uno por vídeo. Al guardar, el estado se mezcla.
 concurrency:
-  group: ${{ (inputs.modo == 'directo' || inputs.modo == 'largo' || inputs.modo == 'lote') && format('shorts-{0}-{1}', inputs.modo, inputs.vod) || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico' || inputs.modo == 'proxy') && 'shorts-manual' || 'shorts') }}
+  group: ${{ (inputs.modo == 'directo' || inputs.modo == 'largo' || inputs.modo == 'lote') && format('shorts-{0}-{1}', inputs.modo, inputs.vod) || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico' || inputs.modo == 'proxy') && 'shorts-manual' || format('shorts-ronda-{0}', github.run_id)) }}
   cancel-in-progress: false
 
 jobs:
   mirar:
     if: github.event_name == 'schedule' || inputs.modo == 'ronda' || inputs.modo == 'ideas'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
+    permissions:
+      contents: write
     outputs:
       vod: ${{ steps.mirar.outputs.vod }}
     steps:
@@ -62,13 +73,21 @@ jobs:
         id: mirar
         env:
           FORZAR: ${{ inputs.modo == 'ideas' && inputs.vod || '' }}
-        run: python3 -m shorts mirar --estado _estado/estado.json --vod "$FORZAR"
+        run: python3 -m shorts mirar --estado _estado/estado.json --vod="$FORZAR"
+      - name: Guardar el estado (solo si se fuerza un directo con «ideas»)
+        if: inputs.modo == 'ideas'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash herramientas/estado.sh guardar
 
   procesar:
     needs: mirar
     if: needs.mirar.outputs.vod != ''
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    concurrency:
+      group: shorts-procesar
+      cancel-in-progress: false
     permissions:
       contents: write
     env:
@@ -89,7 +108,7 @@ jobs:
         run: bash herramientas/estado.sh traer
       - name: Contar el intento
         id: marcar
-        run: python3 -m shorts marcar --vod "$VOD" --estado _estado/estado.json
+        run: python3 -m shorts marcar --vod="$VOD" --estado _estado/estado.json
       - name: Guardar el intento (por si el trabajo muere a medias)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -107,16 +126,23 @@ jobs:
         id: tsproxy
         if: steps.marcar.outputs.seguir == 'si'
         continue-on-error: true
+        timeout-minutes: 4
         uses: tailscale/github-action@v3
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:github
-      - name: Dirección del proxy (si no, se usa Twitch)
+      - name: Dirección del proxy y prueba de que responde (si no, se usa Twitch)
         if: steps.marcar.outputs.seguir == 'si' && steps.tsproxy.outcome == 'success'
         run: |
           IP=$(tailscale ip -4 omv-yt-proxy 2>/dev/null | head -1)
-          if [ -n "$IP" ]; then echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"; else echo "sin proxy: Twitch"; fi
+          if [ -z "$IP" ]; then echo "sin proxy (no aparece en la tailnet)"; exit 0; fi
+          echo "::add-mask::$IP"
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
+            echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
+          else
+            echo "el proxy no responde"
+          fi
       - name: Procesar el directo
         if: steps.marcar.outputs.seguir == 'si'
         timeout-minutes: 220
@@ -133,7 +159,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
           PUBLICAR: ${{ vars.PUBLICAR }}
-        run: python -m shorts procesar --vod "$VOD" --estado _estado/estado.json --trabajo trabajo
+        run: python -m shorts procesar --vod="$VOD" --estado _estado/estado.json --trabajo trabajo
       - name: Guardar el análisis en la caché
         if: always() && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
         uses: actions/cache/save@v4
@@ -145,21 +171,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
-      - name: Shorts y línea de tiempo (artefacto, 14 días)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: shorts-${{ needs.mirar.outputs.vod }}-${{ github.run_id }}
-          path: trabajo/salida/
-          retention-days: 14
-          if-no-files-found: ignore
 
   # Órdenes de Juan por Telegram (/subir, /no, /titulo…), después de cada ronda.
   ordenes:
-    needs: [mirar, procesar]
+    needs: [mirar]
     if: always() && (github.event_name == 'schedule' || inputs.modo == 'ronda' || inputs.modo == 'ordenes' || inputs.modo == 'ideas')
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    concurrency:
+      group: shorts-ordenes
+      cancel-in-progress: false
     permissions:
       contents: write
       actions: write          # para lanzar el trabajo aparte de /directo
@@ -209,16 +230,23 @@ jobs:
         id: tsproxy
         if: (steps.leer.outputs.montar == 'si' || steps.leer.outputs.procesar != '')
         continue-on-error: true
+        timeout-minutes: 4
         uses: tailscale/github-action@v3
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:github
-      - name: Dirección del proxy (si no, se usa Twitch)
+      - name: Dirección del proxy y prueba de que responde (si no, se usa Twitch)
         if: (steps.leer.outputs.montar == 'si' || steps.leer.outputs.procesar != '') && steps.tsproxy.outcome == 'success'
         run: |
           IP=$(tailscale ip -4 omv-yt-proxy 2>/dev/null | head -1)
-          if [ -n "$IP" ]; then echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"; else echo "sin proxy: Twitch"; fi
+          if [ -z "$IP" ]; then echo "sin proxy (no aparece en la tailnet)"; exit 0; fi
+          echo "::add-mask::$IP"
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
+            echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
+          else
+            echo "el proxy no responde"
+          fi
       - name: Sacar ideas del directo pedido (/directo)
         if: steps.leer.outputs.procesar != ''
         timeout-minutes: 120
@@ -231,7 +259,7 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-        run: python -m shorts procesar --vod "${{ steps.leer.outputs.procesar }}" --estado _estado/estado.json --trabajo trabajo
+        run: python -m shorts procesar --vod="${{ steps.leer.outputs.procesar }}" --estado _estado/estado.json --trabajo trabajo
       - name: Guardar el análisis en la caché
         if: always() && steps.leer.outputs.procesar != '' && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
         uses: actions/cache/save@v4
@@ -251,20 +279,13 @@ jobs:
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
+          SHORTS_VOD_ANALISIS: ${{ steps.leer.outputs.vod }}
         run: python -m shorts ordenes-montar --estado _estado/estado.json --trabajo trabajo
       - name: Guardar el estado
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
-      - name: Shorts subidos (artefacto, 14 días)
-        if: always() && (steps.leer.outputs.montar == 'si' || steps.leer.outputs.procesar != '')
-        uses: actions/upload-artifact@v4
-        with:
-          name: ordenes-${{ github.run_id }}
-          path: trabajo/salida/
-          retention-days: 14
-          if-no-files-found: ignore
 
   # /directo N: ideas de un directo concreto, aparte de las rondas (las órdenes no esperan).
   directo:
@@ -299,18 +320,25 @@ jobs:
       - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte)
         id: tsproxy
         continue-on-error: true
+        timeout-minutes: 4
         uses: tailscale/github-action@v3
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:github
-      - name: Dirección del proxy (si no, se usa Twitch)
+      - name: Dirección del proxy y prueba de que responde (si no, se usa Twitch)
         if: steps.tsproxy.outcome == 'success'
         run: |
           IP=$(tailscale ip -4 omv-yt-proxy 2>/dev/null | head -1)
-          if [ -n "$IP" ]; then echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"; else echo "sin proxy: Twitch"; fi
+          if [ -z "$IP" ]; then echo "sin proxy (no aparece en la tailnet)"; exit 0; fi
+          echo "::add-mask::$IP"
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
+            echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
+          else
+            echo "el proxy no responde"
+          fi
       - name: Preparar el directo (sin perder sus ideas de antes)
-        run: python3 -m shorts preparar --vod "$VOD" --estado _estado/estado.json
+        run: python3 -m shorts preparar --vod="$VOD" --estado _estado/estado.json
       - name: Sacar ideas del directo pedido
         timeout-minutes: 120
         env:
@@ -325,7 +353,7 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
-        run: python -m shorts procesar --vod "$VOD" --estado _estado/estado.json --trabajo trabajo
+        run: python -m shorts procesar --vod="$VOD" --estado _estado/estado.json --trabajo trabajo
       - name: Si falla, avisar por Telegram
         if: failure()
         env:
@@ -344,27 +372,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
-      - name: Vídeos de las ideas (artefacto, 14 días)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: directo-${{ inputs.vod }}-${{ github.run_id }}
-          path: trabajo/salida/
-          retention-days: 14
-          if-no-files-found: ignore
 
   # Vídeo largo nuevo de Cacharrear con Juan (o /video): ideas de Shorts, aparte de las rondas.
   largo:
     if: github.event_name == 'workflow_dispatch' && inputs.modo == 'largo' && inputs.vod != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 170
     permissions:
       contents: write
     env:
       PYTHONUNBUFFERED: "1"
       SHORTS_CACHE: _cache
       VOD: ${{ inputs.vod }}
+      BASE: ${{ inputs.base }}
     steps:
+      - name: Esperar su turno (lote escalonado)
+        env:
+          ESPERA: ${{ inputs.espera }}
+        run: if [[ "$ESPERA" =~ ^[0-9]+$ ]] && [ "$ESPERA" -gt 0 ]; then sleep "$ESPERA"; fi
       - uses: actions/checkout@v4
       - name: Traer el estado
         env:
@@ -386,16 +411,23 @@ jobs:
       - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte)
         id: tsproxy
         continue-on-error: true
+        timeout-minutes: 4
         uses: tailscale/github-action@v3
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:github
-      - name: Dirección del proxy (si no, se usa Twitch)
+      - name: Dirección del proxy y prueba de que responde (si no, se usa Twitch)
         if: steps.tsproxy.outcome == 'success'
         run: |
           IP=$(tailscale ip -4 omv-yt-proxy 2>/dev/null | head -1)
-          if [ -n "$IP" ]; then echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"; else echo "sin proxy: Twitch"; fi
+          if [ -z "$IP" ]; then echo "sin proxy (no aparece en la tailnet)"; exit 0; fi
+          echo "::add-mask::$IP"
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
+            echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
+          else
+            echo "el proxy no responde"
+          fi
       - name: Sacar ideas del vídeo largo
         timeout-minutes: 120
         env:
@@ -411,14 +443,14 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
-        run: python -m shorts largo --vod "$VOD" --estado _estado/estado.json --trabajo trabajo
+        run: python -m shorts largo --vod="$VOD" --base="$BASE" --estado _estado/estado.json --trabajo trabajo
       - name: Si falla, avisar por Telegram
         if: failure()
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
-        run: python3 -c "from shorts import ordenes; ordenes.mandar('⚠️ 🔧 No pude sacar las ideas del vídeo largo. Vuelve a pedirlo con /video en un rato.')"
+        run: python3 -c "from shorts import ordenes; import os; ordenes.mandar('⚠️ 🔧 No pude sacar las ideas de https://youtu.be/' + os.environ['VOD'] + ' (fallo inesperado). Vuelve a pedirlo con /video y el enlace en un rato.')"
       - name: Guardar el análisis en la caché
         if: always() && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
         uses: actions/cache/save@v4
@@ -430,14 +462,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
-      - name: Vídeos de las ideas (artefacto, 14 días)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: largo-${{ inputs.vod }}-${{ github.run_id }}
-          path: trabajo/salida/
-          retention-days: 14
-          if-no-files-found: ignore
 
   # Lote a mano: los N vídeos largos más vistos de un año (vod=top7-2026) → un trabajo «largo» por vídeo.
   lote:
@@ -465,7 +489,7 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
-        run: python3 -m shorts lote --vod "$VOD" --estado _estado/estado.json
+        run: python3 -m shorts lote --vod="$VOD" --estado _estado/estado.json
       - name: Guardar el estado
         if: always()
         env:
@@ -496,16 +520,23 @@ jobs:
       - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte)
         id: tsproxy
         continue-on-error: true
+        timeout-minutes: 4
         uses: tailscale/github-action@v3
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:github
-      - name: Dirección del proxy (si no, se usa Twitch)
+      - name: Dirección del proxy y prueba de que responde (si no, se usa Twitch)
         if: steps.tsproxy.outcome == 'success'
         run: |
           IP=$(tailscale ip -4 omv-yt-proxy 2>/dev/null | head -1)
-          if [ -n "$IP" ]; then echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"; else echo "sin proxy: Twitch"; fi
+          if [ -z "$IP" ]; then echo "sin proxy (no aparece en la tailnet)"; exit 0; fi
+          echo "::add-mask::$IP"
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
+            echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
+          else
+            echo "el proxy no responde"
+          fi
       - name: Prueba (no toca el estado; solo publica en privado si se pide)
         timeout-minutes: 220
         env:
@@ -521,14 +552,14 @@ jobs:
           EXTRA=""
           if [ "$PRIVADO" = "true" ]; then EXTRA="--privado"; fi
           if [ "$PUBLICO" = "true" ]; then EXTRA="--publico"; fi
-          python -m shorts prueba --vod "$VOD" --momento "$MOMENTO" --solo "$SOLO" --trabajo trabajo $EXTRA
-      - name: Shorts y línea de tiempo (artefacto, 14 días)
+          python -m shorts prueba --vod="$VOD" --momento "$MOMENTO" --solo "$SOLO" --trabajo trabajo $EXTRA
+      - name: "Shorts de la prueba (artefacto de 1 día, el repositorio es público)"
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: prueba-${{ github.run_id }}
           path: trabajo/salida/
-          retention-days: 14
+          retention-days: 1
           if-no-files-found: ignore
 
   # Prueba del proxy solo-YouTube del OMV (tailnet aparte): una web cualquiera debe dar 403 y YouTube

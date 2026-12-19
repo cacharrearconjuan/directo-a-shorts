@@ -279,7 +279,7 @@ class TestSeleccion(unittest.TestCase):
         a["linea_hud"] = linea + "1" * 300
         m = momento(90, 120)
         self.assertIsNone(seleccion.validar(m, a, GTA, CONF))
-        self.assertEqual((m["inicio"], m["fin"]), (100, 125))
+        self.assertEqual((m["inicio"], m["fin"]), (100, 132))     # «fin» incluye su ventana (12 s)
         self.assertIn("partida", seleccion.validar(momento(262, 300), a, GTA, CONF))
 
     def test_clip_acaba_en_el_fallo(self):
@@ -992,7 +992,8 @@ class TestLargos(unittest.TestCase):
                               [(0, 5, "hola")], {}, lambda *_: None)
         finally:
             ia.pedir = viejo
-        self.assertEqual([(x["inicio"], x["fin"]) for x in m], [(60.0, 110.0), (300.0, 390.0)])
+        # el que se pasa de largo conserva el FINAL (el resultado) y pierde el principio
+        self.assertEqual([(x["inicio"], x["fin"]) for x in m], [(60.0, 110.0), (390.0, 480.0)])
 
 
 class TestCanales(unittest.TestCase):
@@ -1034,7 +1035,7 @@ class TestLoteYEstrenos(unittest.TestCase):
                                                   {"id": "A", "titulo": "A", "vistas": 800},
                                                   {"id": "C", "titulo": "C", "vistas": 700}]
         largos.acceso = lambda: "tok"
-        principal.lanzar_directo = lambda vid, modo="directo": lanzados.append(vid) or True
+        principal.lanzar_directo = lambda vid, modo="directo", base=None, espera=0: lanzados.append(f"{vid}@{base}") or True
         o.mandar = mensajes.append
         _t.sleep = lambda s: None
         try:
@@ -1044,7 +1045,8 @@ class TestLoteYEstrenos(unittest.TestCase):
         self.assertEqual(lanzados, ["B@170", "C@180"])
         self.assertIn("ya tiene ideas (161-162)", mensajes[0])
         self.assertIn("/subir 171", mensajes[0])
-        self.assertNotIn("yt:B", est.cargar(ruta)["vods"])
+        self.assertNotIn("yt:B", est.cargar(ruta)["vods"])                 # los vídeos no se tocan…
+        self.assertEqual(sorted(est.cargar(ruta)["principal"]["reservas"]), ["170", "180"])   # …solo las reservas
 
 
 class TestNumeracionPorCanal(unittest.TestCase):
@@ -1062,3 +1064,62 @@ class TestNumeracionPorCanal(unittest.TestCase):
         self.assertEqual(e["vods"]["yt:X"]["ideas"][0]["estado"], "en_cola")
         self.assertEqual(largos.siguiente_decena(e), 180)
         self.assertEqual(largos.siguiente_decena({"vods": {}}), 100)
+
+
+class TestLargosMejoras(unittest.TestCase):
+    def test_encajar_a_frases(self):
+        from shorts import largos
+        frases = [(t, t + 4.0, f"frase {t}") for t in range(0, 300, 5)]
+        # «fin» 1:00 es el comienzo de la última línea: entra entera (hasta ~1:10)
+        self.assertEqual(largos.encajar(30, 60, frases, 30, 120, 300), (30, 69.0))
+        # demasiado largo: se queda con el final
+        self.assertEqual(largos.encajar(0, 200, frases, 30, 120, 300), (90, 209.0))
+        self.assertIsNone(largos.encajar(10, 12, [], 30, 120, 15))
+
+    def test_tramos(self):
+        from shorts import largos
+        self.assertEqual(largos._tramos(500, 480), [(0.0, 500.0)])
+        t = largos._tramos(1500, 480)
+        self.assertEqual(t[0], (0.0, 480.0))
+        self.assertEqual(t[-1][1], 1500.0)
+        self.assertTrue(all(b - a <= 480 * 1.31 for a, b in t))
+
+    def test_vtt_a_mano_y_automaticos(self):
+        from shorts import largos
+        mano = ("WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nHola a todos,\nbienvenidos al canal\n\n"
+                "00:00:04.500 --> 00:00:07.000\nHoy vamos a ver\nel exploit nuevo\n")
+        self.assertEqual([t for _, _, t in largos._limpiar_vtt(mano)],
+                         ["Hola a todos, bienvenidos al canal", "Hoy vamos a ver el exploit nuevo"])
+        auto = ("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nhola qué tal\n\n"
+                "00:00:03.000 --> 00:00:05.000\nhola qué tal\nhoy instalamos\n\n"
+                "00:00:05.000 --> 00:00:07.000\nhoy instalamos\nel payload\n")
+        self.assertEqual([t for _, _, t in largos._limpiar_vtt(auto)], ["hola qué tal", "hoy instalamos", "el payload"])
+
+    def test_reservas_de_numeros(self):
+        from shorts import largos
+        e = {"vods": {"yt:A": {"ideas": [{"n": 161}, {"n": 162}]}}}
+        self.assertEqual(largos.siguiente_decena(e, reservar_para="B"), 170)
+        self.assertEqual(largos.siguiente_decena(e, reservar_para="C"), 180)   # no repite la del otro trabajo
+        self.assertTrue(largos.en_marcha(e, "B"))
+        self.assertFalse(largos.en_marcha(e, "Z"))
+
+    def test_ordenes_robustas(self):
+        from shorts import ordenes as o
+        e = {"ideas_vod": "x", "vods": {"x": {"ideas": [{"n": 1, "titulo": "A", "estado": "propuesta",
+                                                         "trozos": [[1, 2]], "inicio": 1}]}}}
+        viejo = o.interpretar
+        o.interpretar = lambda t: (_ for _ in ()).throw(RuntimeError("boom")) if "rompe" in t else viejo(t)
+        try:
+            r = o.atender(e, ["/rompe", "/subir 1"], ahora=datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc))
+        finally:
+            o.interpretar = viejo
+        self.assertIn("No he podido", r[0])
+        self.assertIn("¿Cuándo?", r[1])                       # sin fecha no se publica al momento
+        self.assertEqual(e["vods"]["x"]["ideas"][0]["estado"], "propuesta")
+
+    def test_numero_repetido_en_dos_videos(self):
+        from shorts import ordenes as o
+        e = {"vods": {"yt:A": {"ideas": [{"n": 111, "titulo": "A", "estado": "propuesta"}]},
+                      "yt:B": {"ideas": [{"n": 111, "titulo": "B", "estado": "propuesta"}]}}}
+        r = o.atender(e, ["/subir 111 sábado 19:00"], ahora=datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc))
+        self.assertIn("repetido", r[0])

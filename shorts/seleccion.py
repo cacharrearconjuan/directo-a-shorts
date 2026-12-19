@@ -14,7 +14,7 @@ SISTEMA = (
     "directos de videojuegos. Recibes la línea de tiempo de un tramo de un directo, sacada al analizar la "
     "imagen y el sonido. Cada línea es una ventana de 20 segundos: tiempo de inicio, tipo de imagen, "
     "volumen, movimiento y, entre «», los subtítulos del juego que salen en pantalla. Elige los mejores "
-    "momentos para Shorts verticales de 30 a 90 segundos: los que hagan falta para que se entienda, sin "
+    "momentos para Shorts verticales de 30 a 59 segundos (nunca más de un minuto): los que hagan falta para que se entienda, sin "
     "relleno.\n"
     "Reglas obligatorias (son normas de los estudios y de YouTube):\n"
     "1. Solo partida, marcada con P: nunca cinemáticas (C), ni menús (M), ni tramos dudosos (PC). Los vídeos "
@@ -231,8 +231,8 @@ def ajustar(m, duracion, dmin=25, dmax=55):
     if fin - ini < dmin:
         centro = (ini + fin) / 2
         ini, fin = centro - dmin / 2, centro + dmin / 2
-    if fin - ini > dmax:
-        fin = ini + dmax
+    if fin - ini > dmax:                            # se guarda el desenlace: sobra el principio
+        ini = fin - dmax
     if ini < 5:
         ini, fin = 5, 5 + (fin - ini)
     if fin > duracion - 5:
@@ -258,10 +258,30 @@ def dar_contexto(m, analisis, conf):
     return m
 
 
+def _ampliar_fin(fin, analisis, extra):
+    """fin + extra, sin meterse en una cinemática ni en el menú (ni pasar del final del directo)."""
+    nuevo = min(fin + extra, analisis["duracion"] - 5)
+    linea = analisis.get("linea_hud") or ""
+    if linea:
+        for t in range(int(fin), int(nuevo)):
+            if t < len(linea) and linea[t] in "0m":
+                return float(max(fin, t))
+        return round(nuevo, 1)
+    for v, _ in _solapadas(analisis, fin, nuevo):
+        if v.get("menu") or (v.get("hud") is not None and v["hud"] < 0.5):
+            return float(max(fin, v["t0"]))
+    return round(nuevo, 1)
+
+
 def validar(m, analisis, perfil, conf):
     """None si vale; si no, el motivo."""
     dur = analisis["duracion"]
     d = conf.get("duracion", {})
+    if not m.get("_fin_ampliado"):
+        # «fin» es el inicio de la ventana de 20 s en la que se resuelve todo: sin esto, el Short se corta
+        # justo antes del desenlace (le pasó al del rescate)
+        m["fin"] = _ampliar_fin(float(m["fin"]), analisis, d.get("fin_extra_s", 12))
+        m["_fin_ampliado"] = True
     ajustar(m, dur, d.get("min", 25), d.get("max", 55))
     if m["fin"] - m["inicio"] < d.get("min", 25) - 1:
         return "demasiado corto"
@@ -366,7 +386,7 @@ def tramo_de_partida(linea, ini, fin, dmin=25, dmax=55, margen=10, hueco=2):
         i -= izq
         f = min(float(r1), f + falta - izq)
         i = max(float(r0), f - dmin) if f - i < dmin else i
-    f = min(f, i + dmax)
+    i = max(i, f - dmax)                    # si sobra, fuera el principio: el final es el desenlace
     if f - i < dmin - 0.01:
         return None
     return round(i, 1), round(f, 1)
@@ -456,7 +476,8 @@ def racha(grupo, analisis, conf):
 
 
 PROHIBIDAS = re.compile(r"\b(coca[ií]na|drogas?|drogad\w*|hero[ií]na|metanfetamina|marihuana|porros?|"
-                        r"narco\w*|sexo|sexual\w*|desnud\w*|stripper|striptease|prostitut\w*)\b", re.I)
+                        r"narco\w*|sexo|sexual\w*|desnud\w*|stripper|striptease|prostitut\w*|"
+                        r"jod\w*|joder|puta\w*|puto|mierda\w*|co[ñn]o|hostias?|cabr[oó]n\w*|gilipoll\w*)\b", re.I)
 
 
 def palabras_prohibidas(texto):

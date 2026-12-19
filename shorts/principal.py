@@ -147,6 +147,34 @@ def leer_ordenes(conf, ruta_estado):
         ordenes.mandar(r)
     pedido = e.pop("pedido_directo", None)
     procesar_vod = ""
+    try:
+        procesar_vod = _pedido_directo(conf, e, pedido) if pedido else ""
+    except Exception as ex:
+        print(f"[ordenes] /directo falló: {type(ex).__name__}: {ex}")
+        ordenes.mandar(f"⚠️ /directo {pedido}: Twitch no contesta bien ahora ({type(ex).__name__}). Pídelo otra vez en un rato.")
+    try:
+        _videos_largos(e)
+    except Exception as ex:                         # el canal principal nunca tumba las órdenes
+        print(f"[largos] fallo: {type(ex).__name__}: {ex}")
+    est.guardar(e, ruta_estado)
+    vod_id, cola = ordenes.en_cola(e, _vod_para_analisis(e))
+    salida_github("montar", "si" if ordenes.vods_en_cola(e) else "no")
+    salida_github("vod", vod_id or "")
+    salida_github("procesar", procesar_vod)
+
+
+def _vod_para_analisis(e):
+    """El directo cuya caché de análisis trae esta ronda: el primero con cola (los vídeos 🔧 no la
+    necesitan: sus subtítulos se vuelven a leer de YouTube)."""
+    pend = [k for k in ordenes.vods_en_cola(e) if not largos.es_largo(k)]
+    if e.get("ideas_vod") in pend:
+        return e["ideas_vod"]
+    return pend[0] if pend else None
+
+
+def _pedido_directo(conf, e, pedido):
+    """/directo N: lanza el trabajo aparte. Devuelve el vod si hay que procesarlo aquí mismo."""
+    procesar_vod = ""
     if pedido:
         info = twitch.canal(conf["twitch"], n=10)
         vod, motivo = ordenes.buscar_directo(pedido, info["vods"])
@@ -168,51 +196,110 @@ def leer_ordenes(conf, ruta_estado):
             ordenes.mandar(f"⚠️ /directo {pedido}: {motivo}. Twitch guarda estos:\n"
                            f"{ordenes.lista_directos(info['vods'])}\n"
                            "Escribe /directo y el número que lleva tras «#», /directo último o /directo 13/12.")
-    _videos_largos(e)
-    est.guardar(e, ruta_estado)
-    vod_id, cola = ordenes.en_cola(e)
-    salida_github("montar", "si" if cola else "no")
-    salida_github("vod", vod_id or "")
-    salida_github("procesar", procesar_vod)
+    return procesar_vod
+
+
+_ID_YT = re.compile(r"(?:youtu\.be/|[?&]v=|/shorts/|/live/|/embed/)([A-Za-z0-9_-]{11})")
+
+
+def _id_de(pedido):
+    """Id de YouTube de un enlace o de un id escrito tal cual (11 caracteres); None si no lo es."""
+    m = _ID_YT.search(pedido)
+    if m:
+        return m.group(1)
+    t = pedido.strip()
+    return t if re.fullmatch(r"[A-Za-z0-9_-]{11}", t) else None
+
+
+def _lanzar_largo(e, video, aviso):
+    """Reserva la decena de números, lanza el trabajo «largo» y lo apunta. False si GitHub no lo aceptó
+    (se reintenta en la siguiente vuelta: queda «esperando»)."""
+    v = largos.entrada(e, video)
+    for k in ("momentos", "reserva", "siguiente", "error"):
+        v.pop(k, None)
+    base = largos.siguiente_decena(e, reservar_para=video["id"])
+    v["base"] = base
+    lanzado = lanzar_directo(video["id"], modo="largo", base=base)
+    if lanzado is False:
+        est.marcar(v, "esperando", motivo="no se pudo lanzar")
+        est.reintento_en(v, 30)
+        print(f"[largos] no pude lanzar {video['id']}: se reintenta en 30 min")
+        return False
+    est.marcar(v, "pedido", pedido_en=est.iso(est.ahora()))
+    if aviso:
+        ordenes.mandar(aviso)
+    return True
 
 
 def _videos_largos(e):
-    """Vídeos largos nuevos de Cacharrear con Juan (cada 30 min) y los pedidos con /video."""
+    """Vídeos largos nuevos de Cacharrear con Juan (cada 30 min), los pedidos con /video y los que
+    esperaban (estreno sin emitir, subtítulos aún no listos, proxy caído)."""
     if not largos.credenciales():
-        e.pop("pedido_video", None)
+        if e.pop("pedido_video", None):
+            ordenes.mandar("⚠️ /video: falta la clave de YouTube del canal principal (YT_REFRESH_TOKEN_PRINCIPAL).")
         return
     lat = e.setdefault("latido", {})
     pedido = e.pop("pedido_video", None)
     toca = (est.fecha(lat.get("principal")) or est.ahora() - timedelta(days=1)) < est.ahora() - timedelta(minutes=29)
-    if not (pedido or toca):
+    esperando = [k for k, v in e["vods"].items() if largos.es_largo(k) and v.get("estado") == "esperando" and est.toca(v)]
+    if not (pedido or toca or esperando):
         return
     try:
         token = largos.acceso()
-        lista = [] if not toca else largos.nuevos(e, cargar_conf(), token)
-        lat["principal"] = est.iso(est.ahora())
-        if pedido:
-            todos = [x for x in youtube.listar_subidas(token, n=25)   # sin directos ni Shorts (≤ 3 min)
-                     if not x.get("directo") and x["segundos"] > 180 and x["privacidad"] == "public"]
-            m = re.search(r"(?:v=|youtu\.be/|shorts/)?([A-Za-z0-9_-]{11})\b", pedido)
-            if pedido.lower().startswith(("ultimo", "último")):
-                elegido = todos[:1]
-            else:
-                elegido = [x for x in todos if m and x["id"] == m.group(1)] or (
-                    [{"id": m.group(1), "titulo": "", "segundos": 0}] if m else [])
-            if not elegido:
-                ordenes.mandar(f"⚠️ /video {pedido}: no encuentro ese vídeo en Cacharrear con Juan.")
-            lista += [x for x in elegido if x["id"] not in {y["id"] for y in lista}]
     except Exception as ex:                         # sin YouTube del canal principal, lo demás sigue
+        print(f"[largos] no pude entrar en el canal principal: {type(ex).__name__}")
+        if pedido:
+            ordenes.mandar(f"⚠️ /video: YouTube no me deja entrar ahora en Cacharrear con Juan ({type(ex).__name__}). "
+                           "Pídelo otra vez en un rato.")
+        return
+    if pedido:
+        try:
+            if ordenes._sin_tildes(pedido).strip().startswith("ultimo"):
+                todos = [x for x in youtube.listar_subidas(token, n=25)   # sin directos ni Shorts (≤ 3 min)
+                         if not x.get("directo") and x["segundos"] > 180 and x["privacidad"] == "public"
+                         and x.get("emision", "none") == "none"]
+                elegido = todos[0] if todos else None
+                motivo = "no hay ningún vídeo largo público en el canal"
+            else:
+                vid = _id_de(pedido)
+                info = largos.info_video(token, vid) if vid else None
+                elegido, motivo = None, "eso no parece un enlace de YouTube (pega el enlace del vídeo)"
+                if vid and not info:
+                    motivo = "no encuentro ese vídeo en Cacharrear con Juan"
+                elif info and info.get("privacidad") != "public":
+                    motivo = "ese vídeo no es público (lo de aquí acaba en registros públicos: solo públicos)"
+                elif info and info.get("emision", "none") != "none":
+                    motivo = "ese vídeo aún no ha salido (estreno o directo por empezar)"
+                elif info and (info.get("directo") or info["segundos"] <= 180):
+                    motivo = "es un directo o un Short; los Shorts salen de vídeos largos"
+                elif info:
+                    elegido = info
+            if not elegido:
+                ordenes.mandar(f"⚠️ /video: {motivo}.")
+            elif largos.en_marcha(e, elegido["id"]):
+                ordenes.mandar(f"⏳ 🔧 Ya estoy con «{elegido['titulo']}»; te llegan las ideas en unos minutos.")
+            else:
+                _lanzar_largo(e, elegido, f"⏳ 🔧 Me pongo con «{elegido['titulo']}». Te mando ideas de Shorts en "
+                                          "unos minutos.")
+        except Exception as ex:
+            print(f"[largos] /video falló: {type(ex).__name__}: {ex}")
+            ordenes.mandar(f"⚠️ /video: algo falló al buscarlo ({type(ex).__name__}). Pídelo otra vez en un rato.")
+    for k in esperando:                             # reintentos (cada uno ya avisó la primera vez)
+        v = e["vods"][k]
+        if lanzar_directo(k[len(largos.PREFIJO):], modo="largo", base=v.get("base")) is not False:
+            est.marcar(v, "pedido", pedido_en=est.iso(est.ahora()), motivo=v.get("motivo"))
+    if not toca:
+        return
+    try:
+        lista = largos.nuevos(e, cargar_conf(), token)
+        lat["principal"] = est.iso(est.ahora())
+    except Exception as ex:
         print(f"[largos] no pude mirar el canal principal: {type(ex).__name__}")
         return
     for video in lista:
-        v = largos.entrada(e, video)
-        for k in ("momentos", "reserva", "siguiente", "error"):
-            v.pop(k, None)
-        if lanzar_directo(video["id"], modo="largo") is not False:
-            est.marcar(v, "pedido", pedido_en=est.iso(est.ahora()))
-            ordenes.mandar(f"⏳ 🔧 Vídeo nuevo en Cacharrear con Juan: «{video.get('titulo') or video['id']}». "
-                           "Te mando ideas de Shorts en unos minutos.")
+        if not largos.en_marcha(e, video["id"]):
+            _lanzar_largo(e, video, f"⏳ 🔧 Vídeo nuevo en Cacharrear con Juan: «{video.get('titulo') or video['id']}». "
+                                    "Te mando ideas de Shorts en unos minutos.")
 
 
 def lote_largos(conf, ruta_estado, pedido):
@@ -233,28 +320,34 @@ def lote_largos(conf, ruta_estado, pedido):
     n, anio = int(m.group(1)), int(m.group(2))
     e = est.cargar(ruta_estado)
     videos = largos.mas_vistos(largos.acceso(), anio, n)
-    # Cada vídeo, su decena de números, siempre por encima de 100 (los directos usan 1-100) y de lo ya usado
-    siguiente = largos.siguiente_decena(e)
-    lineas = [f"🔧 Los {len(videos)} vídeos de Cacharrear con Juan más vistos de {anio} (por visualizaciones, "
-              "contando los estrenos):"]
+    lineas = [f"🔧 Los {len(videos)} vídeos de Cacharrear con Juan más vistos entre los publicados en {anio} "
+              "(por visualizaciones; los estrenos cuentan, los directos y los Shorts no):"]
+    primero, k_lanzado = None, 0
     for k, x in enumerate(videos, 1):
-        v = e["vods"].get(largos.PREFIJO + x["id"]) or {}      # solo se lee: lo apunta el trabajo de cada vídeo
+        v = e["vods"].get(largos.PREFIJO + x["id"]) or {}
+        vistas = f"{x['vistas']:,}".replace(",", ".")
         if v.get("ideas"):
             ns = [i["n"] for i in v["ideas"]]
-            lineas.append(f"{k}. «{x['titulo'][:70]}» ({x['vistas']:,} visualizaciones): ya tiene ideas "
-                          f"({min(ns)}-{max(ns)})".replace(",", "."))
+            lineas.append(f"{k}. «{x['titulo'][:70]}» ({vistas}): ya tiene ideas ({min(ns)}-{max(ns)})")
             continue
-        base, siguiente = siguiente, siguiente + 10
-        lanzado = lanzar_directo(f"{x['id']}@{base}", modo="largo")
-        # Sin tocar el estado: este trabajo guarda después que los de cada vídeo y pisaría su «ideas».
-        lineas.append(f"{k}. «{x['titulo'][:70]}» ({x['vistas']:,} visualizaciones) → ideas "
-                      f"{base + 1}-{base + 5}".replace(",", "."))
-        print(f"[lote] {x['id']} {x['vistas']} vistas → base {base}: {'lanzado' if lanzado else 'NO lanzado'}")
-        import time
-        time.sleep(45)                              # escalonados: menos 429 de subtítulos y menos carga al proxy
-    lanzados = [x for x in lineas if "→ ideas" in x]
-    pie = ("\n\nTe irán llegando las ideas con sus vídeos (unos 10 min). Pide con su número, p. ej. "
-           f"/subir {lanzados[0].split('→ ideas ')[1].split('-')[0]} domingo 19:00") if lanzados else ""
+        if largos.en_marcha(e, x["id"]):
+            lineas.append(f"{k}. «{x['titulo'][:70]}» ({vistas}): ya estoy con él")
+            continue
+        # La decena se aparta en el estado ANTES de lanzar (solo se toca «principal.reservas»: al mezclar
+        # no pisa lo que guarden los trabajos de cada vídeo)
+        base = largos.siguiente_decena(e, reservar_para=x["id"])
+        lanzado = lanzar_directo(x["id"], modo="largo", base=base, espera=75 * k_lanzado)
+        if lanzado is False:
+            del e["principal"]["reservas"][str(base)]
+            lineas.append(f"{k}. «{x['titulo'][:70]}» ({vistas}): ⚠️ no pude lanzarlo (GitHub no respondió)")
+        else:
+            k_lanzado += 1
+            primero = primero or base + 1
+            lineas.append(f"{k}. «{x['titulo'][:70]}» ({vistas}) → ideas {base + 1}-{base + 5}")
+        print(f"[lote] {x['id']} {x['vistas']} vistas → base {base}: {'lanzado' if lanzado is not False else 'NO lanzado'}")
+    est.guardar(e, ruta_estado)
+    pie = (f"\n\nTe irán llegando las ideas con sus vídeos en los próximos {max(10, 2 * k_lanzado + 8)} min. Pide con "
+           f"su número, p. ej. /subir {primero} domingo 19:00") if primero else ""
     ordenes.mandar("\n".join(lineas) + pie)
 
 
@@ -356,28 +449,61 @@ def _latido(e):
             lat["avisado"] = est.iso(est.ahora())
 
 
-def lanzar_directo(vod_id, modo="directo"):
+def lanzar_directo(vod_id, modo="directo", base=None, espera=0):
     """Lanza el trabajo «directo» (o «largo») del workflow (con el GITHUB_TOKEN del propio trabajo)."""
     token, repo = os.environ.get("GH_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", "")
     if not (token and repo):
         return False
+    entradas = {"modo": modo, "vod": str(vod_id)}
+    if base:
+        entradas["base"] = str(base)
+    if espera:                                      # escalonar varios vídeos (proxy de casa, cupos de YouTube)
+        entradas["espera"] = str(int(espera))
     r = red.pedir(f"https://api.github.com/repos/{repo}/actions/workflows/shorts.yml/dispatches",
                   cabeceras={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
-                  datos={"ref": os.environ.get("GITHUB_REF_NAME") or "main",
-                         "inputs": {"modo": modo, "vod": str(vod_id)}}, timeout=30)
+                  datos={"ref": os.environ.get("GITHUB_REF_NAME") or "main", "inputs": entradas}, timeout=30)
     print(f"[ordenes] trabajo aparte para {vod_id}: HTTP {r.status}")
     if r.status == 204:
         return True
     return None if not r.status else False          # sin respuesta: puede que sí se lanzara
 
 
+def _aviso_proxy(ruta_estado, conf):
+    """Un aviso (como mucho cada 6 h) si el proxy solo-YouTube de casa no responde."""
+    if fuente.proxy() or (conf.get("fuente_directos") or "twitch") != "youtube":
+        return
+    e = est.cargar(ruta_estado)
+    lat = e.setdefault("latido", {})
+    if (est.fecha(lat.get("aviso_proxy")) or est.ahora() - timedelta(days=1)) > est.ahora() - timedelta(hours=6):
+        return
+    lat["aviso_proxy"] = est.iso(est.ahora())
+    est.guardar(e, ruta_estado)
+    ordenes.mandar("⚠️ El proxy de YouTube de casa (OMV, contenedor yt-proxy) no responde. Mientras tanto, lo de "
+                   "Directo con Juan sale de Twitch y lo de Cacharrear con Juan 🔧 espera. Mira que el OMV esté "
+                   "encendido y el contenedor en marcha.")
+
+
 def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
-    """Monta, revisa y sube (o programa) las ideas que Juan ha pedido con /subir, de todos los directos."""
+    """Monta, revisa y sube (o programa) las ideas que Juan ha pedido con /subir, de todos los directos.
+    Un vídeo que falla (p. ej. un directo que Twitch ya borró) no frena a los demás."""
+    _aviso_proxy(ruta_estado, conf)
+    restaurado = os.environ.get("SHORTS_VOD_ANALISIS", "").strip()
     for vid in ordenes.vods_en_cola(est.cargar(ruta_estado)):
-        if largos.es_largo(vid):
-            largos.montar(conf, ruta_estado, trabajo, vid, registro, fallo=_fallo_idea)
-        else:
-            _montar_vod(conf, ruta_estado, trabajo, vid, registro)
+        try:
+            if largos.es_largo(vid):
+                largos.montar(conf, ruta_estado, trabajo, vid, registro, fallo=_fallo_idea)
+            elif restaurado and vid != restaurado and not est.cargar_analisis(ruta_estado, vid):
+                # Su análisis (subtítulos) no viene en esta ronda: espera a la siguiente, sin contar fallo
+                print(f"[ordenes] {vid}: sin su análisis en esta ronda; va en la siguiente")
+            else:
+                _montar_vod(conf, ruta_estado, trabajo, vid, registro)
+        except Exception as ex:
+            print(f"[ordenes] {vid}: {type(ex).__name__}: {ex}")
+            e = est.cargar(ruta_estado)
+            _, cola = ordenes.en_cola(e, vid)
+            for idea in cola:
+                _fallo_idea(idea, "preparar", f"{type(ex).__name__}: {str(ex)[:120]}")
+            est.guardar(e, ruta_estado)
 
 
 def _fallo_idea(idea, que, detalle):
@@ -403,8 +529,13 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print):
     if not cola:
         return
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
-    vod, _ = _buscar_vod(conf, vod_id)
     v = e["vods"][vod_id]
+    try:
+        vod, _ = _buscar_vod(conf, vod_id)
+    except Exception as ex:                         # Twitch ya no lo tiene (7 días): con lo apuntado basta
+        print(f"[ordenes] {vod_id}: Twitch no lo da ({type(ex).__name__}); sigo con lo apuntado")
+        vod = {"id": vod_id, "titulo": v.get("titulo", ""), "juego": v.get("juego", ""),
+               "creado": v.get("creado", ""), "segundos": v.get("segundos", 0)}
     clave, perfil = perfiles.para_juego(vod["juego"], vod["titulo"])
     etiqueta = perfiles.etiqueta_juego(vod["juego"], perfil)
     tags = perfiles.hashtags(vod["juego"], perfil)
@@ -420,13 +551,19 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print):
         return
     _alinear_youtube(conf, vod, v, acceso)
     for idea in cola:
+        if seleccion.palabras_prohibidas(idea["titulo"]):      # antes de bajar nada
+            idea["estado"] = "frenada"
+            ordenes.mandar(f"⚠️ La {idea['n']} lleva «{seleccion.palabras_prohibidas(idea['titulo'])}» en el título "
+                           f"y no la subo. Cámbialo con /titulo {idea['n']} Nuevo título y vuelve a pedirla.")
+            est.guardar(e, ruta_estado)
+            continue
         archivo = os.path.join(trabajo, "salida", f"idea_{vod_id}_{idea['n']}.mp4")
         try:
             a, b = min(x[0] for x in idea["trozos"]), max(x[1] for x in idea["trozos"])
             urls = fuente.urls(conf, vod, v, a - 3, b + 3, registro)   # solo ese tramo, en 1080p
             montaje.montar_trozos(urls["video"], idea["trozos"], idea["titulo"],
                                   lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro)
-        except montaje.FalloMontaje as ex:
+        except Exception as ex:                     # (Twitch o YouTube caídos, ffmpeg…): se reintenta con espera
             _fallo_idea(idea, "montar", ex)
             est.guardar(e, ruta_estado)
             continue
@@ -449,23 +586,27 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print):
             _fallo_idea(idea, "pasar el filtro de desnudos a", detalle)
             est.guardar(e, ruta_estado)
             continue
-        if seleccion.palabras_prohibidas(idea["titulo"]):
-            idea["estado"] = "frenada"
-            ordenes.mandar(f"⚠️ La {idea['n']} lleva «{seleccion.palabras_prohibidas(idea['titulo'])}» en el título "
-                           f"y no la subo. Cámbialo con /titulo {idea['n']} Nuevo título y vuelve a pedirla.")
-            continue
         m = dict(idea, por_que="elegido por Juan")
         meta = youtube.metadatos(_titulo_youtube(m, etiqueta), _descripcion(m, vod, v, conf, etiqueta, tags),
                                  [etiqueta, vod["juego"], "Directo con Juan", "gameplay en español"],
                                  privacidad="public", publicar_en=idea.get("publicar_en"))
         try:
-            vid = ya_subidos.get(meta["snippet"]["title"]) or youtube.subir(youtube.token_acceso(), archivo, meta)
+            token = youtube.token_acceso()
+            titulo = meta["snippet"]["title"]
+            # Si un intento anterior se cortó después de que YouTube recibiera el vídeo (programado = privado
+            # hasta su hora), se reaprovecha en vez de subirlo dos veces
+            vid = ya_subidos.get(titulo) or (idea.get("subiendo_desde")
+                                             and youtube.subida_previa(token, titulo, idea["subiendo_desde"]))
+            if not vid:
+                idea["subiendo_desde"] = est.iso(est.ahora() - timedelta(minutes=2))
+                est.guardar(e, ruta_estado)
+                vid = youtube.subir(token, archivo, meta)
         except youtube.FalloYouTube as ex:
             _fallo_idea(idea, "subir", ex)
             est.guardar(e, ruta_estado)
             continue
         idea.update(youtube=vid, estado="programada" if idea.get("publicar_en") else "subida")
-        for k in ("error", "fallos", "reintentar_en"):
+        for k in ("error", "fallos", "reintentar_en", "subiendo_desde"):
             idea.pop(k, None)
         ordenes.apuntar_subida(e, idea)
         est.guardar(e, ruta_estado)
@@ -558,6 +699,8 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
     """modo «ronda»: estado real y, con PUBLICAR=si, sube a YouTube.
     modo «prueba»: estado de usar y tirar; los Shorts se quedan como artefacto (o en privado)."""
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
+    if modo == "ronda":
+        _aviso_proxy(ruta_estado, conf)
     e = est.cargar(ruta_estado)
     modo_ideas = modo == "ronda" and conf.get("modo_shorts", "ideas") == "ideas"
     vod, _ = _buscar_vod(conf, vod_id)
@@ -995,8 +1138,8 @@ def diagnostico(conf):
         r = red.pedir(f"{youtube.API}/channels?part=snippet&mine=true", cabeceras={"Authorization": "Bearer " + acceso})
         nombre = ((r.json().get("items") or [{}])[0].get("snippet") or {}).get("title", "?") if r.ok else "?"
         lista = youtube.listar_subidas(acceso, n=5)
-        for x in lista[:3]:
-            print(f"   {x['id']} · {x['privacidad']} · {x['duracion']} · {x['titulo'][:70]}")
+        for x in [x for x in lista if x["privacidad"] == "public"][:3]:   # el registro es público
+            print(f"   {x['id']} · {x['duracion']} · {x['titulo'][:70]}")
         if lista and os.environ.get("GITHUB_OUTPUT"):
             largos = [x for x in lista if x["segundos"] > 180 and x["privacidad"] == "public"]
             if largos:
@@ -1009,9 +1152,12 @@ def diagnostico(conf):
         lista = youtube.listar_subidas(youtube.token_acceso())
         print("   permiso de YouTube: " + (f"CADUCA en {int(youtube.CADUCA_EN) // 3600} h (creado en modo «Prueba»)"
                                            if youtube.CADUCA_EN else "sin caducidad (proyecto en producción)"))
-        for x in lista:
-            print(f"   {x['id']} · {x['privacidad']} · {x['publicar_en'] or '-'} · {x['duracion']} · "
-                  f"{x['titulo'][:70]}" + (f" · ⚠️ {x['bloqueo']}" if x['bloqueo'] else ""))
+        for x in lista:                             # el registro es público: lo privado, sin id ni título
+            if x["privacidad"] == "public":
+                print(f"   {x['id']} · {x['duracion']} · {x['titulo'][:70]}" + (f" · ⚠️ {x['bloqueo']}" if x['bloqueo'] else ""))
+            else:
+                print(f"   (privado o programado) · {x['publicar_en'] or '-'} · {x['duracion']}"
+                      + (f" · ⚠️ {x['bloqueo']}" if x['bloqueo'] else ""))
         return f"{len(lista)} subidas"
     ok &= _probar("YouTube (últimas subidas)", subidas)
 

@@ -19,7 +19,7 @@ import time
 import cv2
 import numpy as np
 
-from . import hls, ia, red
+from . import hls, ia, idioma, red
 
 GROQ_MODELOS = "https://api.groq.com/openai/v1/models"
 GROQ_CHAT = "https://api.groq.com/openai/v1/chat/completions"
@@ -268,6 +268,9 @@ def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=N
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             out = None
         d = " ".join(str((out or {}).get("descripcion") or "").split())[:700]
+        if d and (idioma.es_ingles(d) or len(re.findall(r"\b(?:the|user|let's|let us|okay|frames?|panel|image|shows?|there is|I need|we see)\b", d, re.I)) >= 3):
+            registro(f"[vision] {nombre} ({quien or modelo}) describió en inglés o con su razonamiento: no vale")
+            d = ""                                  # (y se prueba el siguiente modelo)
         if d:
             try:
                 accion = max(0, min(10, int(round(float((out or {}).get("accion"))))))

@@ -4,16 +4,37 @@
 #   bash herramientas/estado.sh traer
 #   bash herramientas/estado.sh guardar
 set -euo pipefail
-REMOTO="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+REMOTO="${ESTADO_REMOTO:-https://x-access-token:${GH_TOKEN:-}@github.com/${GITHUB_REPOSITORY:-}.git}"   # (ESTADO_REMOTO: solo para pruebas)
+# Que git nunca se quede colgado 5 minutos (pasó 3 veces el 18-dic): corta si va a menos de 1 kB/s
+# durante 20 s, y cada orden tiene además su propio tope.
+export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=20 GIT_TERMINAL_PROMPT=0
+
+# reintentar SEGUNDOS ORDEN…: hasta 3 veces, cada una con tope de tiempo
+reintentar() {
+  local tope=$1; shift
+  local i
+  for i in 1 2 3; do
+    if timeout "$tope" "$@"; then return 0; fi
+    echo "git no respondió (intento $i); reintento" >&2
+    sleep $((i * 4))
+  done
+  return 1
+}
 
 traer() {
+  local codigo=1 i
   set +e
-  git ls-remote --exit-code --heads "$REMOTO" estado >/dev/null 2>&1
-  local codigo=$?
+  for i in 1 2 3; do
+    timeout 60 git ls-remote --exit-code --heads "$REMOTO" estado >/dev/null 2>&1
+    codigo=$?
+    [ "$codigo" = 0 ] || [ "$codigo" = 2 ] && break
+    sleep $((i * 4))
+  done
   set -e
   rm -rf _estado
   if [ "$codigo" = 0 ]; then
-    git clone -q --depth 1 --branch estado "$REMOTO" _estado
+    reintentar 120 git clone -q --depth 1 --branch estado "$REMOTO" _estado || {
+      rm -rf _estado; echo "::error::No se pudo bajar la rama «estado»"; exit 1; }
     cp _estado/estado.json _estado/.base.json 2>/dev/null || echo '{}' > _estado/.base.json
   elif [ "$codigo" = 2 ]; then
     echo "No hay rama «estado»: se empieza de cero"
@@ -39,14 +60,15 @@ guardar() {
     git diff --cached --quiet && exit 0
   fi
   git commit -q -m "estado"
-  for i in 1 2 3 4 5 6; do
-    if git push -q origin HEAD:estado 2>/dev/null; then
+  for i in $(seq 1 12); do
+    if salida=$(timeout 90 git push -q origin HEAD:estado 2>&1); then
       cp estado.json .base.json
       exit 0
     fi
-    echo "Otro trabajo guardó el estado entre medias: mezclo (intento $i)"
-    sleep $((i * 3))
-    git fetch -q --depth 1 origin estado || continue
+    # (git quita el token de las direcciones en sus mensajes)
+    echo "No se pudo guardar (intento $i): $(echo "$salida" | tail -1 | cut -c1-160). Mezclo con lo último y reintento"
+    sleep $(( (i < 6 ? i * 3 : 15) + RANDOM % 5 ))
+    timeout 90 git fetch -q --depth 1 origin estado || continue
     git show FETCH_HEAD:estado.json > .suyo.json 2>/dev/null || echo '{}' > .suyo.json
     python3 "$OLDPWD/herramientas/mezclar.py" .base.json estado.json .suyo.json > .mezcla.json
     mv .mezcla.json estado.json

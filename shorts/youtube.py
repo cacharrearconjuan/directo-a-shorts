@@ -212,6 +212,33 @@ def metadatos(titulo, descripcion, etiquetas, privacidad="public", publicar_en=N
             "status": status}
 
 
+def subida_previa(acceso, titulo, desde):
+    """Id de un vídeo con ese título que el canal subió después de `desde` (ISO), privado o no: un
+    intento anterior que YouTube sí recibió aunque el trabajo se cortara (así no se sube dos veces un
+    Short programado, que es privado hasta su hora). None si no hay. 2 unidades de cuota."""
+    cab = {"Authorization": "Bearer " + acceso}
+    r = red.pedir(f"{API}/channels?part=contentDetails&mine=true", cabeceras=cab, timeout=30)
+    if not r.ok:
+        raise FalloYouTube(f"no se pudo leer el canal ({_motivo(r)})")
+    lista = r.json()["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    r = red.pedir(f"{API}/playlistItems?part=snippet&maxResults=25&playlistId={lista}", cabeceras=cab, timeout=30)
+    if not r.ok:
+        raise FalloYouTube(f"no se pudieron leer las subidas ({_motivo(r)})")
+    try:
+        desde_dt = datetime.fromisoformat(str(desde).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    for it in (r.json() or {}).get("items") or []:
+        sn = it.get("snippet") or {}
+        try:
+            cuando = datetime.fromisoformat(str(sn.get("publishedAt")).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if cuando >= desde_dt and " ".join(str(sn.get("title") or "").split()) == " ".join(str(titulo).split()):
+            return (sn.get("resourceId") or {}).get("videoId")
+    return None
+
+
 def subidas_recientes(acceso, dias=3, solo_publicos=False):
     """{título: id} de los vídeos que el canal subió en los últimos `dias` días (incluidos los
     privados y programados). Sirve para no subir dos veces el mismo Short si una ejecución se
@@ -327,5 +354,6 @@ def listar_subidas(acceso, n=20):
                     "privacidad": st.get("privacyStatus"), "publicar_en": st.get("publishAt"),
                     "duracion": dur, "segundos": segundos, "bloqueo": bloqueo,
                     "directo": es_directo(v, segundos),
+                    "emision": (v.get("snippet") or {}).get("liveBroadcastContent", "none"),
                     "publicado": (v.get("snippet") or {}).get("publishedAt")})
     return out
