@@ -303,9 +303,10 @@ def _pedido_directo(conf, e, pedido):
         procesar_vod = vod["id"]                    # sin poder lanzarlo aparte: aquí mismo
     de_yt = vod.get("fuente") == "youtube"
     print(f"[ordenes] /directo: {vod['id']}" + (" (de YouTube)" if de_yt else ""))
+    # De YouTube hay que bajar el directo entero en 720p: el 19-dic, 3 h tardaron 66 min en bajar y 95 en total
+    espera = "1-2 horas, porque hay que bajarlo entero" if de_yt else "unos 30-40 min"
     ordenes.mandar(f"⏳ Me pongo con «{vod['titulo']}»" + (" (Twitch ya lo borró: lo saco de YouTube)" if de_yt else "")
-                   + f". Te mando 5 ideas con sus vídeos en unos {'40-60' if de_yt else '30-40'} min. "
-                   "Mientras, puedes seguir mandando órdenes.")
+                   + f". Te mando 5 ideas con sus vídeos en {espera}. Mientras, puedes seguir mandando órdenes.")
     return procesar_vod
 
 
