@@ -2338,3 +2338,99 @@ class TestDirectosConJuez(unittest.TestCase):
         self.assertEqual([c["inicio"] for c in elegidos], [310, 560, 1060, 1310])
         self.assertEqual(elegidos[2]["titulo"], "Me estampo con la moto contra el muelle 💀")
         self.assertEqual(len(resto), 3)
+
+
+class TestYouTubeLimitaCasa(unittest.TestCase):
+    """19-dic: tras bajar un directo entero, YouTube limitó la conexión de casa («no eres un bot» y 429)."""
+
+    VTT = ("WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nhola a todos hoy vamos a reutilizar un router\n\n"
+           "00:00:04.000 --> 00:00:08.000\npara ampliar la señal wifi de casa\n")
+
+    def _api(self, items, vtt_status=200):
+        def falso(url, cab, datos, metodo):
+            self.assertEqual(cab.get("Authorization"), "Bearer tok")
+            if "/captions?" in url:
+                return red.Resp(status=200, cuerpo=json.dumps({"items": items}).encode())
+            if "/captions/" in url:
+                return red.Resp(status=vtt_status, cuerpo=self.VTT.encode() if vtt_status == 200 else b"")
+            return red.Resp(status=404)
+        return falso
+
+    def _con(self, falso, permisos="https://www.googleapis.com/auth/youtube.force-ssl"):
+        from shorts import largos
+        viejos = (red.FALSO, largos.acceso)
+
+        def acceso():
+            largos.PERMISOS = permisos
+            return "tok"
+        red.FALSO, largos.acceso = falso, acceso
+        return viejos
+
+    def test_subtitulos_por_la_api_prefiere_los_puestos_a_mano(self):
+        from shorts import largos
+        items = [{"id": "asr1", "snippet": {"language": "es", "trackKind": "ASR"}},
+                 {"id": "man1", "snippet": {"language": "es-ES", "trackKind": "standard"}},
+                 {"id": "en1", "snippet": {"language": "en", "trackKind": "standard"}}]
+        pedidas = []
+        base = self._api(items)
+
+        def falso(url, cab, datos, metodo):
+            pedidas.append(url)
+            return base(url, cab, datos, metodo)
+        viejos = self._con(falso)
+        try:
+            frases = largos.subtitulos_api("VeoHzFHckiA", lambda *_: None)
+        finally:
+            red.FALSO, largos.acceso = viejos
+        self.assertEqual(len(frases), 2)
+        self.assertIn("/captions/man1?tfmt=vtt", pedidas[1])
+
+    def test_sin_permiso_de_editar_no_usa_la_api(self):
+        from shorts import largos
+        pedidas = []
+        viejos = self._con(lambda url, *a: pedidas.append(url) or red.Resp(status=404),
+                           permisos="https://www.googleapis.com/auth/youtube.readonly")
+        try:
+            self.assertEqual(largos.subtitulos_api("VeoHzFHckiA", lambda *_: None), [])
+        finally:
+            red.FALSO, largos.acceso = viejos
+        self.assertEqual(pedidas, [])
+
+    def test_limitado_si_youtube_pide_no_ser_un_bot(self):
+        from shorts import largos, fuente
+        viejos = self._con(self._api([]))
+        viejo_yt = fuente._ytdlp
+
+        def ytdlp(args, timeout):
+            raise fuente.FalloFuente("ERROR: [youtube] VeoHzFHckiA: Sign in to confirm you’re not a bot.")
+        fuente._ytdlp = ytdlp
+        try:
+            with mock.patch("time.sleep", lambda s: None):
+                with self.assertRaises(largos.Limitado):
+                    largos.subtitulos_del_video("VeoHzFHckiA", tempfile.mkdtemp(), lambda *_: None, intentos=2)
+        finally:
+            red.FALSO, largos.acceso = viejos
+            fuente._ytdlp = viejo_yt
+
+    def test_espejo_prueba_mweb_si_no_deja(self):
+        from shorts import fuente
+        carpeta = tempfile.mkdtemp()
+        llamadas = []
+        viejos = (fuente._ytdlp, fuente._segmentar)
+
+        def ytdlp(args, timeout):
+            llamadas.append(args)
+            if "--extractor-args" not in args:
+                raise fuente.FalloFuente("ERROR: [youtube] X: Sign in to confirm you’re not a bot.")
+            open(os.path.join(carpeta, "v.mp4"), "wb").close()
+        fuente._ytdlp, fuente._segmentar = ytdlp, lambda archivo, carpeta, origen: "lista.m3u8"
+        try:
+            with mock.patch("time.sleep", lambda s: None):
+                self.assertEqual(fuente.espejo("VeoHzFHckiA", 0.0, carpeta, alto=480, registro=lambda *_: None,
+                                               respaldo=("mweb",)), "lista.m3u8")
+                with self.assertRaises(fuente.FalloFuente):      # sin respaldo (el Short que se sube): falla
+                    fuente.espejo("VeoHzFHckiA", 0.0, tempfile.mkdtemp(), 10, 50, registro=lambda *_: None)
+        finally:
+            fuente._ytdlp, fuente._segmentar = viejos
+        self.assertEqual(len(llamadas[:2]), 2)
+        self.assertIn("youtube:player_client=mweb", llamadas[1])

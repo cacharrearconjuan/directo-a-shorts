@@ -262,8 +262,57 @@ class AunNoSale(Exception):
     """Estreno o directo que todavía no ha empezado: no hay vídeo ni subtítulos que leer."""
 
 
+class Limitado(Exception):
+    """YouTube está limitando la conexión de casa («no eres un bot», 429): pasa tras bajar mucho y se le pasa
+    en unas horas."""
+
+
+LIMITADO = re.compile(r"not a bot|confirm you.re not|Too Many Requests|\b429\b|page needs to be reloaded", re.I)
+
+
+def subtitulos_api(yt_id, registro=print):
+    """Los subtítulos por la API oficial, con la clave del canal (el dueño puede bajarlos, también los
+    automáticos). No pasan por la conexión de casa: el 19-dic, tras bajar un directo entero, YouTube la
+    limitó («no eres un bot» y 429 en los subtítulos). Cuesta 250 unidades de cuota (lista 50 + descarga 200).
+    [] si no hay pista en castellano o la API no deja (entonces se prueba con yt-dlp)."""
+    try:
+        token = acceso()
+    except Exception as ex:  # sin clave: yt-dlp
+        registro(f"[largos] subtítulos por la API: sin clave ({type(ex).__name__})")
+        return []
+    if not youtube.puede_editar(PERMISOS):          # captions.download pide youtube.force-ssl
+        return []
+    cab = {"Authorization": "Bearer " + token}
+    r = red.pedir(f"{youtube.API}/captions?part=snippet&videoId={yt_id}", cabeceras=cab, timeout=30)
+    if not r.ok:
+        registro(f"[largos] subtítulos por la API: la lista dio HTTP {r.status}")
+        return []
+    pistas = [x for x in (r.json().get("items") or [])
+              if str((x.get("snippet") or {}).get("language", "")).lower().startswith("es")
+              and (x.get("snippet") or {}).get("trackKind") != "forced"]
+    # Los puestos a mano antes que los automáticos (ASR)
+    pistas.sort(key=lambda x: (x["snippet"].get("trackKind") == "ASR", x["snippet"].get("isDraft") is True))
+    for p in pistas[:2]:
+        d = red.pedir(f"{youtube.API}/captions/{p['id']}?tfmt=vtt", cabeceras=cab, timeout=60)
+        if d.ok and "-->" in d.texto:
+            frases = _limpiar_vtt(d.texto)
+            if frases:
+                registro(f"[largos] subtítulos por la API ({p['snippet'].get('trackKind', '?')}): {len(frases)} líneas")
+                return frases
+        registro(f"[largos] subtítulos por la API: la descarga dio HTTP {d.status}")
+    if not pistas:
+        registro("[largos] subtítulos por la API: no hay pista en castellano")
+    return []
+
+
 def subtitulos_del_video(yt_id, carpeta, registro=print, intentos=4):
-    """Subtítulos (automáticos o puestos a mano) en castellano. YouTube a veces responde 429: se reintenta."""
+    """Subtítulos (automáticos o puestos a mano) en castellano: primero por la API oficial; si no, con
+    yt-dlp por la conexión de casa (YouTube a veces responde 429: se reintenta). Lanza Limitado si YouTube
+    está limitando la conexión de casa en todos los intentos."""
+    frases = subtitulos_api(yt_id, registro)
+    if frases:
+        return frases
+    limitado = 0
     for i in range(intentos):
         for x in glob.glob(os.path.join(carpeta, "subs*")):
             os.remove(x)
@@ -274,6 +323,7 @@ def subtitulos_del_video(yt_id, carpeta, registro=print, intentos=4):
         except fuente.FalloFuente as ex:
             if re.search(r"Premieres? in|live event will begin|will begin in|is upcoming", str(ex), re.I):
                 raise AunNoSale(str(ex)[:120])
+            limitado += bool(LIMITADO.search(str(ex)))
             registro(f"[largos] subtítulos: {str(ex)[:120]} (intento {i + 1})")
         vtts = sorted(glob.glob(os.path.join(carpeta, "subs*.vtt")), key=lambda x: ("orig" not in x, len(x)))
         if vtts:
@@ -283,6 +333,8 @@ def subtitulos_del_video(yt_id, carpeta, registro=print, intentos=4):
                 return frases
         import time
         time.sleep(30 * (i + 1))
+    if limitado == intentos:
+        raise Limitado("YouTube limita la conexión de casa")
     return []
 
 
@@ -604,6 +656,10 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
         frases = subtitulos_del_video(yt_id, carpeta, registro)
     except AunNoSale:
         return _esperar(e, v, ruta_estado, "aún no sale", "el estreno todavía no ha empezado.", horas=1, maximo=8)
+    except Limitado:
+        return _esperar(e, v, ruta_estado, "youtube limita",
+                        "YouTube está limitando la conexión de casa («demuestra que no eres un bot»: pasa tras bajar "
+                        "mucho en un día) y no me deja leer lo que dices.", horas=2, maximo=4)
     if not frases:
         return _esperar(e, v, ruta_estado, "sin subtítulos",
                         "YouTube aún no tiene los subtítulos (con los vídeos recién salidos tarda un rato) y sin "
@@ -620,7 +676,7 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
         return v
     try:                                            # el vídeo (480p basta para mirarlo y para las muestras;
         lista = fuente.espejo(yt_id, 0.0, os.path.join(carpeta, "video"), alto=480,   # el Short sale en 1080p)
-                              registro=registro)
+                              registro=registro, respaldo=("mweb",))
     except (fuente.FalloFuente, OSError, subprocess.SubprocessError) as ex:
         registro(f"[largos] no pude bajar el vídeo: {str(ex)[:150]}")
         lista = None
@@ -691,7 +747,7 @@ def _subtitulos(ruta_estado, clave, v, registro=print):
     if not analisis.get("subtitulos") and fuente.proxy():
         try:
             frases = subtitulos_del_video(v["youtube_largo"], tempfile.mkdtemp(prefix="subs_"), registro, intentos=2)
-        except AunNoSale:
+        except (AunNoSale, Limitado):
             frases = []
         if frases:
             analisis = {"subtitulos": eventos(frases), "duracion": v.get("segundos") or frases[-1][1]}

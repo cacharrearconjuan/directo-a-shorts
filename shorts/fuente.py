@@ -100,8 +100,10 @@ def alto_analisis(carpeta, segundos, mbit=4.0):
     return 720 if libre > (segundos or 0) * mbit * 1e6 / 8 * 2.2 else 480
 
 
-def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=print):
-    """Baja de YouTube (entero o el tramo [desde, hasta) en tiempo de Twitch) y devuelve la lista local."""
+def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=print, respaldo=()):
+    """Baja de YouTube (entero o el tramo [desde, hasta) en tiempo de Twitch) y devuelve la lista local.
+    `respaldo`: clientes de YouTube que probar si el normal no deja porque YouTube limita la conexión de casa
+    («no eres un bot»; el 19-dic «mweb» aún bajaba, en 360p). Solo para mirar, no para el Short que se sube."""
     os.makedirs(carpeta, exist_ok=True)
     alto = alto or (1080 if desde is not None else 720)
     formato = (f"bv*[height<={alto}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={alto}]+ba/b[height<={alto}]/bv*+ba/b")
@@ -115,21 +117,45 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
              + f" a {alto}p por el proxy")
     # Siempre el cliente por defecto de yt-dlp: probado el 19-dic, es el único que da 1080p (tv, web_safari,
     # ios y web solo dan 180p; android_vr y mweb, 360p). Un 403 suele ser pasajero: se espera y se repite.
-    for intento in range(5):
-        try:
-            _ytdlp([*args, f"https://www.youtube.com/watch?v={yt_id}"], timeout=5400 if desde is None else 900)
-            break
-        except FalloFuente as ex:
-            # 403/429 de googlevideo: suele ser pasajero (varios vídeos a la vez por la misma conexión)
-            if intento == 4 or not re.search(r"\b(403|429)\b|Forbidden|Too Many|Error opening input|Server returned|"
-                                             r"Connection (?:reset|refused|timed out)|timed out|HTTP Error 5\d\d|"
-                                             r"Requested format is not available|Only images are available", str(ex)):
-                raise
-            espera = (30, 60, 120, 240)[intento]
-            registro(f"[fuente] YouTube cortó la descarga ({str(ex)[:80]}); reintento en {espera} s")
-            for x in glob.glob(os.path.join(carpeta, "v.*")):
-                os.remove(x)
-            time.sleep(espera)
+    url = f"https://www.youtube.com/watch?v={yt_id}"
+    tiempo = 5400 if desde is None else 900
+
+    def limpiar():
+        for x in glob.glob(os.path.join(carpeta, "v.*")):
+            os.remove(x)
+
+    try:
+        for intento in range(5):
+            try:
+                _ytdlp([*args, url], timeout=tiempo)
+                break
+            except FalloFuente as ex:
+                if respaldo and re.search(r"not a bot|page needs to be reloaded", str(ex), re.I):
+                    raise                           # limitado: no se le pasa esperando unos minutos
+                # 403/429 de googlevideo: suele ser pasajero (varios vídeos a la vez por la misma conexión)
+                if intento == 4 or not re.search(r"\b(403|429)\b|Forbidden|Too Many|Error opening input|Server returned|"
+                                                 r"Connection (?:reset|refused|timed out)|timed out|HTTP Error 5\d\d|"
+                                                 r"Requested format is not available|Only images are available", str(ex)):
+                    raise
+                espera = (30, 60, 120, 240)[intento]
+                registro(f"[fuente] YouTube cortó la descarga ({str(ex)[:80]}); reintento en {espera} s")
+                limpiar()
+                time.sleep(espera)
+    except FalloFuente as ex:
+        if not respaldo or not re.search(r"not a bot|page needs to be reloaded|Too Many|\b429\b|"
+                                         r"Requested format is not available|Only images are available", str(ex), re.I):
+            raise
+        ultimo = ex
+        for cliente in respaldo:
+            registro(f"[fuente] YouTube no deja con el cliente normal ({str(ultimo)[:70]}); pruebo con «{cliente}»")
+            limpiar()
+            try:
+                _ytdlp(["--extractor-args", f"youtube:player_client={cliente}", *args, url], timeout=tiempo)
+                break
+            except FalloFuente as ex2:
+                ultimo = ex2
+        else:
+            raise ultimo
     hechos = [x for x in glob.glob(os.path.join(carpeta, "v.*")) if not x.endswith(".part")]
     if not hechos:
         raise FalloFuente("yt-dlp no dejó ningún archivo")
