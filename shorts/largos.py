@@ -308,8 +308,14 @@ def subtitulos_api(yt_id, registro=print):
 
 
 GROQ_AUDIO = "https://api.groq.com/openai/v1/audio/transcriptions"
-# Frases que Whisper se inventa en los silencios (en castellano, sobre todo la de Amara)
-INVENTADAS = re.compile(r"amara\.org|subt[ií]tulos (?:realizados|hechos|por) |subtitulado por|^\W*$", re.I)
+# Frases que Whisper se inventa con música o en silencio (en castellano, sobre todo la de Amara y la de la Iglesia)
+INVENTADAS = re.compile(r"amara\.org|subt[ií]tulos (?:realizados|hechos|por) |subtitulado por|iglesia de jesucristo|"
+                        r"^\W*$", re.I)
+
+
+class SinVoz(Exception):
+    """El vídeo no tiene voz (solo música o silencio): los vídeos antiguos del canal eran así (el 19-dic, el
+    del router de 2018 dio 146 palabras inventadas en 9 min)."""
 
 
 def _partir(t0, t1, texto, max_s=6.0, max_c=84):
@@ -393,10 +399,22 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200):
                               texto)
     hablado = sum(b - a for a, b, _ in frases)
     palabras = sum(len(t.split()) for _, _, t in frases)
-    registro(f"[largos] Whisper: {len(frases)} líneas, {palabras} palabras en {hablado / 60:.1f} min hablados "
-             f"({len(trozos)} trozo(s) de audio)" + (f"; empieza: «{' '.join(t for _, _, t in frases[:4])[:160]}»"
-                                                     if frases else ""))
+    minutos = max(0.1, sum(_duracion(x) for x in trozos) / 60)
+    registro(f"[largos] Whisper: {len(frases)} líneas, {palabras} palabras ({palabras / minutos:.0f} por minuto) en "
+             f"{hablado / 60:.1f} min hablados ({len(trozos)} trozo(s) de audio)"
+             + (f"; empieza: «{' '.join(t for _, _, t in frases[:4])[:160]}»" if frases else ""))
+    if minutos >= 1 and palabras / minutos < 30:    # quien explica algo dice 100-160 palabras por minuto
+        raise SinVoz(f"{palabras} palabras en {minutos:.0f} min")
     return frases
+
+
+def _duracion(archivo):
+    p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", archivo],
+                       capture_output=True, text=True, timeout=60)
+    try:
+        return float(p.stdout.strip())
+    except ValueError:
+        return 0.0
 
 
 def bajar_para_mirar(yt_id, carpeta, registro=print):
@@ -796,7 +814,17 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
         frases, limitado = [], True
     if not frases:                                  # YouTube no los da: lo que dices, con Whisper del propio vídeo
         lista, bajado = bajar_para_mirar(yt_id, carpeta, registro), True
-        frases = transcribir(lista, carpeta, registro) if lista else []
+        try:
+            frases = transcribir(lista, carpeta, registro) if lista else []
+        except SinVoz as ex:
+            registro(f"[largos] sin voz: {ex}")
+            est.marcar(v, "sin_voz")
+            v.pop("reintentos", None)
+            est.guardar(e, ruta_estado)
+            shutil.rmtree(carpeta, ignore_errors=True)
+            ordenes.mandar(f"🔇 🔧 «{v.get('titulo')}»: este vídeo no tiene voz (solo música), y las ideas salen de lo "
+                           "que cuentas. De este no saco ideas.")
+            return v
     if not frases:
         if limitado or not lista:
             return _esperar(e, v, ruta_estado, "youtube limita",

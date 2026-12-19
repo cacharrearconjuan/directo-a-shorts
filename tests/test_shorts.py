@@ -2477,7 +2477,7 @@ class TestWhisperDeRespaldo(unittest.TestCase):
                 self.assertEqual(largos.transcribir(video, d, lambda *_: None), [])
         finally:
             red.FALSO = viejo
-        self.assertEqual(frases, [(0.0, 2.0, "Hola, hoy vamos a reutilizar un router.")])
+        self.assertEqual(frases, [(0.0, 2.0, "Hola, hoy vamos a reutilizar un router.")])   # (3 s: sin mirar la voz)
         url, cab, datos = pedidos[0]
         self.assertIn("audio/transcriptions", url)
         self.assertTrue(cab["Content-Type"].startswith("multipart/form-data; boundary="))
@@ -2524,3 +2524,23 @@ class TestPropuestaCanalPrincipal(unittest.TestCase):
         comprobar({"momentos": [{"inicio": "0:00:00", "fin": "0:00:50", "titulo": "Empieza al principio"}]})
         with self.assertRaises(ia.FalloIA):                               # tiempos fuera del trozo
             largos._comprobar_trozo(960, 1440)({"momentos": [{"inicio": "0:01:00", "fin": "0:01:50", "titulo": "x"}]})
+
+
+class TestSinVoz(unittest.TestCase):
+    def test_musica_sin_voz(self):
+        import subprocess as sp
+        from shorts import largos
+        d = tempfile.mkdtemp()
+        video = os.path.join(d, "v.mp4")
+        sp.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=120",
+                "-c:a", "aac", video], check=True)
+        segs = [{"start": 0.0, "end": 30.0, "text": " La Iglesia de Jesucristo de los Santos de los Últimos Días"},
+                {"start": 30.0, "end": 60.0, "text": " Ah."}, {"start": 60.0, "end": 90.0, "text": " Gracias."}]
+        viejo = red.FALSO
+        red.FALSO = lambda url, cab, datos, metodo: red.Resp(status=200, cuerpo=json.dumps({"segments": segs}).encode())
+        try:
+            with mock.patch.dict(os.environ, {"GROQ_API_KEY": "gsk_prueba"}):
+                with self.assertRaises(largos.SinVoz):
+                    largos.transcribir(video, d, lambda *_: None)
+        finally:
+            red.FALSO = viejo
