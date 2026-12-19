@@ -126,7 +126,10 @@
     "duracion_min": 30,
     "duracion_max": 120,
     "ventana_s": 480,
-    "candidatos_por_trozo": 4
+    "candidatos_por_trozo": 4,
+    "proveedores": [
+      "groq-directo"
+    ]
   },
   "tiktok": {
     "activo": true,

@@ -1081,7 +1081,7 @@ class TestLargos(unittest.TestCase):
     def test_elegir_limita_y_no_solapa(self):
         from shorts import largos, ia
         viejo = ia.pedir
-        ia.pedir = lambda conf, s, t, ctx, validar=None: {"momentos": [
+        ia.pedir = lambda conf, s, t, ctx, validar=None, orden=None: {"momentos": [
             {"inicio": "1:00", "fin": "1:50", "titulo": "Instalo AtlasOS en 5 minutos", "gancho": "g"},
             {"inicio": "1:30", "fin": "2:10", "titulo": "Solapado", "gancho": "g"},
             {"inicio": "5:00", "fin": "8:00", "titulo": "Demasiado largo", "gancho": "g"}]}
@@ -2512,3 +2512,15 @@ class TestWhisperDeRespaldo(unittest.TestCase):
         self.assertEqual(llamadas, ["bajar", "whisper lista.m3u8", len(frases)])
         self.assertIn("no he visto momentos", mensajes[0])
         self.assertTrue(est.cargar_analisis(ruta, "yt:VeoHzFHckiA").get("subtitulos"))
+
+
+class TestPropuestaCanalPrincipal(unittest.TestCase):
+    def test_comprobar_trozo(self):
+        from shorts import largos, ia
+        comprobar = largos._comprobar_trozo(0, 480, hablado=True)
+        with self.assertRaises(ia.FalloIA):
+            comprobar({"momentos": []})                                   # se habla y no propone nada
+        largos._comprobar_trozo(0, 480, hablado=False)({"momentos": []})   # trozo casi sin hablar: vale
+        comprobar({"momentos": [{"inicio": "0:00:00", "fin": "0:00:50", "titulo": "Empieza al principio"}]})
+        with self.assertRaises(ia.FalloIA):                               # tiempos fuera del trozo
+            largos._comprobar_trozo(960, 1440)({"momentos": [{"inicio": "0:01:00", "fin": "0:01:50", "titulo": "x"}]})

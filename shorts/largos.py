@@ -533,6 +533,22 @@ def _comprobar(out):
         raise ia.FalloIA("respondió en inglés")
 
 
+def _comprobar_trozo(t0, t1, hablado=True):
+    """Como _comprobar y, además, a la siguiente IA si no propone nada para un trozo en el que se habla o si
+    sus tiempos no caen dentro del trozo (h:mm:ss mal leídos)."""
+    def comprobar(out):
+        _comprobar(out)
+        ms = [m for m in out["momentos"] if isinstance(m, dict)]
+        if not ms:
+            if hablado:
+                raise ia.FalloIA("no propuso ningún momento")
+            return
+        inicios = [seleccion.leer_tiempo(str(m.get("inicio", ""))) for m in ms]
+        if not any(a is not None and t0 - 60 <= a <= t1 + 60 for a in inicios):
+            raise ia.FalloIA("los tiempos que propone no caen en el trozo")
+    return comprobar
+
+
 def encajar(a, b, frases, dmin, dmax, dur):
     """Ajusta [a, b] a frases enteras: empieza al principio de una frase, acaba al final de la línea
     marcada como «fin» (no a su comienzo, que cortaba la explicación). Si sobra, fuera el PRINCIPIO: el
@@ -620,6 +636,9 @@ def proponer(conf, v, frases, ctx, registro=print, gustos=""):
     n = cuantas(conf, v, frases)
     tramos = _tramos(dur, pc.get("ventana_s", 480))
     extra = f" Lo que Juan ha elegido o descartado antes: {gustos}" if gustos else ""
+    # El canal principal es lo más importante y salen pocas llamadas: el mejor modelo primero (el 19-dic, un
+    # modelo gratis de la pasarela respondió en 1 s sin ningún momento para un tutorial de 9 min)
+    orden = pc.get("proveedores") or None
     candidatos = []
     for t0, t1 in tramos:
         trozo = [f for f in frases if t0 <= f[0] < t1]
@@ -631,21 +650,26 @@ def proponer(conf, v, frases, ctx, registro=print, gustos=""):
                f"{seleccion.hms(dur)})")
         try:
             out = ia.pedir(conf, ELEGIR.format(que=que, k=k, dmin=dmin, dmax=dmax, gustos=extra),
-                           transcripcion(trozo)[:20000], ctx, validar=_comprobar)
+                           transcripcion(trozo)[:20000], ctx,
+                           validar=_comprobar_trozo(t0, t1, hablado=len(trozo) >= 12), orden=orden)
         except ia.FalloIA as ex:
             registro(f"[largos] la IA no pudo con {seleccion.hms(t0)}-{seleccion.hms(t1)}: {ex}")
             continue
-        for m in (out or {}).get("momentos") or []:
+        propuestos, fuera = (out or {}).get("momentos") or [], {"tiempos": 0, "título": 0, "encaje": 0}
+        antes = len(candidatos)
+        for m in propuestos:
             if not isinstance(m, dict):
                 continue
             a, b = seleccion.leer_tiempo(str(m.get("inicio", ""))), seleccion.leer_tiempo(str(m.get("fin", "")))
             titulo = " ".join(str(m.get("titulo") or "").split())
             if a is None or b is None or not titulo:
+                fuera["título" if a is not None and b is not None else "tiempos"] += 1
                 continue
             if b < a:
                 a, b = b, a
             hueco = encajar(a, b, frases, dmin, dmax, dur)
             if not hueco:
+                fuera["encaje"] += 1
                 continue
             if seleccion.palabras_prohibidas(titulo):
                 titulo = seleccion.PROHIBIDAS.sub("eso", titulo)
@@ -657,6 +681,9 @@ def proponer(conf, v, frases, ctx, registro=print, gustos=""):
             candidatos.append({"inicio": hueco[0], "fin": hueco[1], "titulo": titulo[:95], "nota": nota,
                                "gancho": str(m.get("gancho") or "")[:200], "por_que": str(m.get("por_que") or "")[:200],
                                "tipo": "largo"})
+        modelo = (ctx.get("usados") or ["?"])[-1]
+        registro(f"[largos] {seleccion.hms(t0)}-{seleccion.hms(t1)}: {modelo} propuso {len(propuestos)}, valen "
+                 f"{len(candidatos) - antes}" + "".join(f" · fuera por {k}: {x}" for k, x in fuera.items() if x))
     # Los trozos se solapan 30 s: el mismo momento puede salir dos veces (se queda el de más nota)
     unicos = []
     for c in sorted(candidatos, key=lambda c: -c["nota"]):
