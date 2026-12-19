@@ -1123,3 +1123,28 @@ class TestLargosMejoras(unittest.TestCase):
                       "yt:B": {"ideas": [{"n": 111, "titulo": "B", "estado": "propuesta"}]}}}
         r = o.atender(e, ["/subir 111 sábado 19:00"], ahora=datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc))
         self.assertIn("repetido", r[0])
+
+
+class TestNumerosYFechas(unittest.TestCase):
+    AHORA = datetime(2026, 12, 19, 3, 31, tzinfo=timezone.utc)       # sábado 04:31 en España
+
+    def pedidos(self, texto):
+        from shorts import ordenes as o
+        return [(n, o.leer_cuando(c, self.AHORA) if c.strip() else None) for n, c in o.interpretar(texto)[1][0]]
+
+    def test_el_dia_no_es_una_idea(self):
+        for t in ("/subir 192 28 Diciembre 19:00", "/subir 192 28/12 19:00", "/subir 192 28 de diciembre 19:00",
+                  "/subir 192 28 dic 19:00", "/subir 192 el 28 a las 19:00", "/subir 192 lunes 28 19:00"):
+            self.assertEqual(self.pedidos(t), [([192], "2026-12-28T18:00:00Z")], t)
+
+    def test_la_hora_no_es_una_idea(self):
+        self.assertEqual(self.pedidos("/subir 3 19:00"), [([3], "2026-12-19T18:00:00Z")])
+
+    def test_lista_con_comas(self):
+        self.assertEqual(self.pedidos("/subir 1, 2 y 3 domingo 19h"), [([1, 2, 3], "2026-12-20T18:00:00Z")])
+
+    def test_dia_de_la_semana_que_no_cuadra(self):
+        from shorts import ordenes as o
+        with self.assertRaises(o.FechaMal) as c:
+            self.pedidos("/subir 192 martes 28 19:00")
+        self.assertIn("lunes", str(c.exception))

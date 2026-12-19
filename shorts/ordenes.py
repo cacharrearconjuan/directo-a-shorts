@@ -69,7 +69,9 @@ class FechaMal(ValueError):
 
 
 MESES = {"enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6, "julio": 7, "agosto": 8,
-         "septiembre": 9, "setiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12}
+         "septiembre": 9, "setiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12,
+         "ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8, "sep": 9, "sept": 9,
+         "oct": 10, "nov": 11, "dic": 12}
 
 
 def leer_cuando(texto, ahora=None, hora_defecto=(19, 0)):
@@ -82,8 +84,8 @@ def leer_cuando(texto, ahora=None, hora_defecto=(19, 0)):
     # 1) La fecha (y se quita del texto para que sus números no se tomen por la hora)
     dia, resto = None, t
     m = re.search(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b", resto)
-    m_mes = re.search(r"\b(\d{1,2})\s+de\s+(" + "|".join(MESES) + r")\b", resto)
-    m_el = re.search(r"\b(?:el|dia)\s+(\d{1,2})\b(?!\s*(?:[:.h]\d|h\b|horas?\b|/))", resto)
+    m_mes = re.search(r"\b(\d{1,2})\s+(?:de\s+)?(" + "|".join(sorted(MESES, key=len, reverse=True)) + r")\b\.?", resto)
+    m_el = re.search(r"\b(?:el|dia|" + "|".join(DIAS) + r")\s+(\d{1,2})\b(?!\s*(?:[:.h]\d|h\b|horas?\b|/))", resto)
     try:
         if m:
             anio = int(m.group(3)) if m.group(3) else None
@@ -103,7 +105,14 @@ def leer_cuando(texto, ahora=None, hora_defecto=(19, 0)):
             if dia is None:                                          # «el 3» escrito el 28: el mes que viene
                 mes, anio = (1, ahora.year + 1) if ahora.month == 12 else (ahora.month + 1, ahora.year)
                 dia = datetime(anio, mes, n).date()
+            dicho = next((d for d in DIAS if re.match(r"\b" + d + r"\b", m_el.group(0))), None)
+            if dicho and DIAS[dicho] != dia.weekday():           # «lunes 29» y el 29 es martes: mejor preguntar
+                real = next(d for d, k in DIAS.items() if k == dia.weekday())
+                raise FechaMal(f"el {n} es {real.replace('miercoles', 'miércoles').replace('sabado', 'sábado')}, "
+                               f"no {dicho.replace('miercoles', 'miércoles').replace('sabado', 'sábado')}")
             resto = resto[:m_el.start()] + " " + resto[m_el.end():]
+    except FechaMal:
+        raise
     except ValueError:
         raise FechaMal(f"fecha no válida: {texto!r}")
     # 2) La hora: «19:00», «19h», «19.30», «a las 7», «7 de la tarde»
@@ -150,9 +159,17 @@ def bonito(iso):
 
 # --- Órdenes ------------------------------------------------------------------------------
 
+_MES = (r"enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|"
+        r"ene|feb|mar|abr|may|jun|jul|ago|sept?|oct|nov|dic")
+# Un número es de idea si NO es parte de la fecha: ni hora («19:00», «19h», «19.30»), ni día del mes
+# («28/12», «28 diciembre», «28 de diciembre»)
+_NUM_IDEA = (r"(?<!\d)\d+(?!\d)(?!\s*(?:[:.h/]\s*\d|h\b|horas?\b|(?:de\s+)?(?:" + _MES + r")\b\.?))")
+
+
 def numeros(texto):
-    """«1 3, 5 y 7» → [1, 3, 5, 7] (solo los números que van al principio)."""
-    m = re.match(r"\s*((?:\d+\s*(?:,|y\b|e\b)?\s*)+)", texto)
+    """«1 3, 5 y 7» → [1, 3, 5, 7] (solo los números que van al principio y no son de la fecha:
+    en «192 28 diciembre 19:00» la idea es la 192 y el 28 es el día)."""
+    m = re.match(r"\s*((?:" + _NUM_IDEA + r"\s*(?:,|y\b|e\b)?\s*)+)", texto, re.I)
     return ([int(x) for x in re.findall(r"\d+", m.group(1))], texto[m.end():].strip()) if m else ([], texto.strip())
 
 
@@ -199,12 +216,18 @@ def interpretar(texto):
             if not titulo:
                 raise FechaMal("falta el título (ejemplo: /subir 4 sábado 19:00 título: Persigo a Halifax)")
         # También «/subir 3 4 domingo 19:00 y lunes 19:00»: varias fechas en el mismo orden que los números
-        trozos = []
+        trozos, sueltos = [], []
         for x in [x for x in re.split(r"[,;\n]", resto) if x.strip()]:
             nums, cuando = numeros(x)
+            if nums and not cuando.strip():         # «1, 2 y 3 domingo 19:00»: el 1 va con la fecha de después
+                sueltos += nums
+                continue
+            nums, sueltos = sueltos + nums, []
             partes = re.split(r"\s+y\s+(?=\d+\s+[^\d\s:./h])", cuando)   # «domingo 19:00 y 4 lunes 20:00»
             trozos.append(" ".join(map(str, nums)) + " " + partes[0])
             trozos += partes[1:]
+        if sueltos:                                 # sin fecha: luego se le pregunta cuándo
+            trozos.append(" ".join(map(str, sueltos)))
         for trozo in [t for t in trozos if t.strip()]:
             nums, cuando = numeros(trozo)
             if not nums:
