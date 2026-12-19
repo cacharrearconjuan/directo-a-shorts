@@ -2131,13 +2131,23 @@
    "youtube_largo": "vtWRY-Fb_0E"
   },
   "ytd-RC7-XlRIX98": {
-   "actualizado": "2026-12-19T16:20:55Z",
+   "actualizado": "2026-12-19T16:31:14Z",
    "creado": "2026-12-10T10:29:23Z",
-   "estado": "pedido",
+   "estado": "sin_momentos",
    "intentos": 0,
+   "momentos": [],
    "pedido_en": "2026-12-19T16:20:55Z",
+   "reserva": [],
    "segundos": 10607,
-   "titulo": "GTA 6 Modo Historia #16 | CAPITULO 3 | PS5"
+   "titulo": "GTA 6 Modo Historia #16 | CAPITULO 3 | PS5",
+   "yt_directo": "RC7-XlRIX98",
+   "yt_tramos": [
+    [
+     "RC7-XlRIX98",
+     0.0,
+     10607
+    ]
+   ]
   }
  }
 }
