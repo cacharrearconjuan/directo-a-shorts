@@ -663,17 +663,20 @@ def _rendimiento_semanal(e, ahora=None):
     for k, v in (e.get("vods") or {}).items():
         for i in v.get("ideas") or []:
             if i.get("youtube") and i.get("estado") in ("subida", "programada"):
-                ids[ordenes.canal_de(k)].append(i["youtube"])
+                # (con su fecha: estado.json se guarda por orden alfabético de clave, no por fecha)
+                ids[ordenes.canal_de(k)].append((str(i.get("publicar_en") or v.get("actualizado") or ""), i["youtube"]))
     accesos = {"directo": youtube.token_acceso if youtube.credenciales() else None,
                "principal": largos.acceso if largos.credenciales() else None}
-    rend, caduca = e.setdefault("rendimiento", {}), youtube.CADUCA_EN
+    rend, caduca, fallo = e.setdefault("rendimiento", {}), youtube.CADUCA_EN, False
     for canal, lista in ids.items():
         if not lista or not accesos[canal]:
             continue
+        recientes = list(dict.fromkeys(vid for _, vid in sorted(lista, reverse=True)))[:150]   # los más nuevos
         try:
-            datos = youtube.estadisticas(accesos[canal](), lista[-150:])
-        except Exception as ex:                     # sin visitas esta semana: no pasa nada
+            datos = youtube.estadisticas(accesos[canal](), recientes)
+        except Exception as ex:                     # se vuelve a probar en unas horas, no en una semana
             print(f"[rendimiento] {canal}: {type(ex).__name__}: {red.sin_urls(ex)}")
+            fallo = True
             continue
         medidos = []
         for x in datos:
@@ -681,11 +684,13 @@ def _rendimiento_semanal(e, ahora=None):
             if x["publico"] and f and timedelta(days=7) <= ahora - f <= timedelta(days=45):
                 medidos.append({"titulo": x["titulo"][:100], "visitas": x["visitas"]})
         medidos.sort(key=lambda x: -x["visitas"])
-        rend[canal] = {"fecha": est.iso(ahora), "medidos": len(medidos), "mejores": medidos[:5],
-                       "peores": medidos[-5:][::-1] if len(medidos) > 5 else []}
+        k = min(5, len(medidos) // 2)               # mejores y peores nunca se pisan (con 6, 3 y 3)
+        rend[canal] = {"fecha": est.iso(ahora), "medidos": len(medidos), "mejores": medidos[:k],
+                       "peores": medidos[-k:][::-1] if k else []}
         print(f"[rendimiento] {canal}: {len(medidos)} Shorts medidos")
     youtube.CADUCA_EN = caduca                      # (que la clave del principal no tape el aviso de caducidad)
-    lat["rendimiento"] = est.iso(ahora)
+    # Si YouTube no contestó, otra vez dentro de 6 horas (antes esperaba la semana entera; Gemini, 20-dic)
+    lat["rendimiento"] = est.iso(ahora - timedelta(days=7) + timedelta(hours=6) if fallo else ahora)
 
 
 def _latido(e):
@@ -889,6 +894,7 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print, ajustar=None
             est.guardar(e, ruta_estado)
             continue
         idea.update(youtube=vid, estado="programada" if idea.get("publicar_en") else "subida")
+        idea.pop("frenada_por", None)
         for k in ("error", "fallos", "reintentar_en", "subiendo_desde"):
             idea.pop(k, None)
         ordenes.apuntar_subida(e, idea)

@@ -308,6 +308,7 @@ def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=N
     contenido = [{"type": "text", "text": pregunta or PREGUNTA},
                  {"type": "image_url", "image_url": {"url": _jpg(img)}}]
     intentos, excluir = _intentos(conf)
+    ia._al_dia()                                    # (un trabajo que pasa de las 9:00 de España: cupos nuevos)
     if preferir:
         intentos.sort(key=lambda x: x[0] != preferir)
     caidos = caidos if caidos is not None else set()

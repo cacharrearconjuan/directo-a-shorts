@@ -989,7 +989,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
                                           f"/subir {n} {cuando_txt} igual")
                     continue
                 i.update(estado="en_cola", publicar_en=cuando)
-                for k in ("fallos", "reintentar_en", "error"):
+                for k in ("fallos", "reintentar_en", "error", "frenada_por"):
                     i.pop(k, None)
                 canal = " en Cacharrear con Juan 🔧" if canal_de_idea(e, i) == "principal" else ""
                 hechas.append(f"{n} ({bonito(cuando)}{canal}{movida})" + (" — coincide con otro, como pediste" if ya_sale else ""))
@@ -1036,6 +1036,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
             elif i.get("estado") in ("en_cola", "frenada"):
                 i["estado"] = "propuesta"
                 i.pop("publicar_en", None)
+                i.pop("frenada_por", None)
                 respuestas.append(f"↩️ La {n} «{i['titulo']}» sale de la cola; sigue en la lista por si la quieres luego.")
             else:
                 respuestas.append(f"ℹ️ La {n} no estaba en la cola.")

@@ -239,8 +239,8 @@
   },
   "juez": {
     "proveedores": [
-      "gemini-hydrogen",
       "gemini-38",
+      "gemini-hydrogen",
       "gemini-helium",
       "gemini",
       "gemini-36",

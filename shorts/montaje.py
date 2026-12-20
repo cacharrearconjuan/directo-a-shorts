@@ -68,8 +68,10 @@ def _eventos_palabras(palabras, duracion):
     grupos, ev = golpes(pal), []
     for k, g in enumerate(grupos):
         ini = g[0][0]
-        fin = min(duracion, g[-1][1] + 0.5, grupos[k + 1][0][0] if k + 1 < len(grupos) else duracion)
-        fin = max(fin, min(duracion, ini + 0.3))
+        siguiente = grupos[k + 1][0][0] if k + 1 < len(grupos) else duracion
+        fin = min(duracion, g[-1][1] + 0.5, siguiente)
+        # Como poco 0,3 s, pero nunca encima del golpe siguiente: dos eventos a la vez se apilan en pantalla
+        fin = min(siguiente, max(fin, min(duracion, ini + 0.3)))
         for j, (a, _, _) in enumerate(g):
             t0 = ini if j == 0 else a
             t1 = g[j + 1][0] if j + 1 < len(g) else fin
@@ -87,6 +89,9 @@ def ass(titulo, subtitulos, duracion, marca=MARCA, palabras=None, titulo_s=None,
     golpes de 2-4 palabras con la que se dice resaltada (más retención que bloques largos); si no, como siempre.
     `titulo_s`: el título solo los primeros segundos (si no, todo el clip)."""
     alto, y = juego(recorte)
+    # Sin la marca de arriba (canal principal), el título sube para no pisar la pantalla del tutorial aunque ocupe
+    # 3 o 4 líneas, más con el recorte, que la sube (Gemini, 20-dic). Con la marca, donde siempre
+    margen_titulo = 320 if marca else min(320, max(150, y - 340))
     cab = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {ANCHO}
@@ -97,7 +102,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Marca,DejaVu Sans,40,&H003C3CFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,2,0,1,3,0,8,60,60,250,1
-Style: Titulo,DejaVu Sans,70,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,6,2,8,70,70,320,1
+Style: Titulo,DejaVu Sans,70,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,6,2,8,70,70,{margen_titulo},1
 Style: Sub,DejaVu Sans,54,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,5,1,8,70,70,{y + alto + 36},1
 Style: Pal,DejaVu Sans,66,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,6,2,8,60,60,{y + alto + 40},1
 
@@ -108,8 +113,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     fin_t = _tiempo_ass(min(duracion, float(titulo_s))) if titulo_s and float(titulo_s) > 0 else fin
     ev = ([f"Dialogue: 0,{_tiempo_ass(0)},{fin},Marca,,0,0,0,,{marca}"] if marca else []) + \
          [f"Dialogue: 0,{_tiempo_ass(0)},{fin_t},Titulo,,0,0,0,,{escapar_ass(titulo)}"]
-    if palabras and len(palabras) >= 3:
-        return cab + "\n".join(ev + _eventos_palabras(palabras, duracion)) + "\n"
+    ev_pal = _eventos_palabras(palabras, duracion) if palabras and len(palabras) >= 3 else []
+    if ev_pal:                                      # (si no sale ninguno, los subtítulos de siempre)
+        return cab + "\n".join(ev + ev_pal) + "\n"
     for s in subtitulos:
         t0, t1 = max(0.0, s["t0"]), min(duracion, s["t1"])     # recortado al clip antes de mirar si dura poco
         if t1 - t0 < 0.4:

@@ -145,6 +145,11 @@ CONF["ignorar_inicio_s"] = 0      # los análisis de prueba son cortos
 CONF["duracion"] = {"min": 25, "max": 55, "contexto_s": 0}   # las pruebas viejas, con los límites de antes
 
 
+# El orden del juez con el que se escribieron las pruebas de la cascada (config.json puede cambiarlo)
+JUEZ_ORDEN = ["gemini-hydrogen", "gemini-38", "gemini-helium", "gemini", "gemini-36", "groq-directo", "freellm",
+              "gemini-lite"]
+
+
 def respuesta_ia(momentos):
     return resp(200, {"choices": [{"message": {"content": json.dumps({"momentos": momentos})}}]})
 
@@ -3241,7 +3246,7 @@ class TestGeminiPropio(ConRed):
         ctx = {}
         ia.pedir(CONF, "s", "c", ctx)                          # barrido y títulos: 3.5 Flash-Lite, delante de super-ia
         self.assertEqual(self.pedidos[-1][0], "gemini-3.5-flash-lite")
-        ia.pedir(CONF, "s", "c", ctx, orden=CONF["juez"]["proveedores"], max_tokens=2500)   # juez: Hydrogen
+        ia.pedir(CONF, "s", "c", ctx, orden=JUEZ_ORDEN, max_tokens=2500)   # juez: Hydrogen
         self.assertEqual(self.pedidos[-1], ("gemini-4-hydrogen", 16000))   # sin el tope de salida de Groq
         self.assertFalse(any(m in ("gemini-4-hydrogen", "gemini-3.8-flash") for m, _ in self.pedidos[:1]))
 
@@ -3250,7 +3255,7 @@ class TestGeminiPropio(ConRed):
         dia = (429, {"error": {"message": "Quota exceeded: GenerateRequestsPerDayPerProjectPerModel-FreeTier"}})
         self.rutas["generativelanguage"] = self._google({"gemini-4-hydrogen": cupo, "gemini-3.8-flash": dia})
         ctx = {}
-        ia.pedir(CONF, "s", "c", ctx, orden=CONF["juez"]["proveedores"])
+        ia.pedir(CONF, "s", "c", ctx, orden=JUEZ_ORDEN)
         modelos = [m for m, _ in self.pedidos]
         self.assertEqual(modelos, ["gemini-4-hydrogen", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-helium"])
         self.assertEqual(ctx["usados"], ["gemini-helium"])
@@ -3262,11 +3267,11 @@ class TestGeminiPropio(ConRed):
         self.assertNotIn("gemini-helium", ctx["caidos"])
         self.assertIn(20.0, self.esperas)                      # tras un 429, como poco 20 s (una vez)
         n = len(self.pedidos)
-        ia.pedir(CONF, "s", "c", ctx, orden=CONF["juez"]["proveedores"])
+        ia.pedir(CONF, "s", "c", ctx, orden=JUEZ_ORDEN)
         self.assertEqual([m for m, _ in self.pedidos[n:]], ["gemini-helium"])   # los apartados ya no se piden
         ia.GOOGLE["enfria"]["gemini-4-hydrogen"] = 0          # pasado el rato, Hydrogen vuelve
         n = len(self.pedidos)
-        ia.pedir(CONF, "s", "c", ctx, orden=CONF["juez"]["proveedores"])
+        ia.pedir(CONF, "s", "c", ctx, orden=JUEZ_ORDEN)
         self.assertEqual(self.pedidos[n][0], "gemini-4-hydrogen")
 
     def test_respaldos_de_la_cola_no_esperan_y_clave_mal_aparta_todos(self):
@@ -3276,7 +3281,7 @@ class TestGeminiPropio(ConRed):
         self.rutas["api.groq.com"] = resp(429, {"error": "cupo"})
         ctx = {}
         with self.assertRaises(ia.FalloIA):
-            ia.pedir(CONF, "s", "c", ctx, orden=CONF["juez"]["proveedores"])
+            ia.pedir(CONF, "s", "c", ctx, orden=JUEZ_ORDEN)
         self.assertEqual([m for m, _ in self.pedidos], ["gemini-4-hydrogen"])   # los otros 4 Gemini, ni se piden
         self.assertTrue({"gemini-lite", "gemini-38", "gemini-36"} <= ctx["caidos"])
         self.assertFalse([x for x in self.esperas if x >= 20])                    # Groq y freellm no esperan
@@ -3284,7 +3289,7 @@ class TestGeminiPropio(ConRed):
     def test_503_pasajero_no_lo_tumba(self):
         self.rutas["generativelanguage"] = self._google({"gemini-4-hydrogen": (503, {"error": {"status": "UNAVAILABLE"}})})
         ctx = {}
-        ia.pedir(CONF, "s", "c", ctx, orden=CONF["juez"]["proveedores"])
+        ia.pedir(CONF, "s", "c", ctx, orden=JUEZ_ORDEN)
         self.assertEqual(ctx["usados"], ["gemini-38"])
         self.assertNotIn("gemini-hydrogen", ctx.get("caidos", set()))
 
@@ -3671,6 +3676,8 @@ class TestRetencionYCuotas(ConRed):
             self.assertEqual(r["medidos"], 6)                  # ni el de 2 días ni el privado
             self.assertEqual(r["mejores"][0], {"titulo": "Truco 7", "visitas": 700})
             self.assertEqual(r["peores"][0]["titulo"], "Truco 2")
+            self.assertEqual(len(r["mejores"]) + len(r["peores"]), 6)   # con 6, 3 y 3: nunca el mismo en las dos
+            self.assertFalse({x["titulo"] for x in r["mejores"]} & {x["titulo"] for x in r["peores"]})
             g = ordenes.texto_gustos(e, canal="principal")
             self.assertIn("MEJOR han funcionado", g)
             self.assertNotIn("MEJOR", ordenes.texto_gustos(e, canal="directo"))
@@ -3696,6 +3703,120 @@ class TestRetencionYCuotas(ConRed):
         self.assertIn("📌 Comentario para fijar", enviados[0])
         self.assertIn("¿En qué versión tienes tu PS5?", enviados[0])
         self.assertIn("35 a 65 s", juez.CRITERIOS["principal"])
+
+
+class TestRevisionGeminiFinal(ConRed):
+    """Lo que vio Gemini al auditar 5559637 (20-dic)."""
+
+    def test_rendimiento_si_youtube_falla_reintenta_en_horas_y_coge_los_mas_nuevos(self):
+        from shorts import largos
+        ahora = est.fecha("2026-12-20T12:00:00Z")
+        ideas = [{"n": k, "youtube": f"Z{k:010d}" if k < 200 else f"A{k:010d}", "estado": "subida",
+                  "publicar_en": est.iso(ahora - timedelta(days=300 - k))} for k in range(1, 300)]
+        e = {"vods": {"yt:X": {"ideas": ideas}}}
+        pedidos = []
+
+        def falla(tok, ids):
+            pedidos.append(ids)
+            raise youtube.FalloYouTube("503")
+        with mock.patch.object(largos, "credenciales", lambda: {"x": 1}), mock.patch.object(largos, "acceso", lambda: "t"), \
+                mock.patch.object(youtube, "credenciales", lambda: None), mock.patch.object(youtube, "estadisticas", falla):
+            principal._rendimiento_semanal(e, ahora)
+            self.assertIn("A0000000299", pedidos[0])           # los más nuevos, no los primeros por orden alfabético
+            self.assertNotIn("Z0000000001", pedidos[0])
+            principal._rendimiento_semanal(e, ahora + timedelta(hours=7))   # a las 6 h vuelve a probar
+            self.assertEqual(len(pedidos), 2)
+
+    def test_golpes_que_no_se_pisan_y_respaldo(self):
+        pal = [(1.0, 1.0, "a,"), (1.05, 1.05, "b,"), (1.1, 1.1, "c."), (1.12, 1.4, "fin")]
+        ev = montaje._eventos_palabras(pal, 5.0)
+        tramos = sorted({(x.split(",")[1], x.split(",")[2]) for x in ev})
+        fines = {}
+        for x in ev:
+            t0, t1 = x.split(",")[1:3]
+            fines.setdefault(x.split(",,")[-1].replace("{\\c&H00FFFF&}", "").replace("{\\c&HFFFFFF&}", ""), []).append((t0, t1))
+        golpes = sorted((min(v)[0], max(v, key=lambda y: y[1])[1]) for v in fines.values())
+        for (a0, a1), (b0, _) in zip(golpes, golpes[1:]):
+            self.assertLessEqual(a1, b0)                         # un golpe acaba antes de que empiece el siguiente
+        fuera = montaje.ass("T", [{"t0": 0.0, "t1": 2.0, "texto": "Hola"}], 3.0, marca="",
+                            palabras=[(5.0, 5.5, "x"), (6.0, 6.5, "y"), (7.0, 7.5, "z")])
+        self.assertIn(",Sub,", fuera)                            # ninguna palabra dentro: los de siempre
+        self.assertTrue(tramos)
+
+    def test_titulo_mas_arriba_sin_marca(self):
+        alto, y = montaje.juego(0.08)
+        con = montaje.ass("T", [], 5.0)
+        sin = montaje.ass("T", [], 5.0, marca="", recorte=0.08)
+        self.assertIn(",70,70,320,1", con)
+        self.assertIn(f",70,70,{y - 340},1", sin)
+
+    def test_whisper_que_falla_no_deja_palabras_a_medias_y_lleva_la_pista(self):
+        import subprocess as sp
+        from shorts import largos
+        d = tempfile.mkdtemp()
+        video = os.path.join(d, "v.mp4")
+        sp.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=6",
+                "-c:a", "aac", video], check=True)
+        cuerpos = []
+
+        def groq(url, cab, cuerpo, metodo):
+            cuerpos.append(cuerpo)
+            if len(cuerpos) > 1:
+                return resp(400, {"error": "x"})
+            return resp(200, {"segments": [{"start": 0.0, "end": 2.0, "text": " Hola", "no_speech_prob": 0.0}],
+                              "words": [{"word": "Hola", "start": 0.1, "end": 0.6}]})
+        self.rutas["audio/transcriptions"] = groq
+        palabras = []
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": "gsk_prueba"}):
+            self.assertEqual(largos.transcribir(video, d, lambda *_: None, trozo_s=3, comprobar_voz=False,
+                                                palabras=palabras), [])
+        self.assertEqual(palabras, [])                           # el 2.º trozo falló: nada a medias
+        self.assertIn(b'name="prompt"\r\n\r\nPS5', cuerpos[0])
+        self.assertTrue(largos._es_la_pista("PS5, PKG, FPKG, DNS, payload."))
+        self.assertFalse(largos._es_la_pista("Instala el PKG desde el menú de la consola"))
+        shutil.rmtree(d, ignore_errors=True)
+
+    def test_montar_pide_las_palabras_aunque_haya_subtitulos_de_youtube(self):
+        from shorts import largos, fuente
+        d = tempfile.mkdtemp()
+        lista = os.path.join(d, "lista.m3u8")
+        with open(lista, "w") as f:
+            f.write("#EXTM3U\n#X-ORIGEN:57.000\n#EXT-X-VERSION:3\n")
+        vistos = []
+
+        def montar_trozos(lst, trozos, titulo, subs, archivo, registro, marca="", palabras_de=None, **_):
+            vistos.append((subs(58, 62), palabras_de(58, 62)))
+
+        def transcribir(l, c, r=print, palabras=None, **k):
+            palabras.extend([(1.5, 2.0, "hola"), (2.0, 2.5, "a"), (2.5, 3.0, "todos")])
+            return [(1.5, 3.0, "hola a todos")]
+        vtt = {"subtitulos": [{"t0": 58.2, "t1": 61.0, "texto": "Hola a todos de YouTube"}]}
+        with mock.patch.object(fuente, "proxy", lambda: "http://proxy"), \
+                mock.patch.object(fuente, "espejo", lambda *a, **k: lista), \
+                mock.patch.object(largos, "transcribir", transcribir), \
+                mock.patch.object(montaje, "montar_trozos", montar_trozos):
+            largos._montar_idea("VeoHzFHckiA", {"trozos": [[58, 62]], "titulo": "T"}, vtt, os.path.join(d, "s.mp4"),
+                                lambda *_: None, conf=CONF)
+        subs, pal = vistos[0]
+        self.assertEqual(subs[0]["texto"], "Hola a todos de YouTube")   # los de YouTube, de respaldo
+        self.assertEqual([w for _, _, w in pal], ["hola", "a", "todos"])  # y las palabras, de Whisper
+        shutil.rmtree(d, ignore_errors=True)
+
+    def test_sin_gemini_groq_hace_su_reintento(self):
+        esperas = []
+        r429 = resp(429, {"error": "cupo"})
+        n = [0]
+
+        def groq(url, cab, datos, metodo):
+            n[0] += 1
+            return r429 if n[0] == 1 else resp(200, {"model": "openai/gpt-oss-120b",
+                                                     "choices": [{"message": {"content": '{"ok": 1}'}}]})
+        self.rutas["api.groq.com"] = groq
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": "g", "GEMINI_API_KEY": "", "SUPER_IA_URL": ""}), \
+                mock.patch("time.sleep", esperas.append):
+            out = ia.pedir(CONF, "s", "c", {}, orden=JUEZ_ORDEN)
+        self.assertEqual(out, {"ok": 1})
+        self.assertEqual(n[0], 2)
 
 
 def largos_mod():

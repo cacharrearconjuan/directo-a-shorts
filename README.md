@@ -142,9 +142,10 @@ El flujo lleva además un `schedule` cada 30 min de respaldo.
 - `principal.titulo_s` (5): en los Shorts del canal principal, el título se ve solo los primeros segundos (0 =
   todo el clip). `principal.recorte_lateral` (0,08): se quita un 8 % de cada lado de la pantalla en los
   tutoriales para que los menús se lean mejor en el móvil (0 = sin recorte; como mucho 0,15).
-- Subtítulos palabra a palabra: cuando lo que se dice sale de Whisper (Groq), los Shorts del canal principal
-  llevan golpes de 2 a 4 palabras con la que se dice en amarillo; si no hay palabras (subtítulos de YouTube o
-  los directos, por OCR), como siempre.
+- Subtítulos palabra a palabra: al montar un Short del canal principal, Whisper (Groq, gratis) escucha el tramo
+  ya bajado aunque YouTube diera sus subtítulos, y salen golpes de 2 a 4 palabras con la que se dice en amarillo.
+  Si Whisper no responde (o en los directos, por OCR), como siempre. Whisper lleva una pista con el vocabulario
+  del canal (PS5, PKG, DNS…) para escribirlo bien.
 - Cupos de Gemini: los modelos que se quedan sin cupo del día se apuntan en `estado.json` (`cuota_gemini`, día
   de California: se reinicia a las 9:00 en España) y ningún trabajo los vuelve a pedir ese día.
 - Visitas reales: una vez por semana se miran (solo lectura) las visitas de los Shorts que ha subido el bot de

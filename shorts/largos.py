@@ -300,6 +300,17 @@ INVENTADAS = re.compile(r"amara\.org|subt[ií]tulos (?:realizados|hechos|por) |s
                         r"^\W*$", re.I)
 
 
+# Vocabulario del canal para que Whisper escriba bien los términos técnicos (Gemini, 20-dic). Si un trozo sin voz
+# devuelve la propia pista (Whisper a veces la repite en el silencio), se descarta como inventado
+PISTA_WHISPER = "PS5, PKG, FPKG, DNS, payload, exploit, Fire TV, Proxmox, Tailscale, Windows."
+
+
+def _es_la_pista(texto):
+    t = set(re.findall(r"\w+", texto.lower()))
+    pista = set(re.findall(r"\w+", PISTA_WHISPER.lower()))
+    return len(t) >= 3 and len(t & pista) >= max(3, int(len(t) * 0.6))
+
+
 class SinVoz(Exception):
     """El vídeo no tiene voz (solo música o silencio): los vídeos antiguos del canal eran así (el 19-dic, el
     del router de 2018 dio 146 palabras inventadas en 9 min)."""
@@ -361,10 +372,11 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True
     reales = [_duracion(x) for x in trozos]
     duraciones = [d or trozo_s for d in reales]     # (si ffprobe falla, los 20 min de antes, solo para colocar)
     inicios = [sum(duraciones[:k]) for k in range(len(trozos))]
-    frases = []
+    frases, sueltas_ok = [], []
     for k, archivo in enumerate(trozos):
         desde = inicios[k]
         cuerpo, tipo = _multipart([("model", "whisper-large-v3-turbo"), ("language", "es"), ("temperature", "0"),
+                                   ("prompt", PISTA_WHISPER),
                                    ("response_format", "verbose_json"), ("timestamp_granularities[]", "word"),
                                    ("timestamp_granularities[]", "segment")], archivo)
         for intento in range(3):
@@ -390,7 +402,8 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True
         validos = []
         for s in segmentos:
             texto = " ".join(str(s.get("text") or "").split())
-            if not texto or INVENTADAS.search(texto) or float(s.get("no_speech_prob") or 0) > 0.8:
+            if (not texto or INVENTADAS.search(texto) or float(s.get("no_speech_prob") or 0) > 0.8
+                    or _es_la_pista(texto)):
                 continue
             a_, b_ = float(s.get("start") or 0), float(s.get("end") or 0)
             validos.append((a_, b_))
@@ -402,15 +415,17 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True
                 except (TypeError, ValueError, AttributeError):
                     continue
                 if p_ and any(x - 0.3 <= a_ <= y + 0.3 for x, y in validos):
-                    palabras.append((round(desde + a_, 2), round(desde + max(a_, b_), 2), p_))
+                    sueltas_ok.append((round(desde + a_, 2), round(desde + max(a_, b_), 2), p_))
     hablado = sum(b - a for a, b, _ in frases)
-    palabras = sum(len(t.split()) for _, _, t in frases)
+    n_pal = sum(len(t.split()) for _, _, t in frases)
     minutos = max(0.1, sum(reales) / 60)           # lo medido: un fallo de ffprobe no inventa 20 min
-    registro(f"[largos] Whisper: {len(frases)} líneas, {palabras} palabras ({palabras / minutos:.0f} por minuto) en "
+    registro(f"[largos] Whisper: {len(frases)} líneas, {n_pal} palabras ({n_pal / minutos:.0f} por minuto) en "
              f"{hablado / 60:.1f} min hablados ({len(trozos)} trozo(s) de audio)"
              + (f"; empieza: «{' '.join(t for _, _, t in frases[:4])[:160]}»" if frases else ""))
-    if comprobar_voz and sum(reales) > 0 and minutos >= 1 and palabras / minutos < 30:   # quien explica dice 100-160 por minuto
-        raise SinVoz(f"{palabras} palabras en {minutos:.0f} min")
+    if comprobar_voz and sum(reales) > 0 and minutos >= 1 and n_pal / minutos < 30:   # quien explica dice 100-160 por minuto
+        raise SinVoz(f"{n_pal} palabras en {minutos:.0f} min")
+    if palabras is not None:                        # (solo si todo salió: si un trozo falla, la lista queda limpia)
+        palabras.extend(sueltas_ok)
     return frases
 
 
@@ -988,9 +1003,20 @@ def _montar_idea(yt_id, idea, analisis, archivo, registro=print, conf=None):
     carpeta = tempfile.mkdtemp(prefix="tramo_")
     try:                                            # (el tramo en 1080p y su audio se borran siempre)
         lista = fuente.espejo(yt_id, 0.0, carpeta, a - 3, b + 3, registro=registro)
+        if not (analisis or {}).get("palabras"):
+            # Lo que se dice, con Whisper del propio tramo ya bajado (unos 1-2 min de audio, gratis): da las palabras
+            # con su tiempo para los subtítulos palabra a palabra en todos los Shorts que se suben, aunque YouTube
+            # diera sus subtítulos (Gemini, 20-dic). Si Whisper no responde, se queda lo que había
+            try:
+                tramo = subtitulos_tramo(lista, carpeta, registro)
+            except Exception as ex:                 # nunca frena una subida
+                registro(f"[largos] Whisper del tramo: {type(ex).__name__}")
+                tramo = {}
+            if not (analisis or {}).get("subtitulos"):
+                analisis = tramo
+            elif tramo.get("palabras"):
+                analisis = dict(analisis, palabras=tramo["palabras"])
         if not (analisis or {}).get("subtitulos"):
-            analisis = subtitulos_tramo(lista, carpeta, registro)
-        if not analisis.get("subtitulos"):
             raise montaje.FalloMontaje("no tengo lo que se dice en ese trozo (ni la caché ni Whisper)")
         cp = (conf or {}).get("principal") or {}
         montaje.montar_trozos(lista, idea["trozos"], idea["titulo"],
@@ -1115,6 +1141,7 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
             est.guardar(e, ruta_estado)
             continue
         idea.update(youtube=vid, estado="programada" if idea.get("publicar_en") else "subida")
+        idea.pop("frenada_por", None)
         for k in ("error", "fallos", "reintentar_en", "subiendo_desde"):
             idea.pop(k, None)
         ordenes.apuntar_subida(e, idea)

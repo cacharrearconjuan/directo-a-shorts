@@ -287,6 +287,7 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
                  dict(p, max_tokens=min(int(p.get("max_tokens", max_tokens)), int(max_tokens))) for p in lista]
     if not lista:
         raise FalloIA("no hay ninguna IA configurada (SUPER_IA_URL/SUPER_IA_KEY o GROQ_API_KEY)")
+    primero = None                                  # el primero que se prueba de verdad (sin Gemini, Groq)
     for p in lista:
         nombre = p.get("nombre") or p["modelo"]
         if nombre in ctx.setdefault("caidos", set()):
@@ -298,6 +299,7 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
                 ctx["caidos"].add(nombre)
             motivos.append(f"{nombre}: sin cupo ahora")
             continue
+        primero = primero or nombre
         ultimo = ctx.setdefault("ultima", {}).get(p.get("cupo") or nombre)
         if google:
             google_turno(p["modelo"], p.get("separacion"))
@@ -314,7 +316,7 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
                 # del minuto lleno: se espera una vez en vez de pasar a otro modelo (lo propuso Gemini). Con
                 # Gemini, siempre: un reintento tras su pausa (solo el primero pedido o un Gemini propio: los
                 # respaldos de la cola pasan sin esperar, que si no Groq dormía 65 s; lo vio Gemini el 20-dic)
-                reintenta = google or (orden and nombre == orden[0])
+                reintenta = google or (orden and nombre == primero)
                 if not (reintenta and "429" in str(e)) or "del día" in str(e):
                     raise
                 # Tras un 429 el minuto ya está lleno: lo que pida Retry-After, entre 20 y 65 s
