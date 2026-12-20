@@ -142,12 +142,20 @@ PREGUNTA = ("Es una imagen con uno o varios fotogramas de un clip de una partida
 
 
 def _intentos(conf):
-    """(nombre, url, clave, modelo, lista_de_modelos) en orden: super-ia, Groq, OpenRouter."""
+    """(nombre, url, clave, modelo, lista_de_modelos) en orden: super-ia, Gemini (clave propia), Z.ai, Groq,
+    OpenRouter."""
     excluir = {x.lower() for x in (conf.get("vision") or {}).get("excluir_autores", ["google"])}
     out = []
     for p in conf["ia"]["proveedores"]:
         if p.get("pasarela") and p.get("vision") and ia._url(p) and ia._clave(p) and p in ia.proveedores(conf):
             out.append((p["nombre"], ia._url(p), ia._clave(p), p["vision"], None))
+    # Gemini con la clave propia de AI Studio: el respaldo bueno cuando super-ia no está (Z.ai da 429 a
+    # menudo y OpenRouter va a rachas). Es la única excepción a «nada de Google» (Juan, 20-dic)
+    for p in conf["ia"]["proveedores"]:
+        if p.get("permitir_google") and p.get("vision") and ia._url(p) and ia._clave(p):
+            out.append((p["nombre"], ia._url(p), ia._clave(p), p["vision"], None))
+            PERMITE_GOOGLE.add(p["nombre"])
+            SEPARACION[p["nombre"]] = float(p.get("separacion") or 0)
     zai = os.environ.get("ZAI_API_KEY", "").strip()
     if zai:                                         # GLM-4.6V Flash: gratis y ve imágenes (sin la LXC)
         for m in (conf.get("vision") or {}).get("modelos_zai", ["glm-4.6v-flash", "glm-4.1v-thinking-flash", "glm-4v-flash"]):
@@ -330,13 +338,28 @@ def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=N
     return None
 
 
+PERMITE_GOOGLE = set()                              # proveedores con permiso para responder con Gemini
+SEPARACION = {}                                     # segundos mínimos entre llamadas (Gemini Flash: ~5 por minuto)
+_ultima = {}
+
+
 def _probar_modelos(intentos, contenido, excluir, caidos, enfriar, pregunta, registro):
     for nombre, url, clave, modelo, lista in intentos:
         datos = {"model": modelo, "temperature": 0.2, "max_tokens": 1500,   # los que razonan necesitan margen
                  "messages": [{"role": "user", "content": contenido}]}
         if lista:
             datos["models"] = lista
+        if nombre in PERMITE_GOOGLE:
+            datos["max_tokens"] = 6000              # Gemini cuenta lo que razona dentro del tope
+        espera = SEPARACION.get(nombre, 0) - (time.time() - _ultima.get(nombre, 0))
+        if espera > 0:
+            time.sleep(espera)
+        _ultima[nombre] = time.time()
         r = red.pedir(url, datos=datos, cabeceras={"Authorization": "Bearer " + clave}, timeout=120, metodo="POST")
+        if r.status == 429 and ia.cupo_diario(r.texto):   # sin cupo hasta mañana: ni esperar ni insistir hoy
+            registro(f"[vision] {nombre}: sin cupo hasta mañana; no lo vuelvo a pedir en este trabajo")
+            caidos.add(nombre + "/" + modelo)
+            continue
         # 429 con código 1305 en Z.ai = ese modelo gratis está saturado: se pasa al siguiente sin esperar
         if r.status == 429 and not (nombre == "zai" and "1305" in r.texto):   # tope por minuto: esperar
             registro(f"[vision] {nombre}: cupo por minuto lleno; espero 40 s")
@@ -346,7 +369,8 @@ def _probar_modelos(intentos, contenido, excluir, caidos, enfriar, pregunta, reg
         try:
             j = r.json() if r.ok else None
             quien = str((j or {}).get("model") or r.cabecera("x-routed-via") or "")
-            if j and any(x in quien.lower() for x in excluir | ({"gemini", "gemma"} if "google" in excluir else set())):
+            if j and nombre not in PERMITE_GOOGLE and any(
+                    x in quien.lower() for x in excluir | ({"gemini", "gemma"} if "google" in excluir else set())):
                 raise ValueError("modelo excluido")
             msg = j["choices"][0]["message"] if j else {}
             texto = str(msg.get("content") or "")

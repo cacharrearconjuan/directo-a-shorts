@@ -328,7 +328,15 @@ def juzgar(conf, canal, candidatos, ctx, registro=print, que="", gustos=""):
             juzgar_tanda(tanda[:mitad])
             juzgar_tanda(tanda[mitad:])
 
-    for tanda in tandas(fichas, sistema, int(cj.get("tokens_entrada", 4800))):
+    # Con Gemini Flash primero (mucho más contexto que los 8.000 tokens por minuto de Groq), todos en una sola
+    # llamada; si Gemini no está o ya se quedó sin cupo, en tandas para Groq. Si la llamada grande falla y pasa
+    # a Groq, juzgar_tanda la parte en dos hasta que quepa (Juan, 20-dic)
+    todos = (conf.get("ia") or {}).get("proveedores") or []
+    listos = ({p.get("nombre") for p in ia.proveedores(conf)} if todos else set()) - set(ctx.get("caidos") or ())
+    grande = bool(orden) and orden[0] in listos and any(
+        p.get("nombre") == orden[0] and p.get("sin_tope_salida") for p in todos)
+    presupuesto = int(cj.get("tokens_entrada_gemini", 60000) if grande else cj.get("tokens_entrada", 4800))
+    for tanda in tandas(fichas, sistema, presupuesto):
         juzgar_tanda(tanda)
     resolver_repetidos(veredictos, candidatos, canal)
     for k, c in enumerate(candidatos, 1):

@@ -121,6 +121,11 @@ def modelos_gratis(p, n=3):
     return ids
 
 
+def cupo_diario(texto):
+    """¿El 429 dice que se acabó el cupo del día (y no el del minuto)? Google lo pone como «…PerDay…»."""
+    return bool(re.search(r"per ?day|daily|por d[ií]a", str(texto or ""), re.I))
+
+
 def _llamar(p, sistema, contenido):
     datos = {"model": p["modelo"], "temperature": 0.3, "max_tokens": p.get("max_tokens", 4000),
              "messages": [{"role": "system", "content": sistema}, {"role": "user", "content": contenido}]}
@@ -142,7 +147,10 @@ def _llamar(p, sistema, contenido):
     if r.status in (401, 403):
         raise FalloIA(f"clave rechazada (HTTP {r.status})")
     if r.status == 429:
-        raise FalloIA("cupo agotado (429)")
+        # Gemini gratis tiene tope por día (unas 20 peticiones en Flash): si es ese, no se insiste hasta mañana
+        raise FalloIA("cupo del día agotado (429)" if cupo_diario(r.texto) else "cupo agotado (429)")
+    if r.status == 404:
+        raise FalloIA("modelo no disponible (HTTP 404)")
     if not r.ok:
         raise FalloIA(f"HTTP {r.status}")
     try:
@@ -152,8 +160,9 @@ def _llamar(p, sistema, contenido):
         raise FalloIA("respuesta con formato raro")
     # Nada de Google en ningún proveedor (también en las pasarelas como freellm, que pueden repartir a
     # cualquier modelo): por el autor, por el nombre y por la cabecera x-routed-via, como ya hace la visión.
-    # Antes solo se miraba en los que tenían «excluir_autores» (Antigravity y Gemini, 20-dic)
-    excluir = {x.lower() for x in p.get("excluir_autores") or ["google"]}
+    # Antes solo se miraba en los que tenían «excluir_autores» (Antigravity y Gemini, 20-dic). La única
+    # excepción es la clave propia de Google AI Studio («permitir_google»), por decisión de Juan del 20-dic
+    excluir = set() if p.get("permitir_google") else {x.lower() for x in p.get("excluir_autores") or ["google"]}
     quien = f"{j.get('model') or ''} {r.cabecera('x-routed-via') or ''}".lower()
     if (_autor(j.get("model")) in excluir
             or any(x in quien for x in excluir | ({"gemini", "gemma"} if "google" in excluir else set()))):
@@ -179,10 +188,14 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
     proveedor que van primero (el juez quiere siempre el mismo modelo, para que las notas se comparen)."""
     motivos = []
     lista = proveedores(conf)
+    # Los de «solo_si_se_pide» (Gemini Flash: unas 20 peticiones al día) solo entran donde se piden por
+    # nombre (el juez); nunca en el barrido de tramos ni en los títulos
+    lista = [p for p in lista if not p.get("solo_si_se_pide") or (orden and p.get("nombre") in orden)]
     if orden:
         lista = sorted(lista, key=lambda p: orden.index(p.get("nombre")) if p.get("nombre") in orden else len(orden))
-    if max_tokens:
-        lista = [dict(p, max_tokens=min(int(p.get("max_tokens", max_tokens)), int(max_tokens))) for p in lista]
+    if max_tokens:                                  # (el tope es por el cupo de Groq; los que razonan con un
+        lista = [p if p.get("sin_tope_salida") else  # cupo grande, como Gemini, se quedan el suyo)
+                 dict(p, max_tokens=min(int(p.get("max_tokens", max_tokens)), int(max_tokens))) for p in lista]
     if not lista:
         raise FalloIA("no hay ninguna IA configurada (SUPER_IA_URL/SUPER_IA_KEY o GROQ_API_KEY)")
     for p in lista:
@@ -201,7 +214,7 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
             except FalloIA as e:
                 # El proveedor que se pide expresamente (el juez, para que las notas se comparen) con el cupo
                 # del minuto lleno: se espera una vez en vez de pasar a otro modelo (lo propuso Gemini)
-                if not (orden and nombre in orden and "429" in str(e)):
+                if not (orden and nombre in orden and "429" in str(e)) or "del día" in str(e):
                     raise
                 espera = min(65.0, float(p.get("separacion") or 30))
                 print(f"[ia] {nombre}: cupo del minuto lleno; espero {espera:.0f} s y lo intento otra vez")
@@ -222,8 +235,9 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
             # pasarela (LXC de super-ia apagada) se da por caída al primer fallo de red, para no
             # esperar su tiempo máximo en cada tramo; los demás, al segundo seguido.
             clave_mal = str(e).startswith("clave rechazada")
-            if clave_mal or (red_caida and (p.get("pasarela") or fallos[nombre] >= 2)) \
-                    or str(e).startswith("no hay modelos gratis"):
+            # Sin cupo hasta mañana o sin ese modelo: no se vuelve a pedir en esta ejecución
+            sin_remedio = str(e).startswith(("no hay modelos gratis", "cupo del día", "modelo no disponible"))
+            if clave_mal or (red_caida and (p.get("pasarela") or fallos[nombre] >= 2)) or sin_remedio:
                 ctx["caidos"].add(nombre)
                 if p.get("pasarela") and (red_caida or clave_mal):      # misma LXC y misma clave
                     ctx["caidos"].update(x.get("nombre") for x in lista if x.get("pasarela"))

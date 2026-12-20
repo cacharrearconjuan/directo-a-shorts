@@ -47,6 +47,17 @@
         "vision": "freellm"
       },
       {
+        "nombre": "gemini-lite",
+        "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "key_env": "GEMINI_API_KEY",
+        "modelo": "gemini-3.5-flash-lite",
+        "timeout": 120,
+        "max_tokens": 6000,
+        "separacion": 4,
+        "cupo": "gemini-lite",
+        "permitir_google": true
+      },
+      {
         "nombre": "groq-directo",
         "url": "https://api.groq.com/openai/v1",
         "key_env": "GROQ_API_KEY",
@@ -95,6 +106,20 @@
           "mistralai",
           "nvidia"
         ]
+      },
+      {
+        "nombre": "gemini",
+        "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "key_env": "GEMINI_API_KEY",
+        "modelo": "gemini-3-flash-preview",
+        "timeout": 150,
+        "max_tokens": 16000,
+        "sin_tope_salida": true,
+        "separacion": 13,
+        "cupo": "gemini-flash",
+        "permitir_google": true,
+        "solo_si_se_pide": true,
+        "vision": "gemini-3-flash-preview"
       }
     ]
   },
@@ -125,6 +150,7 @@
     "ventana_s": 480,
     "candidatos_por_trozo": 4,
     "proveedores": [
+      "gemini-lite",
       "groq-directo"
     ]
   },
@@ -135,6 +161,7 @@
   },
   "juez": {
     "proveedores": [
+      "gemini",
       "groq-directo"
     ],
     "umbral": 7,
@@ -142,6 +169,7 @@
     "revisar_directo": 12,
     "max_fallos_directo": 2,
     "tokens_entrada": 4800,
-    "tokens_respuesta": 2500
+    "tokens_respuesta": 2500,
+    "tokens_entrada_gemini": 60000
   }
 }
