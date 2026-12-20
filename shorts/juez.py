@@ -149,6 +149,8 @@ def ficha(k, c):
         lineas.append("La imagen acompaña a lo que se dice: " + ("sí" if c["se_ve_lo_que_explica"] else "no"))
     if c.get("dicho"):
         lineas.append("Se dice: " + _corto(c["dicho"]))
+    if c.get("voz"):
+        lineas.append("Se oye (Juan y el juego, transcrito): " + _corto(c["voz"], 500, 320, 160))
     if c.get("despues"):
         lineas.append("Después del corte (por si se corta a medias): " + _corto(c["despues"], 300, 300, 0))
     lineas.append("Título propuesto: " + str(c.get("titulo") or "")[:95])

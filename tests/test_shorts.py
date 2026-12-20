@@ -3137,5 +3137,49 @@ class TestCerosCortesAMedias(unittest.TestCase):
         self.assertEqual(c["juez"]["alargar_fin_s"], 8)
 
 
+class TestVozYChat(ConRed):
+    """Whisper en los candidatos de los directos y chat de Twitch (Gemini, 20-dic)."""
+
+    def test_oir_candidatos_con_tope_y_sin_rachas(self):
+        cs = [{"inicio": 0, "fin": 50}, {"inicio": 100, "fin": 150, "tipo": "racha"}, {"inicio": 200, "fin": 250},
+              {"inicio": 300, "fin": 350}]
+        oidos = []
+
+        def oir(a, b):
+            oidos.append(a)
+            return "  ¡Mira el tigre!   " if a == 0 else ""
+        conf = dict(CONF, voz={"max_segundos": 120, "separacion_s": 0})
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": "g"}):
+            self.assertEqual(seleccion.oir_candidatos(cs, oir, conf, lambda *_: None), 1)
+        self.assertEqual(oidos, [0, 200])                   # la racha no; el cuarto ya pasa del tope
+        self.assertEqual(cs[0]["voz"], "¡Mira el tigre!")
+        self.assertNotIn("voz", cs[2])
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": ""}):
+            self.assertEqual(seleccion.oir_candidatos(cs, oir, conf, lambda *_: None), 0)
+        from shorts import juez
+        self.assertIn("Se oye", juez.ficha(1, cs[0]))
+
+    def test_chat_vod_pagina_y_cuenta(self):
+        paginas = [
+            [{"data": {"video": {"comments": {"edges": [
+                {"cursor": "c1", "node": {"contentOffsetSeconds": 10, "message": {"fragments": [{"text": "jajaja"}]}}},
+                {"cursor": "c2", "node": {"contentOffsetSeconds": 12, "message": {"fragments": [{"text": "F"}]}}}],
+                "pageInfo": {"hasNextPage": True}}}}}],
+            [{"data": {"video": {"comments": {"edges": [
+                {"cursor": "c3", "node": {"contentOffsetSeconds": 30, "message": {"fragments": [{"text": "wtf"}]}}}],
+                "pageInfo": {"hasNextPage": False}}}}}]]
+        cursores = []
+
+        def gql(url, cab, datos, metodo):
+            cursores.append(json.loads(datos)[0]["variables"].get("cursor"))
+            return resp(200, paginas[len(cursores) - 1])
+        self.rutas["gql.twitch.tv"] = gql
+        self.assertEqual(twitch.chat_vod("123"), [(10, "jajaja"), (12, "F"), (30, "wtf")])
+        self.assertEqual(cursores, [None, "c2"])
+        self.rutas["gql.twitch.tv"] = resp(200, [{"errors": [{"message": "failed integrity check"}]}])
+        with self.assertRaises(twitch.FalloTwitch):
+            twitch.chat_vod("123")
+
+
 if __name__ == "__main__":
     unittest.main()

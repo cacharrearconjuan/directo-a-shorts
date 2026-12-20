@@ -599,6 +599,8 @@ def poner_titulo(m, analisis, conf, ctx, registro=print, etiqueta=""):
                                     "subtítulos lo digan con esas palabras; habla de la misión, del reto o de "
                                     "la tensión)"),
              "Subtítulos: " + (" / ".join(frases)[:1200] or "(ninguno)"),
+             ("Se oye (Juan y el juego, transcrito; la imagen manda sobre lo que pasa, esto da la reacción): "
+              + m["voz"][:600]) if m.get("voz") else "",
              _personajes_del_tramo(conf, frases)]
     try:
         out = ia.pedir(conf, TITULAR, "\n".join(x for x in datos if x), ctx)
@@ -624,6 +626,33 @@ def titular(m, analisis, conf, ctx, fotograma, registro=print, etiqueta="", vuel
     if not mirar_clip(m, analisis, conf, ctx, fotograma, registro, vueltas):
         return False
     return poner_titulo(m, analisis, conf, ctx, registro, etiqueta)
+
+
+def oir_candidatos(candidatos, oir, conf, registro=print):
+    """«voz» de cada candidato: lo que se oye en el clip (Juan y el juego), con Whisper, para que el juez y el
+    título distingan un momento único (una risa, un susto, «¡mira el tigre!») de un tiroteo cualquiera. Con un
+    tope de audio por directo y una pausa entre clips (Groq gratis: 20 peticiones por minuto). Sin clave o si
+    falla, sigue igual (Gemini, 20-dic)."""
+    import os  # noqa: WPS433
+    import time  # noqa: WPS433
+    cv = conf.get("voz") or {}
+    if not oir or not os.environ.get("GROQ_API_KEY", "").strip() or cv.get("activa") is False:
+        return 0
+    usado, oidos = 0.0, 0
+    for k, c in enumerate(candidatos):
+        if c.get("tipo") == "racha":
+            continue
+        dur = c["fin"] - c["inicio"]
+        if usado + dur > cv.get("max_segundos", 720):
+            break
+        if k:
+            time.sleep(cv.get("separacion_s", 3.5))
+        texto = " ".join(str(oir(c["inicio"], c["fin"]) or "").split())
+        usado += dur
+        if texto:
+            c["voz"], oidos = texto[:1500], oidos + 1
+    registro(f"[voz] {oidos} de {len(candidatos)} candidatos con lo que se oye ({usado / 60:.0f} min de audio)")
+    return oidos
 
 
 def _rescatar_finales(a_juzgar, analisis, conf, ctx, fotograma, registro=print, gustos="", maximo=2):
@@ -700,6 +729,10 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
     for c in sin_accion:
         registro(f"[vision] {hms(c['inicio'])} fuera: casi no hay acción ({c['accion']}/10)")
     a_juzgar = [c for c in revisar if all(c is not x for x in sin_accion)]
+    try:
+        oir_candidatos(a_juzgar, getattr(fotograma, "oir", None), conf, registro)
+    except Exception as e:  # lo que se oye es una ayuda: nunca frena la elección
+        registro(f"[voz] sin lo que se oye ({type(e).__name__})")
 
     def titulos(elegidos):
         for c in elegidos:
@@ -721,11 +754,13 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
                                                    max_fallos=int(cj.get("max_fallos_directo", 2)))
         titulos(elegidos)
         registro(f"[juez] elegidos {len(elegidos)} de {len(a_juzgar)} juzgados" + (" (flojos)" if flojas else ""))
-        for c in revisar:                           # los subtítulos ya no hacen falta: que no engorden el estado
+        for c in revisar:                           # los subtítulos y la voz ya no hacen falta: fuera del estado
             c.pop("dicho", None)
+            c.pop("voz", None)
         return elegidos, resto + orden[len(revisar):]
     for c in revisar:
         c.pop("dicho", None)
+        c.pop("voz", None)
     elegidos, resto = [], []
     for c in orden:
         libre = all(c["fin"] + separacion <= e["inicio"] or e["fin"] + separacion <= c["inicio"] for e in elegidos)

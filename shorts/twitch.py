@@ -95,6 +95,44 @@ def vod(vod_id):
             "juego": ((nodo.get("game") or {}).get("name") or "").strip()}
 
 
+COMENTARIOS = "b70a3591ff0f4e0313d126c6a1502d79a1c02baebb288227c582044aa76adf6a"   # VideoCommentsByOffsetOrCursor
+
+
+def chat_vod(vod_id, timeout_total=90, max_paginas=400):
+    """[(segundo, texto)] del chat repetido de un VOD (lo mismo que enseña la web al verlo), con la consulta
+    guardada de la web, página a página y con un tope de tiempo. Lanza FalloTwitch si Twitch no lo da (pide
+    a veces una comprobación de integridad que fuera del navegador no se puede pasar). Los textos solo se
+    cuentan: no se guardan ni salen en el registro."""
+    if not str(vod_id).isdigit():
+        raise FalloTwitch("id de VOD no válido")
+    out, cursor, t_fin = [], None, time.time() + timeout_total
+    for _ in range(max_paginas):
+        variables = {"videoID": str(vod_id), **({"cursor": cursor} if cursor else {"contentOffsetSeconds": 0})}
+        cuerpo = [{"operationName": "VideoCommentsByOffsetOrCursor", "variables": variables,
+                   "extensions": {"persistedQuery": {"version": 1, "sha256Hash": COMENTARIOS}}}]
+        r = red.pedir(GQL, cabeceras={"Client-Id": CLIENT_ID, "Content-Type": "text/plain;charset=UTF-8"},
+                      datos=json.dumps(cuerpo).encode(), metodo="POST", timeout=20)
+        if not r.ok:
+            raise FalloTwitch(f"chat: {r.error or r.status}")
+        try:
+            j = r.json()
+            j = j[0] if isinstance(j, list) else j
+        except (ValueError, IndexError):
+            raise FalloTwitch("chat: respuesta sin JSON")
+        if j.get("errors"):
+            raise FalloTwitch("chat: " + "; ".join(str(e.get("message"))[:80] for e in j["errors"][:2]))
+        com = (((j.get("data") or {}).get("video") or {}).get("comments")) or {}
+        aristas = com.get("edges") or []
+        for a in aristas:
+            n = a.get("node") or {}
+            texto = "".join(str(f.get("text") or "") for f in ((n.get("message") or {}).get("fragments") or []))
+            out.append((int(n.get("contentOffsetSeconds") or 0), texto))
+        cursor = aristas[-1].get("cursor") if aristas else None
+        if not (com.get("pageInfo") or {}).get("hasNextPage") or not cursor or time.time() > t_fin:
+            break
+    return out
+
+
 def terminado(vod, info, margen_min=10, espera_min=15, ahora=None):
     """Un VOD está terminado si acabó hace al menos `espera_min` minutos (por si se cortó la
     conexión y el directo sigue en el mismo VOD) y el canal no está en directo con esa misma

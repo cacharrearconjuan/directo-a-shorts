@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from datetime import timedelta
 
 from . import estado as est
@@ -948,18 +949,45 @@ def texto_sin_momentos(vod, informe):
 
 
 def _fotogramas(conf, vod, v):
-    """Función t -> fotograma del directo (para mirar la imagen antes de poner título)."""
+    """Función t -> fotograma del directo (para mirar la imagen antes de poner título). Lleva `foto.oir(a, b)`:
+    lo que se oye entre a y b, con Whisper (Groq, gratis), o "" si no se puede."""
     urls = {}
+
+    def cargar():
+        if "lista" not in urls:                     # la lista se lee una vez, no en cada fotograma
+            urls.update(fuente.urls(conf, vod, v))
+            urls["lista"] = hls.cargar(urls["video"])
 
     def foto(t):
         try:
             from . import vision  # noqa: WPS433
-            if "lista" not in urls:                 # la lista se lee una vez, no en cada fotograma
-                urls.update(fuente.urls(conf, vod, v))
-                urls["lista"] = hls.cargar(urls["video"])
+            cargar()
             return vision.fotograma(urls["lista"], t)
         except Exception:  # sin red, sin cv2…: se titula sin imagen
             return None
+
+    def oir(a, b):
+        # La voz de Juan (y la del juego) del clip: el juez y el título oyen sus risas, sustos y comentarios.
+        # Solo el audio de ese trozo, en MP3 mono de 32 kbit/s (Gemini, 20-dic). Nunca frena nada
+        carpeta = tempfile.mkdtemp(prefix="voz_")
+        try:
+            cargar()
+            if "lista_audio" not in urls:
+                urls["lista_audio"] = hls.cargar(urls.get("audio") or urls["video"])
+            ruta, mp3 = os.path.join(carpeta, "a.m3u8"), os.path.join(carpeta, "clip.mp3")
+            base = urls["lista_audio"].escribir(a, b + 1, ruta)
+            p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *hls.ENTRADA,
+                                "-i", ruta, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", mp3],
+                               capture_output=True, text=True, timeout=300)
+            if p.returncode or not os.path.exists(mp3):
+                return ""
+            frases = largos.transcribir(mp3, carpeta, lambda *_: None, comprobar_voz=False)
+            return " ".join(t for t0, t1, t in frases if t1 > a - base and t0 < b - base)
+        except Exception:  # sin Whisper, el juez juzga como antes
+            return ""
+        finally:
+            shutil.rmtree(carpeta, ignore_errors=True)
+    foto.oir = oir
     return foto
 
 
@@ -1424,6 +1452,13 @@ def diagnostico(conf):
         return (f"vídeo {st.get('width')}x{st.get('height')}; audio {'aparte' if u['audio'] != u['video'] else 'junto'}; "
                 f"{len(lista.segmentos)} segmentos ({lista.duracion / 60:.0f} min); la emisión empieza en {inicio} s")
     ok &= _probar("Twitch (lectura del VOD)", lectura)
+
+    def chat():                                     # solo números: el registro es público
+        mensajes = twitch.chat_vod(info["vods"][0]["id"], timeout_total=40)
+        if not mensajes:
+            return "Twitch responde, pero sin mensajes en ese VOD"
+        return (f"{len(mensajes)} mensajes leídos (del segundo {mensajes[0][0]} al {mensajes[-1][0]}) del último VOD")
+    _probar("Twitch (chat del VOD)", chat)          # informativo: sin chat todo sigue igual
 
     def herramientas():
         ff = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout.split("\n")[0][:40]
