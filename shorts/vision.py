@@ -149,6 +149,7 @@ def _intentos(conf):
     # Primero Gemini con la clave propia de AI Studio, por «vision_prioridad» (Flash-Lite: 15 por minuto y 500 al
     # día cada uno; luego Flash): la única excepción a «nada de Google» (Juan, 20-dic). Detrás, super-ia,
     # Z.ai, Groq y OpenRouter
+    PERMITE_GOOGLE.clear()                          # (se rellena de nuevo cada vez: nada de una llamada anterior)
     propios = [p for p in conf["ia"]["proveedores"]
                if p.get("permitir_google") and p.get("vision") and ia._url(p) and ia._clave(p)]
     for p in sorted(propios, key=lambda p: p.get("vision_prioridad", 99)):
@@ -364,7 +365,13 @@ def _probar_modelos(intentos, contenido, excluir, caidos, enfriar, pregunta, reg
             continue
         # 429 con código 1305 en Z.ai = ese modelo gratis está saturado: se pasa al siguiente sin esperar
         if r.status == 429 and not (nombre == "zai" and "1305" in r.texto):   # tope por minuto: esperar
-            espera = SEPARACION.get(nombre) or 40   # (Gemini: su pausa de 5 o 13 s)
+            espera = 40.0
+            if nombre in PERMITE_GOOGLE:            # Gemini: lo que diga Retry-After, entre 20 y 65 s
+                try:
+                    espera = float(r.cabecera("retry-after") or 0)
+                except ValueError:
+                    espera = 0.0
+                espera = min(65.0, max(20.0, espera, SEPARACION.get(nombre, 0)))
             registro(f"[vision] {nombre}: cupo por minuto lleno; espero {espera:.0f} s")
             time.sleep(espera)
             _ultima[nombre] = time.time()

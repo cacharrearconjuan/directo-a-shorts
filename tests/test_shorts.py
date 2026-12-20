@@ -3237,10 +3237,22 @@ class TestGeminiPropio(ConRed):
         self.assertEqual(ctx["usados"], ["gemini-helium"])
         self.assertTrue({"gemini-hydrogen", "gemini-38"} <= ctx["caidos"])
         self.assertNotIn("gemini-helium", ctx["caidos"])
-        self.assertIn(13.0, self.esperas)                      # la pausa de su cupo por minuto, una vez
+        self.assertIn(20.0, self.esperas)                      # tras un 429, como poco 20 s (una vez)
         n = len(self.pedidos)
         ia.pedir(CONF, "s", "c", ctx, orden=CONF["juez"]["proveedores"])
         self.assertEqual([m for m, _ in self.pedidos[n:]], ["gemini-helium"])   # los gastados ya no se piden
+
+    def test_respaldos_de_la_cola_no_esperan_y_clave_mal_aparta_todos(self):
+        self.rutas["generativelanguage"] = self._google({m: (401, {"error": {"message": "API key not valid"}}) for m in
+                                                        ("gemini-4-hydrogen",)})
+        self.rutas["super-ia.example"] = resp(429, {"error": "cupo"})
+        self.rutas["api.groq.com"] = resp(429, {"error": "cupo"})
+        ctx = {}
+        with self.assertRaises(ia.FalloIA):
+            ia.pedir(CONF, "s", "c", ctx, orden=CONF["juez"]["proveedores"])
+        self.assertEqual([m for m, _ in self.pedidos], ["gemini-4-hydrogen"])   # los otros 4 Gemini, ni se piden
+        self.assertTrue({"gemini-lite", "gemini-38", "gemini-36"} <= ctx["caidos"])
+        self.assertFalse([x for x in self.esperas if x >= 20])                    # Groq y freellm no esperan
 
     def test_503_pasajero_no_lo_tumba(self):
         self.rutas["generativelanguage"] = self._google({"gemini-4-hydrogen": (503, {"error": {"status": "UNAVAILABLE"}})})

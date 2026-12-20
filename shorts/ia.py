@@ -216,10 +216,14 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
                 # del minuto lleno: se espera una vez en vez de pasar a otro modelo (lo propuso Gemini). Con
                 # Gemini, siempre: un reintento tras su pausa y, si vuelve el 429, ese modelo se da por gastado
                 # (cada modelo tiene su cupo: los demás siguen)
-                reintenta = (orden and nombre in orden) or p.get("permitir_google")
+                # (solo el primero pedido o un Gemini propio: los respaldos de la cola pasan sin esperar, que
+                # si no Groq dormía 65 s y repetía la misma tanda que no le cabe; lo vio Gemini el 20-dic)
+                reintenta = p.get("permitir_google") or (orden and nombre == orden[0])
                 if not (reintenta and "429" in str(e)) or "del día" in str(e):
                     raise
-                espera = min(65.0, float(p.get("separacion") or 30))
+                # Tras un 429 el minuto ya está lleno: como poco 20 s (la pausa de 5 s de Flash-Lite es para ir a
+                # buen ritmo, no para recuperarse), y si no, un modelo de 500 al día se daría por gastado
+                espera = min(65.0, max(20.0, float(p.get("separacion") or 30)))
                 print(f"[ia] {nombre}: cupo del minuto lleno; espero {espera:.0f} s y lo intento otra vez")
                 time.sleep(espera)
                 ctx["ultima"][p.get("cupo") or nombre] = time.time()
@@ -245,4 +249,7 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
                 ctx["caidos"].add(nombre)
                 if p.get("pasarela") and (red_caida or clave_mal):      # misma LXC y misma clave
                     ctx["caidos"].update(x.get("nombre") for x in lista if x.get("pasarela"))
+                if p.get("permitir_google") and clave_mal:              # la misma clave de AI Studio
+                    ctx["caidos"].update(x.get("nombre") for x in conf["ia"]["proveedores"]
+                                         if x.get("permitir_google"))
     raise FalloIA("; ".join(motivos))
