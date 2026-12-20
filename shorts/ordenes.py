@@ -208,7 +208,7 @@ def leer_cuando(texto, ahora=None, hora_defecto=(19, 0)):
         dia = ahora.date()
         sin_franja = re.sub(r"\b(?:por|de|esta)\s+la\s+manana\b|\besta\s+manana\b", " ", resto)
         if "pasado manana" in sin_franja:
-            dia = dia + timedelta(days=2)
+            dia = dia + timedelta(days=1 if ahora.hour < 6 else 2)   # de madrugada, como «mañana»
         elif re.search(r"\bmanana\b", sin_franja):
             # De madrugada (antes de las 6 en España), «mañana» es el día que empieza al levantarse: hoy
             dia = dia + timedelta(days=0 if ahora.hour < 6 else 1)
@@ -455,7 +455,8 @@ def _administradores(chat):
         j = {}
     if not j.get("ok"):
         raise RuntimeError(f"no pude comprobar los administradores del grupo ({r.status}); lo leo en la siguiente ronda")
-    return {str((m.get("user") or {}).get("id")) for m in j.get("result") or []}
+    # (sin «None»: un mensaje sin remitente no debe coincidir con una entrada sin id)
+    return {str(uid) for m in j.get("result") or [] if (uid := (m.get("user") or {}).get("id")) is not None}
 
 
 def mensajes_nuevos(offset):
@@ -951,7 +952,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
                 if i.get("estado") in ("subida", "programada"):
                     respuestas.append(f"ℹ️ La {n} ya está subida: https://youtu.be/{i.get('youtube')}")
                     continue
-                cerca = (choque_detalle(e, programados, cuando, excepto=i, canal=canal_de_idea(e, i))
+                cerca = (choque_detalle(e, programados, cuando, excepto=i, canal=canal_de_idea(e, i), ahora=ahora)
                          if cuando else None)
                 movida = ""
                 if cerca and cerca["video"] and not igual:
@@ -1025,13 +1026,43 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
             else:
                 respuestas.append(f"ℹ️ La {n} no estaba en la cola.")
     elif orden == "forzar":
+        # Solo salta el filtro de desnudos. Una idea frenada en la vista previa no tiene hora: antes /forzar
+        # la metía en la cola sin «publicar_en» y salía publicada al momento (lo vio Antigravity el 20-dic).
+        # Las paradas por el título o por 3 fallos no son del filtro: se dice cómo seguir.
+        from .seleccion import palabras_prohibidas
         for n in datos:
             i = idea(n)
-            if i and i.get("estado") == "frenada":
-                i.update(estado="en_cola", revisado_a_mano=True)
-                respuestas.append(f"⏳ La {n} va adelante aunque el filtro avisó.")
-            elif i:
+            if not i:
+                continue
+            if i.get("estado") != "frenada":
                 i["revisado_a_mano"] = True
+                respuestas.append(f"✅ La {n} queda marcada como revisada: si el filtro avisa, no la frena.")
+                continue
+            caducada = (i.get("publicar_en") and est.fecha(i["publicar_en"])
+                        <= (ahora or est.ahora()) + timedelta(minutes=20))
+            if palabras_prohibidas(i.get("titulo") or ""):
+                respuestas.append(f"⚠️ La {n} no está parada por el filtro sino por el título "
+                                  f"(«{palabras_prohibidas(i['titulo'])}»). Cámbialo con /titulo {n} Nuevo título "
+                                  f"y pídela con /subir {n} y la hora.")
+            elif (i.get("fallos") or 0) >= 3:
+                respuestas.append(f"⚠️ La {n} no está parada por el filtro sino porque falló 3 veces. "
+                                  f"Pídela otra vez con /subir {n} y la hora.")
+            elif caducada:                          # su hora ya pasó: YouTube no acepta programar en pasado
+                i.update(estado="propuesta", revisado_a_mano=True)
+                for k in ("publicar_en", "fallos", "reintentar_en", "error"):
+                    i.pop(k, None)
+                respuestas.append(f"✅ La {n} queda revisada, pero su hora ya pasó. Pídela otra vez con /subir {n} "
+                                  f"y la hora nueva.")
+            elif "publicar_en" in i:                # ya pedida con /subir («ya» guarda None: ahora mismo)
+                i.update(estado="en_cola", revisado_a_mano=True)
+                for k in ("fallos", "reintentar_en", "error"):
+                    i.pop(k, None)
+                respuestas.append(f"⏳ La {n} va adelante aunque el filtro avisó"
+                                  + (f" ({bonito(i['publicar_en'])})." if i.get("publicar_en") else "."))
+            else:                                   # vista previa: aprobada, pero sin hora no se publica
+                i.update(estado="propuesta", revisado_a_mano=True)
+                respuestas.append(f"✅ La {n} queda revisada: el filtro ya no la frena. Pídela cuando quieras "
+                                  f"con /subir {n} y la hora (por ejemplo, /subir {n} sábado 19:00).")
 
 
 def pedir_tiktok(e, datos, idea=None, ahora=None):

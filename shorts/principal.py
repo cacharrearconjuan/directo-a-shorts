@@ -10,7 +10,7 @@ import subprocess
 from datetime import timedelta
 
 from . import estado as est
-from . import fuente, ia, largos, ordenes, montaje, perfiles, red, seleccion, twitch, youtube
+from . import fuente, hls, ia, largos, ordenes, montaje, perfiles, red, seleccion, twitch, youtube
 
 # «senales» (OpenCV y numpy) se importa solo al analizar: «mirar» y «marcar» corren sin dependencias.
 
@@ -26,7 +26,7 @@ def salida_github(clave, valor):
     ruta = os.environ.get("GITHUB_OUTPUT")
     if ruta:
         with open(ruta, "a", encoding="utf-8") as f:
-            f.write(f"{clave}={valor}\n")
+            f.write(f"{clave}={' '.join(str(valor).split())}\n")   # sin saltos: no inventa otras salidas
 
 
 def _desde(e, conf):
@@ -109,6 +109,13 @@ def marcar(conf, ruta_estado, vod_id):
     e.setdefault("desde", est.iso(_desde(e, conf)))
     vod, _ = _buscar_vod(conf, vod_id, e)
     v = est.entrada(e, vod)
+    # Dos rondas casi a la vez pueden elegir el mismo directo; la segunda espera su turno en «procesar» y,
+    # cuando entra, la primera ya lo terminó o lo dejó esperando: no se repite (Antigravity, 20-dic).
+    # Lo que se fuerza con «ideas» llega como «pendiente» y sí pasa.
+    if v.get("estado") in est.TERMINADOS or (v.get("estado") not in (None, "pendiente") and not est.toca(v)):
+        print(f"[marcar] {vod_id}: ya está {v['estado']} (siguiente: {v.get('siguiente') or '-'}); no lo repito")
+        salida_github("seguir", "no")
+        return False
     v["intentos"] = int(v.get("intentos") or 0) + 1
     if v["intentos"] > conf.get("max_intentos", 8):
         est.marcar(v, "error", error=v.get("error") or "demasiados intentos")
@@ -927,9 +934,10 @@ def _fotogramas(conf, vod, v):
     def foto(t):
         try:
             from . import vision  # noqa: WPS433
-            if "video" not in urls:
+            if "lista" not in urls:                 # la lista se lee una vez, no en cada fotograma
                 urls.update(fuente.urls(conf, vod, v))
-            return vision.fotograma(urls["video"], t)
+                urls["lista"] = hls.cargar(urls["video"])
+            return vision.fotograma(urls["lista"], t)
         except Exception:  # sin red, sin cv2…: se titula sin imagen
             return None
     return foto

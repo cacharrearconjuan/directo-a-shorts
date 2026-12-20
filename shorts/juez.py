@@ -197,7 +197,9 @@ def leer(out, ids):
         decision = ("descartar" if "descart" in decision or re.search(r"\bno\b", decision) else
                     "flojo" if "flojo" in decision else "subir" if "subir" in decision else "")
         try:
-            repetido = int(x.get("repetido_de")) if x.get("repetido_de") not in (None, "", "null") else None
+            raw = x.get("repetido_de")
+            # «true» no es un número: int(True) daba 1 y lo tiraba como repetido del 1 (Antigravity)
+            repetido = int(raw) if raw not in (None, "", "null") and not isinstance(raw, bool) else None
         except (TypeError, ValueError):
             repetido = None
         res[k] = {"nota": nota, "decision": decision, "que_pasa": " ".join(str(x.get("que_pasa") or "").split())[:240],

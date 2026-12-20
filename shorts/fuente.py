@@ -41,6 +41,8 @@ def proxy():
 def _ytdlp(args, timeout):
     if not shutil.which("yt-dlp"):
         raise FalloFuente("no hay yt-dlp")
+    if not proxy():                                 # nunca a YouTube desde GitHub sin pasar por casa
+        raise FalloFuente("falta el proxy de casa (YT_PROXY): no llamo a YouTube sin él")
     cmd = ["yt-dlp", "--proxy", proxy(), "--js-runtimes", "node", "--no-warnings", "--no-progress",
            "--retries", "5", "--fragment-retries", "10", "--concurrent-fragments", "4", *args]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)

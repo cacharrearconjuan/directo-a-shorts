@@ -66,6 +66,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return cab + "\n".join(ev) + "\n"
 
 
+def escapar_filtro(valor):
+    """Un valor (una ruta) dentro de -filter_complex, con los dos escapes de ffmpeg: el de la opción
+    (\\ ' :) y el del grafo (\\ ' [ ] , ;). Sin esto, una carpeta con «:», «,» o corchetes rompe el filtro
+    (por ejemplo C:\\… en Windows; lo vio Antigravity el 20-dic). Probado con ffmpeg."""
+    v = re.sub(r"([\\':])", r"\\\1", str(valor))
+    return re.sub(r"([\\'\[\],;])", r"\\\1", v)
+
+
 def comando(entrada, desplazamiento, duracion, ruta_ass, salida):
     """`entrada` es una lista recortada (hls.Lista.escribir) y `desplazamiento`, el segundo de esa lista en
     que empieza el clip. El recorte va DENTRO del filtro (trim + setpts) y antes de quemar el texto (ass)
@@ -79,7 +87,7 @@ def comando(entrada, desplazamiento, duracion, ruta_ass, salida):
               f"[v1]scale={ANCHO}:{ALTO}:force_original_aspect_ratio=increase,crop={ANCHO}:{ALTO},"
               f"scale=270:480,boxblur=6:2,scale={ANCHO}:{ALTO},eq=brightness=-0.12[fondo];"
               f"[v2]scale={ANCHO}:{ALTO_JUEGO}:force_original_aspect_ratio=decrease[juego];"
-              f"[fondo][juego]overlay=(W-w)/2:{Y_JUEGO}+({ALTO_JUEGO}-h)/2,ass=filename={ruta_ass},setsar=1[v];"
+              f"[fondo][juego]overlay=(W-w)/2:{Y_JUEGO}+({ALTO_JUEGO}-h)/2,ass=filename={escapar_filtro(ruta_ass)},setsar=1[v];"
               f"[0:a]atrim=start={d0:.3f}:end={d1:.3f},asetpts=PTS-STARTPTS,"
               f"loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]")
     return ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *hls.ENTRADA,

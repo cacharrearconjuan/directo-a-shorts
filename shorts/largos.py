@@ -12,6 +12,7 @@ En el estado, cada vídeo va como «yt:<id>» dentro de «vods», así /subir, /
 funcionan igual que con los directos.
 """
 import glob
+import html
 import os
 import re
 import shutil
@@ -236,13 +237,18 @@ def _limpiar_vtt(texto):
     for bloque in texto.replace("\r", "").split("\n\n"):    # (los avisos traen líneas con un espacio)
         lineas = bloque.split("\n")
         k = next((i for i, x in enumerate(lineas) if "-->" in x), None)
-        m = re.search(r"(\d+):(\d\d):(\d\d)\.(\d+)\s+-->\s+(\d+):(\d\d):(\d\d)\.(\d+)", lineas[k]) if k is not None else None
+        # Las horas son opcionales en WebVTT («00:12.500 --> 00:15.000»)
+        m = re.search(r"(?:(\d+):)?(\d\d):(\d\d)\.(\d+)\s+-->\s+(?:(\d+):)?(\d\d):(\d\d)\.(\d+)", lineas[k]) if k is not None else None
         if not m:
             continue
-        g = [int(x) for x in m.groups()]
+        g = [int(x or 0) for x in m.groups()]
         t0 = g[0] * 3600 + g[1] * 60 + g[2] + g[3] / 1000
         t1 = g[4] * 3600 + g[5] * 60 + g[6] + g[7] / 1000
-        textos = [re.sub(r"<[^>]+>", "", x).strip() for x in lineas[k + 1:] if x.strip()]
+        # Sin etiquetas y con las entidades traducidas (&amp; → &); fuera el «>>» de cambio de quien habla,
+        # que si no se quemaba tal cual en el Short (Antigravity y Gemini, 20-dic)
+        textos = [re.sub(r"^(?:>>\s*)+", "", html.unescape(re.sub(r"<[^>]+>", "", x)).strip()).strip()
+                  for x in lineas[k + 1:] if x.strip()]
+        textos = [x for x in textos if x]
         if not textos:
             continue
         # Automáticos: cada aviso repite la línea anterior y añade una nueva (se queda la nueva).
@@ -329,8 +335,14 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True
     if p.returncode or not trozos:
         registro(f"[largos] Whisper: no pude sacar el audio ({(p.stderr or '')[-120:]})")
         return []
+    # Cada trozo empieza donde acabó el anterior DE VERDAD (ffmpeg corta en tramas de audio, no en el
+    # segundo 1200 exacto): sumar k × 20 min desfasaba los subtítulos en vídeos largos (Antigravity)
+    reales = [_duracion(x) for x in trozos]
+    duraciones = [d or trozo_s for d in reales]     # (si ffprobe falla, los 20 min de antes, solo para colocar)
+    inicios = [sum(duraciones[:k]) for k in range(len(trozos))]
     frases = []
     for k, archivo in enumerate(trozos):
+        desde = inicios[k]
         cuerpo, tipo = _multipart([("model", "whisper-large-v3-turbo"), ("language", "es"), ("temperature", "0"),
                                    ("response_format", "verbose_json")], archivo)
         for intento in range(3):
@@ -352,7 +364,6 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True
             segmentos = r.json().get("segments") or []
         except ValueError:
             segmentos = []
-        desde = k * trozo_s
         for s in segmentos:
             texto = " ".join(str(s.get("text") or "").split())
             if not texto or INVENTADAS.search(texto) or float(s.get("no_speech_prob") or 0) > 0.8:
@@ -361,11 +372,11 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True
                               texto)
     hablado = sum(b - a for a, b, _ in frases)
     palabras = sum(len(t.split()) for _, _, t in frases)
-    minutos = max(0.1, sum(_duracion(x) for x in trozos) / 60)
+    minutos = max(0.1, sum(reales) / 60)           # lo medido: un fallo de ffprobe no inventa 20 min
     registro(f"[largos] Whisper: {len(frases)} líneas, {palabras} palabras ({palabras / minutos:.0f} por minuto) en "
              f"{hablado / 60:.1f} min hablados ({len(trozos)} trozo(s) de audio)"
              + (f"; empieza: «{' '.join(t for _, _, t in frases[:4])[:160]}»" if frases else ""))
-    if comprobar_voz and minutos >= 1 and palabras / minutos < 30:   # quien explica dice 100-160 por minuto
+    if comprobar_voz and sum(reales) > 0 and minutos >= 1 and palabras / minutos < 30:   # quien explica dice 100-160 por minuto
         raise SinVoz(f"{palabras} palabras en {minutos:.0f} min")
     return frases
 
@@ -393,21 +404,17 @@ def bajar_para_mirar(yt_id, carpeta, registro=print):
 def subtitulos_del_video(yt_id, carpeta, registro=print, intentos=4):
     """Subtítulos (automáticos o puestos a mano) en castellano, con yt-dlp por la conexión de casa (YouTube a
     veces responde 429: se reintenta). Por la API oficial harían falta permisos de editar vídeos, y Juan no
-    los da. Lanza Limitado si YouTube está limitando la conexión de casa en todos los intentos."""
-    limitado = 0
+    los da. Lanza Limitado en cuanto YouTube dice que limita la conexión de casa."""
     for i in range(intentos):
         for x in glob.glob(os.path.join(carpeta, "subs*")):
             os.remove(x)
-        # Si YouTube limita la conexión de casa, se alterna con el cliente mweb (el 19-dic aún respondía)
-        cliente = ["--extractor-args", "youtube:player_client=mweb"] if limitado and i % 2 else []
         try:
-            fuente._ytdlp([*cliente, "--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "es.*,es",
+            fuente._ytdlp(["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "es.*,es",
                            "--sub-format", "vtt", "-o", os.path.join(carpeta, "subs.%(ext)s"),
                            f"https://www.youtube.com/watch?v={yt_id}"], timeout=180)
         except fuente.FalloFuente as ex:
             if re.search(r"Premieres? in|live event will begin|will begin in|is upcoming", str(ex), re.I):
                 raise AunNoSale(str(ex)[:120])
-            limitado += bool(LIMITADO.search(str(ex)))
             registro(f"[largos] subtítulos: {str(ex)[:120]} (intento {i + 1})")
             if LIMITADO.search(str(ex)):
                 # YouTube limita la casa: insistir solo empeora; el vídeo se baja igual y Whisper lo saca
@@ -421,8 +428,6 @@ def subtitulos_del_video(yt_id, carpeta, registro=print, intentos=4):
                 return frases
         import time
         time.sleep(30 * (i + 1))
-    if limitado == intentos:
-        raise Limitado("YouTube limita la conexión de casa")
     return []
 
 
@@ -735,8 +740,17 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
         try:
             info = info_video(acceso(), yt_id)
         except Exception as ex:                     # sin título se puede seguir: lo dice el propio vídeo
-            registro(f"[largos] no pude leer los datos de {yt_id}: {type(ex).__name__}")
+            registro(f"[largos] no pude leer los datos del vídeo: {type(ex).__name__}")
             info = None
+        # El registro y la rama «estado» son públicos: un vídeo privado u oculto (o de otro canal) lanzado a
+        # mano no deja ni su título ni su id. Se mira ANTES de apuntarlo, y no se guarda nada (Antigravity)
+        canal = conf.get("youtube_canal_principal")
+        if info and (info.get("privacidad") != "public" or (canal and info.get("canal") and info["canal"] != canal)):
+            registro("[largos] ese vídeo no es público o no es del canal principal: no lo toco")
+            return None
+        if not info and not v:
+            registro("[largos] no puedo comprobar que el vídeo sea público: lo dejo")
+            return None
         v = entrada(e, info or {"id": yt_id, "titulo": (v or {}).get("titulo", ""),
                                 "segundos": (v or {}).get("segundos", 0)})
     base = int(base or v.get("base") or 0) or siguiente_decena(e)
@@ -926,8 +940,9 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
     yt_id = v["youtube_largo"]
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
     try:
-        comprobar_canal_principal(acceso(), conf)    # que no se suba nada al canal de los directos
-        ya_subidos = youtube.subidas_recientes(acceso(), solo_publicos=True)
+        token = acceso()
+        comprobar_canal_principal(token, conf)      # que no se suba nada al canal de los directos
+        ya_subidos = youtube.subidas_recientes(token, solo_publicos=True)
     except youtube.FalloYouTube as ex:
         for idea in cola:
             fallo(idea, "subir (YouTube del canal principal)", ex)

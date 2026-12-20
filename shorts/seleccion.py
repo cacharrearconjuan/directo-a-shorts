@@ -454,24 +454,30 @@ def racha(grupo, analisis, conf):
     c = conf.get("racha") or {}
     antes, despues = c.get("antes_s", 11), c.get("despues_s", 2.5)
     linea = analisis.get("linea_hud") or ""
-    trozos, previo = [], None
+    dur = float(analisis.get("duracion") or 0) or float("inf")
+    trozos, fs, previo = [], [], None
     for f in grupo:
         ini = f - antes if previo is None else max(f - antes, previo + 6)
+        # «?» (sin fotograma) no cuenta como partida, igual que en tramo_de_partida: si no, una
+        # cinemática sin datos se colaba en la racha; «f» (HAS FALLADO) sí es partida (Antigravity, 20-dic)
         if linea:                                   # sin pantallas de carga al principio del trozo
-            while ini < f - 6 and linea[int(ini):int(ini) + 1] not in ("1", "?"):
+            while ini < f - 6 and linea[int(ini):int(ini) + 1] not in ("1", "f"):
                 ini += 1
         trozo = linea[int(ini):int(f)]
-        partida = (trozo.count("1") + trozo.count("?")) / max(1, len(trozo)) if linea else 1.0
-        if f - ini >= 6 and partida >= c.get("partida_min", 0.6):
-            trozos.append([round(ini, 1), round(f + despues, 1)])
+        partida = (trozo.count("1") + trozo.count("f")) / max(1, len(trozo)) if linea else 1.0
+        fin = min(f + despues, dur - 1)             # un fallo al final del directo no se sale del vídeo
+        if f - ini >= 6 and fin > f and partida >= c.get("partida_min", 0.6):
+            trozos.append([round(ini, 1), round(fin, 1)])
+            fs.append(round(f, 1))
         previo = f
-    trozos = trozos[-c.get("max_trozos", 5):]
+    trozos, fs = trozos[-c.get("max_trozos", 5):], fs[-c.get("max_trozos", 5):]
     while trozos and sum(b - a for a, b in trozos) > conf.get("duracion", {}).get("max", 55) + 5:
         trozos.pop(0)
+        fs.pop(0)
     if len(trozos) < c.get("min_trozos", 2):
         return None
     return {"inicio": trozos[0][0], "fin": trozos[-1][1], "trozos": trozos, "tipo": "racha",
-            "fallos": [t[1] - despues for t in trozos], "fallo": trozos[-1][1] - despues,
+            "fallos": fs, "fallo": fs[-1],
             "titulo": "", "gancho": "", "por_que": f"{len(trozos)} intentos fallidos seguidos",
             "nota": 9, "spoiler": False, "cinematica": False, "sexual": False}
 

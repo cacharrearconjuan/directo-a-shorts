@@ -101,7 +101,7 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: _cache
-          key: analisis-${{ needs.mirar.outputs.vod }}
+          key: analisis-v2-${{ needs.mirar.outputs.vod }}
       - name: Traer el estado
         env:
           GH_TOKEN: ${{ github.token }}
@@ -164,7 +164,7 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: _cache
-          key: analisis-${{ needs.mirar.outputs.vod }}
+          key: analisis-v2-${{ needs.mirar.outputs.vod }}
       - name: Guardar el estado
         if: always()
         env:
@@ -218,7 +218,9 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: _cache
-          key: analisis-${{ steps.leer.outputs.procesar || steps.leer.outputs.vod }}
+          # Los vídeos del canal principal («yt:…») siguen con la clave de siempre, la que guarda el trabajo
+          # «largo»; solo los directos pasan a «analisis-v2-» (lo vio Gemini el 20-dic)
+          key: ${{ startsWith(steps.leer.outputs.procesar || steps.leer.outputs.vod, 'yt:') && 'analisis-' || 'analisis-v2-' }}${{ steps.leer.outputs.procesar || steps.leer.outputs.vod }}
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         if: steps.leer.outputs.montar == 'si' || steps.leer.outputs.procesar != ''
         with:
@@ -268,7 +270,7 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: _cache
-          key: analisis-${{ steps.leer.outputs.procesar }}
+          key: analisis-v2-${{ steps.leer.outputs.procesar }}
       - name: Montar y subir lo pedido
         if: steps.leer.outputs.montar == 'si'
         timeout-minutes: 90
@@ -315,7 +317,7 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: _cache
-          key: analisis-${{ inputs.vod }}
+          key: analisis-v2-${{ inputs.vod }}
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.12"
@@ -372,7 +374,7 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: _cache
-          key: analisis-${{ inputs.vod }}
+          key: analisis-v2-${{ inputs.vod }}
       - name: Guardar el estado (mezclado con lo que hayan hecho las rondas)
         if: always()
         env:

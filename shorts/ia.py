@@ -150,8 +150,14 @@ def _llamar(p, sistema, contenido):
         msg = j["choices"][0]["message"]
     except (ValueError, KeyError, IndexError, TypeError):
         raise FalloIA("respuesta con formato raro")
-    if _autor(j.get("model")) in {x.lower() for x in p.get("excluir_autores") or []}:
-        raise FalloIA(f"respondió un modelo excluido ({j.get('model')})")
+    # Nada de Google en ningún proveedor (también en las pasarelas como freellm, que pueden repartir a
+    # cualquier modelo): por el autor, por el nombre y por la cabecera x-routed-via, como ya hace la visión.
+    # Antes solo se miraba en los que tenían «excluir_autores» (Antigravity y Gemini, 20-dic)
+    excluir = {x.lower() for x in p.get("excluir_autores") or ["google"]}
+    quien = f"{j.get('model') or ''} {r.cabecera('x-routed-via') or ''}".lower()
+    if (_autor(j.get("model")) in excluir
+            or any(x in quien for x in excluir | ({"gemini", "gemma"} if "google" in excluir else set()))):
+        raise FalloIA(f"respondió un modelo excluido ({j.get('model') or r.cabecera('x-routed-via')})")
     out = extraer_json(msg.get("content") or "")
     if out is None:
         for k in ("reasoning_content", "reasoning"):

@@ -2813,5 +2813,177 @@ class TestGeminiParte2(unittest.TestCase):
         self.assertLess(filtro.index("atrim="), filtro.index("loudnorm"))
 
 
+class TestAuditoriaAntigravity(ConRed):
+    """Lo que encontró la auditoría de Antigravity el 20-dic (con los retoques de Gemini)."""
+
+    def setUp(self):
+        super().setUp()
+        from shorts import ordenes
+        self.o = ordenes
+        self.ahora = datetime(2026, 12, 17, 13, 0, tzinfo=timezone.utc)      # jueves, 14:00 en Madrid
+        self.dir = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+        super().tearDown()
+
+    def _ideas(self, *extra):
+        ideas = [dict({"n": k, "titulo": f"Idea {k}", "estado": "propuesta", "trozos": [[1, 30]], "inicio": 1,
+                       "fin": 30}, **x) for k, x in enumerate(extra, 1)]
+        return {"ideas_vod": "X", "vods": {"X": {"ideas": ideas}}}
+
+    def test_forzar_vista_previa_no_publica_al_momento(self):
+        e = self._ideas({"estado": "frenada"})                       # frenada en la vista previa: sin hora
+        r = self.o.atender(e, ["/forzar 1"], self.ahora)
+        i = e["vods"]["X"]["ideas"][0]
+        self.assertEqual(i["estado"], "propuesta")
+        self.assertTrue(i["revisado_a_mano"])
+        self.assertNotIn("publicar_en", i)
+        self.assertEqual(self.o.en_cola(e)[1], [])
+        self.assertIn("/subir 1", r[0])
+        # Luego se pide con hora y el filtro ya no la frena
+        self.o.atender(e, ["/subir 1 hoy 19:00"], self.ahora, [])
+        self.assertEqual((i["estado"], i["publicar_en"]), ("en_cola", "2026-12-17T18:00:00Z"))
+
+    def test_forzar_ya_pedida_vuelve_a_la_cola_limpia(self):
+        e = self._ideas({"estado": "frenada", "publicar_en": "2026-12-17T18:00:00Z", "fallos": 1, "error": "x",
+                         "reintentar_en": "2026-12-17T14:00:00Z"})
+        self.o.atender(e, ["/forzar 1"], self.ahora)
+        i = e["vods"]["X"]["ideas"][0]
+        self.assertEqual(i["estado"], "en_cola")
+        self.assertTrue(i["revisado_a_mano"])
+        self.assertFalse({"fallos", "error", "reintentar_en"} & set(i))
+
+    def test_forzar_no_salta_titulo_ni_fallos(self):
+        e = self._ideas({"estado": "frenada", "titulo": "Vendo drogas en Vice City", "publicar_en": None},
+                        {"estado": "frenada", "fallos": 3, "publicar_en": "2026-12-17T18:00:00Z"})
+        r = self.o.atender(e, ["/forzar 1", "/forzar 2"], self.ahora)
+        a, b = e["vods"]["X"]["ideas"]
+        self.assertEqual((a["estado"], b["estado"]), ("frenada", "frenada"))
+        self.assertFalse(a.get("revisado_a_mano") or b.get("revisado_a_mano"))
+        self.assertIn("/titulo 1", r[0])
+        self.assertIn("/subir 2", r[1])
+
+    def _marcar(self, v):
+        ruta = os.path.join(self.dir, "estado.json")
+        with open(ruta, "w") as f:
+            json.dump({"vods": {"V": v}}, f)
+        vod = {"id": "V", "titulo": "GTA", "juego": "Grand Theft Auto VI", "creado": "2026-12-17T10:00:00Z",
+               "segundos": 3600}
+        with mock.patch.object(principal, "_buscar_vod", lambda *a, **k: (vod, {})):
+            sigue = principal.marcar(CONF, ruta, "V")
+        return sigue, est.cargar(ruta)["vods"]["V"]
+
+    def test_marcar_no_repite_un_directo_terminado_o_en_espera(self):
+        futuro = est.iso(est.ahora() + timedelta(minutes=40))
+        sigue, v = self._marcar({"estado": "ideas", "intentos": 1})
+        self.assertFalse(sigue)
+        self.assertEqual(v["intentos"], 1)
+        sigue, v = self._marcar({"estado": "pendiente_ia", "intentos": 1, "siguiente": futuro})
+        self.assertFalse(sigue)
+        sigue, v = self._marcar({"estado": "pendiente", "intentos": 0, "siguiente": futuro})   # forzado con «ideas»
+        self.assertTrue(sigue)
+        self.assertEqual(v["intentos"], 1)
+
+    def test_largo_privado_lanzado_a_mano_no_deja_rastro(self):
+        from shorts import largos
+        ruta = os.path.join(self.dir, "estado.json")
+        with open(ruta, "w") as f:
+            json.dump({"vods": {}}, f)
+        privado = {"id": "abcdefghijk", "titulo": "Vídeo privado", "segundos": 900, "privacidad": "private",
+                   "canal": "UCx"}
+        log = []
+        with mock.patch.object(largos, "acceso", lambda: "tok"), \
+                mock.patch.object(largos, "info_video", lambda t, i: privado):
+            r = largos.procesar(CONF, ruta, "abcdefghijk", self.dir, registro=log.append)
+        self.assertIsNone(r)
+        self.assertEqual(est.cargar(ruta)["vods"], {})
+        self.assertFalse(any("abcdefghijk" in x or "privado" in x for x in log))
+
+    def test_vtt_con_entidades_y_sin_horas(self):
+        from shorts import largos
+        t = ("WEBVTT\n\n00:01.000 --> 00:03.500\n&gt;&gt; Ahora instalamos &amp; probamos\n\n"
+             "00:00:04.000 --> 00:00:06.000\nno &#39;falla&#39;\n")
+        self.assertEqual(largos._limpiar_vtt(t), [(1.0, 3.5, "Ahora instalamos & probamos"), (4.0, 6.0, "no 'falla'")])
+
+    def test_juez_repetido_true_no_es_el_uno(self):
+        from shorts import juez
+        crudo = {"candidatos": [{"id": 2, "nota": 8, "decision": "subir", "repetido_de": True}]}
+        leido = juez.leer(crudo, [1, 2, 3])
+        self.assertIsNone(leido[2]["repetido_de"])
+
+    def test_racha_sin_datos_no_es_partida_y_no_se_sale_del_video(self):
+        a = analisis_falso(7000)
+        linea = list("1" * 7000)
+        for x in range(6270, 6282):                  # sin fotogramas justo antes del 3.er fallo
+            linea[x] = "?"
+        a["linea_hud"] = "".join(linea)
+        a["duracion"] = 6397.5
+        r = seleccion.racha([5878, 6210, 6282, 6396], a, CONF)
+        self.assertNotIn(6282, r["fallos"])          # su trozo era casi todo «?»
+        self.assertEqual(r["fallos"][-1], 6396)
+        self.assertLessEqual(r["trozos"][-1][1], 6396.5)   # no pasa del final del directo
+
+    def test_pasado_manana_de_madrugada(self):
+        madrugada = datetime(2026, 12, 17, 2, 0, tzinfo=timezone.utc)          # 03:00 en Madrid, jueves
+        self.assertEqual(self.o.leer_cuando("mañana 19:00", madrugada), "2026-12-17T18:00:00Z")
+        self.assertEqual(self.o.leer_cuando("pasado mañana 19:00", madrugada), "2026-12-18T18:00:00Z")
+
+    def test_admins_sin_id_no_cuentan(self):
+        self.rutas["getChatAdministrators"] = resp(200, {"ok": True, "result": [{"user": {}}, {"user": {"id": 7}}]})
+        with mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "t"}):
+            self.assertEqual(self.o._administradores("-100"), {"7"})
+
+    def test_ia_sin_google_en_ninguna_pasarela(self):
+        p = {"nombre": "freellm", "url": "https://super-ia.example/v1", "key_env": "SUPER_IA_KEY", "modelo": "freellm"}
+        cuerpo = {"model": "freellm", "choices": [{"message": {"content": '{"momentos": []}'}}]}
+        self.rutas["super-ia.example"] = resp(200, cuerpo, {"x-routed-via": "gemini-2.5-flash"})
+        with mock.patch.dict(os.environ, {"SUPER_IA_KEY": "k"}):
+            with self.assertRaises(ia.FalloIA):
+                ia._llamar(p, "s", "c")
+            self.rutas["super-ia.example"] = resp(200, cuerpo, {"x-routed-via": "deepseek-chat"})
+            self.assertEqual(ia._llamar(p, "s", "c"), {"momentos": []})
+
+    def test_ytdlp_sin_proxy_no_sale(self):
+        from shorts import fuente
+        with mock.patch.dict(os.environ, {"YT_PROXY": ""}), mock.patch("shutil.which", lambda x: "/usr/bin/yt-dlp"), \
+                mock.patch("subprocess.run") as run:
+            with self.assertRaises(fuente.FalloFuente):
+                fuente._ytdlp(["https://www.youtube.com/watch?v=abcdefghijk"], 10)
+            run.assert_not_called()
+
+    def test_forzar_con_hora_pasada_pide_otra(self):
+        e = self._ideas({"estado": "frenada", "publicar_en": "2026-12-17T13:10:00Z"},    # a 10 min: no da tiempo
+                        {"estado": "propuesta"})
+        r = self.o.atender(e, ["/forzar 1", "/forzar 2"], self.ahora)
+        a, b = e["vods"]["X"]["ideas"]
+        self.assertEqual(a["estado"], "propuesta")
+        self.assertNotIn("publicar_en", a)
+        self.assertTrue(a["revisado_a_mano"])
+        self.assertIn("/subir 1", r[0])
+        self.assertTrue(b["revisado_a_mano"])                  # sin frenar: se marca y se dice
+        self.assertIn("revisada", r[1])
+
+    def test_whisper_sin_duracion_no_inventa_sinvoz(self):
+        import subprocess as sp
+        from shorts import largos
+        d = tempfile.mkdtemp()
+        video = os.path.join(d, "v.mp4")
+        sp.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=120",
+                "-c:a", "aac", video], check=True)
+        segs = [{"start": 0.0, "end": 30.0, "text": " Hola"}]
+        self.rutas["audio/transcriptions"] = resp(200, {"segments": segs})
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": "gsk_prueba"}), \
+                mock.patch.object(largos, "_duracion", lambda x: 0.0):
+            frases = largos.transcribir(video, d, lambda *_: None)      # ffprobe falla: no lanza SinVoz
+        self.assertEqual(frases, [(0.0, 30.0, "Hola")])
+
+    def test_ruta_rara_en_el_filtro(self):
+        filtro = montaje.comando("l.m3u8", 0, 10, "/tmp/a, b [c]:d'e; f/s.ass", "o.mp4")
+        filtro = filtro[filtro.index("-filter_complex") + 1]
+        # (comprobado con ffmpeg de verdad en una carpeta así: sin escapar, ffmpeg no arranca)
+        self.assertIn(r"ass=filename=/tmp/a\, b \[c\]\\:d\\\'e\; f/s.ass,setsar", filtro)
+
+
 if __name__ == "__main__":
     unittest.main()
