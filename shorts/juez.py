@@ -333,8 +333,8 @@ def juzgar(conf, canal, candidatos, ctx, registro=print, que="", gustos=""):
     # a Groq, juzgar_tanda la parte en dos hasta que quepa (Juan, 20-dic)
     todos = (conf.get("ia") or {}).get("proveedores") or []
     listos = ({p.get("nombre") for p in ia.proveedores(conf)} if todos else set()) - set(ctx.get("caidos") or ())
-    grande = bool(orden) and orden[0] in listos and any(
-        p.get("nombre") == orden[0] and p.get("sin_tope_salida") for p in todos)
+    primero = next((n for n in orden or [] if n in listos), None)      # el que contestará primero
+    grande = any(p.get("nombre") == primero and p.get("sin_tope_salida") for p in todos)
     presupuesto = int(cj.get("tokens_entrada_gemini", 60000) if grande else cj.get("tokens_entrada", 4800))
     for tanda in tandas(fichas, sistema, presupuesto):
         juzgar_tanda(tanda)

@@ -62,7 +62,7 @@ GitHub → este repo → **Settings → Secrets and variables → Actions → Ne
 | `SUPER_IA_KEY` | La clave de super-ia para los bots | Sí |
 | `GROQ_API_KEY` | Clave gratis de console.groq.com (respaldo si la LXC está apagada) | Muy recomendable |
 | `OPENROUTER_API_KEY` | Clave gratis de openrouter.ai (otro respaldo; usa modelos gratis que no sean de Google) | Opcional |
-| `GEMINI_API_KEY` | Clave gratis de aistudio.google.com/apikey (de una cuenta aparte). Gemini Flash para el juez y de respaldo de la visión; Flash-Lite antes de Groq en el barrido. Funciona aunque la LXC esté apagada | Opcional |
+| `GEMINI_API_KEY` | Clave gratis de aistudio.google.com/apikey (de una cuenta aparte). Flash para el juez; Flash-Lite para el barrido, los títulos y la visión. Funciona aunque la LXC esté apagada | Opcional |
 | `ZAI_API_KEY` | Clave gratis de z.ai (la misma que tiene FreeLLMAPI): GLM-4.6V Flash mira los clips cuando la LXC de super-ia está apagada | Recomendada |
 | `YT_CLIENT_ID`, `YT_CLIENT_SECRET` | Del cliente OAuth de Google Cloud (paso 2) | Sí |
 | `YT_REFRESH_TOKEN` | Lo da «Autorizar YouTube.bat» (paso 3) | Sí |
@@ -141,11 +141,16 @@ El flujo lleva además un `schedule` cada 30 min de respaldo.
   va con `modelo` = `auto`: elige hasta 3 modelos gratis, sin los autores de `excluir_autores`
   (Google), y descarta la respuesta si contesta uno de ellos.
 - Google solo entra con la clave propia de AI Studio (`permitir_google`); cualquier otro proveedor que
-  responda con Gemini se descarta. Gemini Flash (`gemini`, unas 20 peticiones al día) va con
-  `solo_si_se_pide`: solo lo usa quien lo pide por su nombre (el juez, en `juez.proveedores`), con 13 s entre
-  llamadas, y es el respaldo de la visión cuando la LXC no responde. Flash-Lite (`gemini-lite`) va antes de
-  Groq en el barrido de los directos y en las propuestas del canal principal. Si Google dice que se acabó
-  el cupo del día, ese modelo no se vuelve a pedir en el resto del trabajo.
+  responda con Gemini se descarta. Cada modelo tiene su propio cupo (proyecto gratis, diciembre de 2026):
+  - Juez (`juez.proveedores`): 4 Hydrogen → 3.8 Flash → Helium → 3 Flash → 3.6 Flash (5 por minuto y 20 al
+    día cada uno, 13 s entre llamadas, `solo_si_se_pide`: nunca en el barrido ni en los títulos), luego Groq y
+    freellm. Con un Gemini primero, todos los candidatos van en una sola llamada.
+  - Barrido de los directos, propuestas del canal principal y títulos: 3.5 Flash-Lite → 3.1 Flash-Lite (15 por
+    minuto y 500 al día cada uno, 5 s entre llamadas), luego freellm, Groq y OpenRouter.
+  - Visión: los dos Flash-Lite, 3.6 Flash y 3 Flash; detrás, la LXC, Z.ai, Groq y OpenRouter.
+  - Con un 429, un reintento tras su pausa; si vuelve (o Google dice que se acabó el del día), ese modelo
+    no se vuelve a pedir en el resto del trabajo y se pasa al siguiente. Un 503 (saturado) solo salta al
+    siguiente.
 
 Para otro juego con HUD propio, añade su perfil en `shorts/perfiles.py`. Sin perfil también
 funciona: la IA decide solo con los subtítulos, el volumen y el movimiento.

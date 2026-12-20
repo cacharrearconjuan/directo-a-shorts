@@ -1490,7 +1490,8 @@ def diagnostico(conf):
             if out.get("ok") is not True:
                 raise RuntimeError(f"respuesta rara: {str(out)[:80]}")
             return "responde"
-        res = _probar(f"IA {nombre}", llamar)
+        res = _probar(f"IA {nombre}" + (f" ({p['modelo']}, clave propia de Google)" if p.get("permitir_google") else ""),
+                      llamar)
         alguna_ia |= res
         if p.get("pasarela") and not res:
             print("   (si la LXC de super-ia está apagada es normal: se usan las siguientes)")

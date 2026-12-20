@@ -36,6 +36,32 @@
   "ia": {
     "proveedores": [
       {
+        "nombre": "gemini-lite",
+        "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "key_env": "GEMINI_API_KEY",
+        "modelo": "gemini-3.5-flash-lite",
+        "timeout": 150,
+        "separacion": 5,
+        "cupo": "gemini-lite",
+        "permitir_google": true,
+        "max_tokens": 8000,
+        "vision": "gemini-3.5-flash-lite",
+        "vision_prioridad": 1
+      },
+      {
+        "nombre": "gemini-lite-31",
+        "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "key_env": "GEMINI_API_KEY",
+        "modelo": "gemini-3.1-flash-lite",
+        "timeout": 150,
+        "separacion": 5,
+        "cupo": "gemini-lite-31",
+        "permitir_google": true,
+        "max_tokens": 8000,
+        "vision": "gemini-3.1-flash-lite",
+        "vision_prioridad": 2
+      },
+      {
         "nombre": "freellm",
         "url_env": "SUPER_IA_URL",
         "key_env": "SUPER_IA_KEY",
@@ -45,17 +71,6 @@
         "max_tokens": 4000,
         "separacion": 10,
         "vision": "freellm"
-      },
-      {
-        "nombre": "gemini-lite",
-        "url": "https://generativelanguage.googleapis.com/v1beta/openai",
-        "key_env": "GEMINI_API_KEY",
-        "modelo": "gemini-3.5-flash-lite",
-        "timeout": 120,
-        "max_tokens": 6000,
-        "separacion": 4,
-        "cupo": "gemini-lite",
-        "permitir_google": true
       },
       {
         "nombre": "groq-directo",
@@ -108,18 +123,73 @@
         ]
       },
       {
+        "nombre": "gemini-hydrogen",
+        "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "key_env": "GEMINI_API_KEY",
+        "modelo": "gemini-4-hydrogen",
+        "timeout": 150,
+        "separacion": 13,
+        "cupo": "gemini-hydrogen",
+        "permitir_google": true,
+        "max_tokens": 16000,
+        "sin_tope_salida": true,
+        "solo_si_se_pide": true
+      },
+      {
+        "nombre": "gemini-38",
+        "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "key_env": "GEMINI_API_KEY",
+        "modelo": "gemini-3.8-flash",
+        "timeout": 150,
+        "separacion": 13,
+        "cupo": "gemini-38",
+        "permitir_google": true,
+        "max_tokens": 16000,
+        "sin_tope_salida": true,
+        "solo_si_se_pide": true
+      },
+      {
+        "nombre": "gemini-helium",
+        "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "key_env": "GEMINI_API_KEY",
+        "modelo": "gemini-helium",
+        "timeout": 150,
+        "separacion": 13,
+        "cupo": "gemini-helium",
+        "permitir_google": true,
+        "max_tokens": 16000,
+        "sin_tope_salida": true,
+        "solo_si_se_pide": true
+      },
+      {
         "nombre": "gemini",
         "url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "key_env": "GEMINI_API_KEY",
         "modelo": "gemini-3-flash-preview",
         "timeout": 150,
+        "separacion": 13,
+        "cupo": "gemini",
+        "permitir_google": true,
         "max_tokens": 16000,
         "sin_tope_salida": true,
-        "separacion": 13,
-        "cupo": "gemini-flash",
-        "permitir_google": true,
         "solo_si_se_pide": true,
-        "vision": "gemini-3-flash-preview"
+        "vision": "gemini-3-flash-preview",
+        "vision_prioridad": 4
+      },
+      {
+        "nombre": "gemini-36",
+        "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "key_env": "GEMINI_API_KEY",
+        "modelo": "gemini-3.6-flash",
+        "timeout": 150,
+        "separacion": 13,
+        "cupo": "gemini-36",
+        "permitir_google": true,
+        "max_tokens": 16000,
+        "sin_tope_salida": true,
+        "solo_si_se_pide": true,
+        "vision": "gemini-3.6-flash",
+        "vision_prioridad": 3
       }
     ]
   },
@@ -151,7 +221,10 @@
     "candidatos_por_trozo": 4,
     "proveedores": [
       "gemini-lite",
-      "groq-directo"
+      "gemini-lite-31",
+      "freellm",
+      "groq-directo",
+      "openrouter"
     ]
   },
   "tiktok": {
@@ -161,8 +234,13 @@
   },
   "juez": {
     "proveedores": [
+      "gemini-hydrogen",
+      "gemini-38",
+      "gemini-helium",
       "gemini",
-      "groq-directo"
+      "gemini-36",
+      "groq-directo",
+      "freellm"
     ],
     "umbral": 7,
     "revisar_principal": 10,

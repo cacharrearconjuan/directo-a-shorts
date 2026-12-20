@@ -213,8 +213,11 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
                 out = _llamar(p, sistema, contenido)
             except FalloIA as e:
                 # El proveedor que se pide expresamente (el juez, para que las notas se comparen) con el cupo
-                # del minuto lleno: se espera una vez en vez de pasar a otro modelo (lo propuso Gemini)
-                if not (orden and nombre in orden and "429" in str(e)) or "del día" in str(e):
+                # del minuto lleno: se espera una vez en vez de pasar a otro modelo (lo propuso Gemini). Con
+                # Gemini, siempre: un reintento tras su pausa y, si vuelve el 429, ese modelo se da por gastado
+                # (cada modelo tiene su cupo: los demás siguen)
+                reintenta = (orden and nombre in orden) or p.get("permitir_google")
+                if not (reintenta and "429" in str(e)) or "del día" in str(e):
                     raise
                 espera = min(65.0, float(p.get("separacion") or 30))
                 print(f"[ia] {nombre}: cupo del minuto lleno; espero {espera:.0f} s y lo intento otra vez")
@@ -236,7 +239,8 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
             # esperar su tiempo máximo en cada tramo; los demás, al segundo seguido.
             clave_mal = str(e).startswith("clave rechazada")
             # Sin cupo hasta mañana o sin ese modelo: no se vuelve a pedir en esta ejecución
-            sin_remedio = str(e).startswith(("no hay modelos gratis", "cupo del día", "modelo no disponible"))
+            sin_remedio = (str(e).startswith(("no hay modelos gratis", "cupo del día", "modelo no disponible"))
+                           or (p.get("permitir_google") and "429" in str(e)))   # (ya se reintentó una vez)
             if clave_mal or (red_caida and (p.get("pasarela") or fallos[nombre] >= 2)) or sin_remedio:
                 ctx["caidos"].add(nombre)
                 if p.get("pasarela") and (red_caida or clave_mal):      # misma LXC y misma clave

@@ -146,16 +146,18 @@ def _intentos(conf):
     OpenRouter."""
     excluir = {x.lower() for x in (conf.get("vision") or {}).get("excluir_autores", ["google"])}
     out = []
+    # Primero Gemini con la clave propia de AI Studio, por «vision_prioridad» (Flash-Lite: 15 por minuto y 500 al
+    # día cada uno; luego Flash): la única excepción a «nada de Google» (Juan, 20-dic). Detrás, super-ia,
+    # Z.ai, Groq y OpenRouter
+    propios = [p for p in conf["ia"]["proveedores"]
+               if p.get("permitir_google") and p.get("vision") and ia._url(p) and ia._clave(p)]
+    for p in sorted(propios, key=lambda p: p.get("vision_prioridad", 99)):
+        out.append((p["nombre"], ia._url(p), ia._clave(p), p["vision"], None))
+        PERMITE_GOOGLE.add(p["nombre"])
+        SEPARACION[p["nombre"]] = float(p.get("separacion") or 0)
     for p in conf["ia"]["proveedores"]:
         if p.get("pasarela") and p.get("vision") and ia._url(p) and ia._clave(p) and p in ia.proveedores(conf):
             out.append((p["nombre"], ia._url(p), ia._clave(p), p["vision"], None))
-    # Gemini con la clave propia de AI Studio: el respaldo bueno cuando super-ia no está (Z.ai da 429 a
-    # menudo y OpenRouter va a rachas). Es la única excepción a «nada de Google» (Juan, 20-dic)
-    for p in conf["ia"]["proveedores"]:
-        if p.get("permitir_google") and p.get("vision") and ia._url(p) and ia._clave(p):
-            out.append((p["nombre"], ia._url(p), ia._clave(p), p["vision"], None))
-            PERMITE_GOOGLE.add(p["nombre"])
-            SEPARACION[p["nombre"]] = float(p.get("separacion") or 0)
     zai = os.environ.get("ZAI_API_KEY", "").strip()
     if zai:                                         # GLM-4.6V Flash: gratis y ve imágenes (sin la LXC)
         for m in (conf.get("vision") or {}).get("modelos_zai", ["glm-4.6v-flash", "glm-4.1v-thinking-flash", "glm-4v-flash"]):
@@ -362,9 +364,15 @@ def _probar_modelos(intentos, contenido, excluir, caidos, enfriar, pregunta, reg
             continue
         # 429 con código 1305 en Z.ai = ese modelo gratis está saturado: se pasa al siguiente sin esperar
         if r.status == 429 and not (nombre == "zai" and "1305" in r.texto):   # tope por minuto: esperar
-            registro(f"[vision] {nombre}: cupo por minuto lleno; espero 40 s")
-            time.sleep(40)
+            espera = SEPARACION.get(nombre) or 40   # (Gemini: su pausa de 5 o 13 s)
+            registro(f"[vision] {nombre}: cupo por minuto lleno; espero {espera:.0f} s")
+            time.sleep(espera)
+            _ultima[nombre] = time.time()
             r = red.pedir(url, datos=datos, cabeceras={"Authorization": "Bearer " + clave}, timeout=120, metodo="POST")
+            if r.status == 429 and nombre in PERMITE_GOOGLE:   # otra vez: ese modelo, gastado por hoy
+                registro(f"[vision] {nombre}: sigue sin cupo; paso al siguiente modelo")
+                caidos.add(nombre + "/" + modelo)
+                continue
         out, quien = None, ""
         try:
             j = r.json() if r.ok else None

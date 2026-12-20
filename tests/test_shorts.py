@@ -3182,8 +3182,9 @@ class TestVozYChat(ConRed):
 
 
 class TestGeminiPropio(ConRed):
-    """La clave propia de Google AI Studio (20-dic): Flash solo para el juez y de respaldo de la visión,
-    Flash-Lite antes de Groq en el barrido; el resto de proveedores sigue sin Google."""
+    """La clave propia de Google AI Studio (20-dic), con las cuotas de Juan: Flash (20 al día cada uno) solo para
+    el juez, en cascada; Flash-Lite (500 al día) primero en el barrido, los títulos y la visión. El resto de
+    proveedores sigue sin Google."""
 
     def setUp(self):
         super().setUp()
@@ -3192,93 +3193,108 @@ class TestGeminiPropio(ConRed):
         self.env.start()
         for k in ("OPENROUTER_API_KEY", "SHORTS_IA", "ZAI_API_KEY"):
             os.environ.pop(k, None)
-        self.cuerpos = []
+        self.pedidos = []
+        self.esperas = []
+        self.sleep.stop()
+        self.sleep = mock.patch("time.sleep", self.esperas.append)
+        self.sleep.start()
 
     def tearDown(self):
         self.env.stop()
         super().tearDown()
 
-    def _google(self, modelo_pedido_ok, status=200, texto=None):
+    def _google(self, fallos=None):
+        """Respuesta de Google por modelo: fallos = {modelo: (status, texto) o lista de ellos, en orden}."""
+        fallos = {k: list(v) if isinstance(v, list) else [v] for k, v in (fallos or {}).items()}
+
         def r(url, cab, datos, metodo):
             d = json.loads(datos)
-            self.cuerpos.append((d["model"], d.get("max_tokens")))
-            if status != 200:
-                return resp(status, texto or {"error": {"status": "RESOURCE_EXHAUSTED"}})
+            self.pedidos.append((d["model"], d.get("max_tokens")))
+            if fallos.get(d["model"]):
+                st, tx = fallos[d["model"]].pop(0) if len(fallos[d["model"]]) > 1 else fallos[d["model"]][0]
+                return resp(st, tx)
             return resp(200, {"model": d["model"], "choices": [{"message": {"content": '{"momentos": []}'}}]})
         return r
 
-    def test_flash_solo_si_se_pide_y_lite_antes_de_groq(self):
-        self.rutas["super-ia.example"] = resp(0, error="URLError: ConnectionRefusedError")
-        self.rutas["generativelanguage"] = self._google(True)
-        self.rutas["api.groq.com"] = respuesta_ia([])
+    def test_barrido_con_flash_lite_y_juez_con_flash(self):
+        self.rutas["generativelanguage"] = self._google()
+        self.rutas["super-ia.example"] = respuesta_ia([])
         ctx = {}
-        ia.pedir(CONF, "s", "c", ctx)                         # barrido: Flash-Lite, nunca Flash
-        self.assertEqual(ctx["usados"], ["gemini-lite"])
-        self.assertEqual(self.cuerpos[-1][0], "gemini-3.5-flash-lite")
-        ia.pedir(CONF, "s", "c", ctx, orden=["gemini", "groq-directo"], max_tokens=2500)   # el juez: Flash
-        self.assertEqual(ctx["usados"][-1], "gemini")
-        self.assertEqual(self.cuerpos[-1], ("gemini-3-flash-preview", 16000))   # sin el tope de Groq
+        ia.pedir(CONF, "s", "c", ctx)                          # barrido y títulos: 3.5 Flash-Lite, delante de super-ia
+        self.assertEqual(self.pedidos[-1][0], "gemini-3.5-flash-lite")
+        ia.pedir(CONF, "s", "c", ctx, orden=CONF["juez"]["proveedores"], max_tokens=2500)   # juez: Hydrogen
+        self.assertEqual(self.pedidos[-1], ("gemini-4-hydrogen", 16000))   # sin el tope de salida de Groq
+        self.assertFalse(any(m in ("gemini-4-hydrogen", "gemini-3.8-flash") for m, _ in self.pedidos[:1]))
 
-    def test_cupo_del_dia_no_espera_ni_insiste(self):
-        self.rutas["super-ia.example"] = resp(0, error="URLError: ConnectionRefusedError")
-        self.rutas["generativelanguage"] = self._google(False, 429, {"error": {"message": "Quota exceeded for "
-                                                                    "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}})
-        self.rutas["api.groq.com"] = respuesta_ia([])
-        esperas = []
-        with mock.patch("time.sleep", esperas.append):
-            ctx = {}
-            ia.pedir(CONF, "s", "c", ctx, orden=["gemini", "groq-directo"])
-            self.assertEqual(ctx["usados"], ["groq-directo"])
-            self.assertIn("gemini", ctx["caidos"])
-            n = len(self.cuerpos)
-            ia.pedir(CONF, "s", "c", ctx, orden=["gemini", "groq-directo"])
-        self.assertEqual(len(self.cuerpos) - n, 0)            # no se le vuelve a pedir
-        self.assertFalse([x for x in esperas if 12 < x <= 13.5])   # ni la espera del cupo del minuto (13 s)
+    def test_429_un_reintento_y_salta_solo_ese_modelo(self):
+        cupo = (429, {"error": {"message": "Resource has been exhausted (e.g. check quota)."}})
+        dia = (429, {"error": {"message": "Quota exceeded: GenerateRequestsPerDayPerProjectPerModel-FreeTier"}})
+        self.rutas["generativelanguage"] = self._google({"gemini-4-hydrogen": cupo, "gemini-3.8-flash": dia})
+        ctx = {}
+        ia.pedir(CONF, "s", "c", ctx, orden=CONF["juez"]["proveedores"])
+        modelos = [m for m, _ in self.pedidos]
+        self.assertEqual(modelos, ["gemini-4-hydrogen", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-helium"])
+        self.assertEqual(ctx["usados"], ["gemini-helium"])
+        self.assertTrue({"gemini-hydrogen", "gemini-38"} <= ctx["caidos"])
+        self.assertNotIn("gemini-helium", ctx["caidos"])
+        self.assertIn(13.0, self.esperas)                      # la pausa de su cupo por minuto, una vez
+        n = len(self.pedidos)
+        ia.pedir(CONF, "s", "c", ctx, orden=CONF["juez"]["proveedores"])
+        self.assertEqual([m for m, _ in self.pedidos[n:]], ["gemini-helium"])   # los gastados ya no se piden
+
+    def test_503_pasajero_no_lo_tumba(self):
+        self.rutas["generativelanguage"] = self._google({"gemini-4-hydrogen": (503, {"error": {"status": "UNAVAILABLE"}})})
+        ctx = {}
+        ia.pedir(CONF, "s", "c", ctx, orden=CONF["juez"]["proveedores"])
+        self.assertEqual(ctx["usados"], ["gemini-38"])
+        self.assertNotIn("gemini-hydrogen", ctx.get("caidos", set()))
 
     def test_solo_la_clave_propia_puede_ser_google(self):
+        provs = {p["nombre"]: p for p in CONF["ia"]["proveedores"]}
         self.rutas["super-ia.example"] = resp(200, {"model": "gemini-2.5-flash",
                                                     "choices": [{"message": {"content": '{"momentos": []}'}}]})
-        self.rutas["generativelanguage"] = self._google(True)
-        ctx = {}
-        ia.pedir(CONF, "s", "c", ctx)
-        self.assertEqual(ctx["usados"], ["gemini-lite"])       # freellm respondió con Gemini: no vale
+        with self.assertRaises(ia.FalloIA):
+            ia._llamar(provs["freellm"], "s", "c")
+        self.rutas["generativelanguage"] = self._google()
+        self.assertEqual(ia._llamar(provs["gemini-lite"], "s", "c"), {"momentos": []})
 
-    def test_juez_en_una_sola_llamada_con_gemini(self):
+    def test_juez_en_una_sola_llamada_con_gemini_y_en_tandas_con_groq(self):
         from shorts import juez
         cands = [{"inicio": k * 100.0, "fin": k * 100.0 + 40, "titulo": f"Idea {k}", "vista": "v", "dicho": "x " * 400}
                  for k in range(30)]
         pedidas = []
 
         def pedir(conf, sistema, texto, ctx, validar=None, orden=None, max_tokens=None):
-            pedidas.append(texto.count("\n[") + texto.count("<candidatos>\n["))
+            pedidas.append(1)
             return {"candidatos": [{"id": k, "nota": 7, "decision": "subir"} for k in range(1, 31)]}
         with mock.patch.object(ia, "pedir", pedir):
             juez.juzgar(CONF, "directo", cands, {}, lambda *_: None)
         self.assertEqual(len(pedidas), 1)
         pedidas.clear()
+        sin_gemini = {"caidos": {"gemini-hydrogen", "gemini-38", "gemini-helium", "gemini", "gemini-36"}}
         with mock.patch.object(ia, "pedir", pedir):
-            juez.juzgar(CONF, "directo", cands, {"caidos": {"gemini"}}, lambda *_: None)   # sin Gemini: tandas
+            juez.juzgar(CONF, "directo", cands, sin_gemini, lambda *_: None)
         self.assertGreater(len(pedidas), 1)
 
-    def test_vision_gemini_tras_super_ia_y_sin_cupo_fuera(self):
+    def test_vision_lite_primero_y_429_salta_de_modelo(self):
         from shorts import vision
         intentos, _ = vision._intentos(dict(CONF))
-        nombres = [x[0] for x in intentos]
-        self.assertEqual(nombres[:2], ["freellm", "gemini"])
-        self.assertIn("gemini", vision.PERMITE_GOOGLE)
-        self.rutas["generativelanguage"] = self._google(False, 429, {"error": {"message": "per day quota"}})
+        self.assertEqual([x[0] for x in intentos][:5], ["gemini-lite", "gemini-lite-31", "gemini-36", "gemini", "freellm"])
+        cupo = (429, {"error": {"message": "Resource has been exhausted"}})
+        dia = (429, {"error": {"message": "per day quota"}})
+        self.rutas["generativelanguage"] = self._google({"gemini-3.5-flash-lite": cupo, "gemini-3.1-flash-lite": dia})
         caidos = set()
-        with mock.patch("time.sleep", lambda s: None):
-            r = vision._probar_modelos([x for x in intentos if x[0] == "gemini"], [{"type": "text", "text": "x"}],
-                                       {"google"}, caidos, 90, None, lambda *_: None)
-        self.assertIsNone(r)
-        self.assertIn("gemini/gemini-3-flash-preview", caidos)
-        self.rutas["generativelanguage"] = resp(200, {"model": "gemini-3-flash-preview", "choices": [{"message": {
+        r = vision._probar_modelos(intentos[:3], [{"type": "text", "text": "x"}], {"google"}, caidos, 90, None,
+                                   lambda *_: None)
+        self.assertEqual([m for m, _ in self.pedidos], ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite",
+                                                        "gemini-3.1-flash-lite", "gemini-3.6-flash"])
+        self.assertEqual(caidos, {"gemini-lite/gemini-3.5-flash-lite", "gemini-lite-31/gemini-3.1-flash-lite"})
+        self.assertIsNone(r)                                   # (su respuesta de prueba no trae descripción)
+        self.rutas["generativelanguage"] = resp(200, {"model": "gemini-3.5-flash-lite", "choices": [{"message": {
             "content": '{"descripcion": "Un coche vuela por encima del puente", "accion": 8}'}}]})
-        r = vision._probar_modelos([x for x in intentos if x[0] == "gemini"], [{"type": "text", "text": "x"}],
-                                   {"google"}, set(), 90, None, lambda *_: None)
+        r = vision._probar_modelos(intentos[:1], [{"type": "text", "text": "x"}], {"google"}, set(), 90, None,
+                                   lambda *_: None)
         self.assertEqual(r["accion"], 8)                       # a la clave propia sí se le acepta Gemini
-
 
 if __name__ == "__main__":
     unittest.main()
