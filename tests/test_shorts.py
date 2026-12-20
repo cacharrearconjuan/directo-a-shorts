@@ -2026,7 +2026,7 @@ class TestJuez(unittest.TestCase):
 
     def test_prompt_sin_anclaje(self):
         from shorts import juez
-        s = juez.SISTEMA.format(que="del vídeo", criterios="c", anclas="a", gustos="")
+        s = juez.SISTEMA.format(que="del vídeo", criterios="c", anclas="a", gustos="", extra="", campos="")
         self.assertNotIn('"nota": 7', s)
         self.assertNotIn('"se_entiende_solo": true,', s)
         self.assertIn("true|false", s)
@@ -3016,6 +3016,125 @@ class TestAuditoriaAntigravity(ConRed):
         filtro = filtro[filtro.index("-filter_complex") + 1]
         # (comprobado con ffmpeg de verdad en una carpeta así: sin escapar, ffmpeg no arranca)
         self.assertIn(r"ass=filename=/tmp/a\, b \[c\]\\:d\\\'e\; f/s.ass,setsar", filtro)
+
+
+class TestCerosCortesAMedias(unittest.TestCase):
+    """Que el Short no se corte antes de que acabe lo que pasa (Gemini, 20-dic)."""
+
+    FRASES = [(0.0, 5.0, "si os sale este error no os asustéis"), (5.0, 40.0, "lo que hay que hacer es borrar la caché"),
+              (40.0, 44.0, "y reiniciar el router y ya tenéis"), (44.0, 48.0, "internet funcionando otra vez sin cortes"),
+              (48.0, 52.0, "bueno y ahora pasamos a otra cosa")]
+
+    def test_cierre_alarga_hasta_donde_se_cierra_la_idea(self):
+        from shorts import juez
+        fin = juez.cierre(self.FRASES, 0.0, 43.0, "internet funcionando otra vez sin cortes", dmax=120)
+        self.assertEqual(fin, 48.35)
+        self.assertIsNone(juez.cierre(self.FRASES, 0.0, 49.0, "internet funcionando otra vez sin cortes", 120))  # ya acaba
+        self.assertIsNone(juez.cierre(self.FRASES, 0.0, 43.0, "internet funcionando otra vez sin cortes", 45))   # se pasa
+        self.assertIsNone(juez.cierre(self.FRASES, 0.0, 43.0, "", 120))
+        self.assertIsNone(juez.cierre(self.FRASES, 0.0, 43.0, "palabras que no están", 120))
+
+    def test_juez_lee_termina_en_y_segundos_de_mas(self):
+        from shorts import juez
+        out = {"candidatos": [{"id": 1, "nota": 8, "decision": "subir", "termina_en": "otra vez sin cortes",
+                               "alargar_fin_s": 12}, {"id": 2, "nota": 7, "decision": "subir", "alargar_fin_s": True},
+                              {"id": 3, "nota": 7, "decision": "subir", "alargar_fin_s": "8"}]}
+        r = juez.leer(out, {1, 2, 3})
+        self.assertEqual(r[1]["termina_en"], "otra vez sin cortes")
+        self.assertEqual([r[k]["alargar_fin_s"] for k in (1, 2, 3)], [15, 0, 8])
+        self.assertIn("Después del corte", juez.ficha(1, {"inicio": 0, "fin": 43, "despues": "internet funcionando"}))
+        self.assertIn('"termina_en"', juez.SISTEMA.format(que="", criterios="", anclas="", gustos="",
+                                                         extra=juez.EXTRA["principal"][0], campos=juez.EXTRA["principal"][1]))
+
+    def test_canal_principal_rescata_el_final(self):
+        from shorts import juez, largos
+        cand = [{"inicio": 0.0, "fin": 43.0, "nota": 8, "titulo": "Error de caché: cómo arreglarlo"}]
+
+        def juzgar(conf, canal, revisar, ctx, registro=print, que="", gustos=""):
+            for c in revisar:
+                self.assertIn("internet funcionando", c["despues"])
+                c["juez"] = {"nota": 8, "decision": "subir", "relleno": False, "se_entiende_solo": True,
+                             "tiene_final": False, "gancho_inicio": True, "repetido_de": None,
+                             "termina_en": "internet funcionando otra vez sin cortes", "empieza_en": ""}
+                c["juez_nota"] = juez.nota_final(c["juez"], "principal", True)
+            return True
+        with mock.patch.object(juez, "juzgar", juzgar):
+            elegidos, flojas = largos.mirar_y_juzgar(CONF, {"titulo": "Router", "segundos": 600}, self.FRASES, cand,
+                                                     None, {}, lambda *_: None)
+        self.assertEqual(elegidos[0]["fin"], 48.35)
+        self.assertEqual(elegidos[0]["juez_nota"], 7)          # sin final era un 5 (sin imagen, el tope es 7)
+        self.assertNotIn("despues", elegidos[0])
+        self.assertFalse(flojas)
+
+    def test_fin_de_directo_no_corta_una_frase(self):
+        a = analisis_falso(600)
+        a["linea_hud"] = "1" * 600
+        a["subtitulos"] = [{"t0": 108.0, "t1": 116.5, "texto": "Te dije que no tocaras el coche"}]
+        self.assertEqual(seleccion._ampliar_fin(100.0, a, 12), 117.5)    # acaba la frase
+        a["subtitulos"] = []
+        self.assertEqual(seleccion._ampliar_fin(100.0, a, 12), 112.0)    # como antes
+        a["subtitulos"] = [{"t0": 108.0, "t1": 140.0, "texto": "Una frase eterna"}]
+        self.assertEqual(seleccion._ampliar_fin(100.0, a, 12), 120.0)    # nunca más de 20 s
+        a["linea_hud"] = "1" * 114 + "0" * 486
+        a["subtitulos"] = [{"t0": 108.0, "t1": 116.5, "texto": "Te dije que no tocaras el coche"}]
+        self.assertEqual(seleccion._ampliar_fin(100.0, a, 12), 114.0)    # hasta la cinemática, no más
+
+    def test_pausas_con_ffmpeg(self):
+        import subprocess as sp
+        from shorts import largos
+        d = tempfile.mkdtemp()
+        lista = os.path.join(d, "l.m3u8")
+        sp.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                "sine=frequency=300:sample_rate=48000:duration=20", "-f", "lavfi", "-i",
+                "testsrc=size=160x120:rate=25:duration=20", "-af", "volume=enable='between(t,11.0,11.6)':volume=0",
+                "-c:v", "libx264", "-c:a", "aac", "-f", "hls", "-hls_time", "4", "-hls_list_size", "0", lista], check=True)
+        (a, b), = largos.silencios(lista, 11.8)
+        self.assertAlmostEqual(a, 11.0, delta=0.15)
+        self.assertAlmostEqual(b, 11.6, delta=0.15)
+        ini, fin = largos.ajustar_a_pausas(lista, 2.0, 10.8, 5, 30)
+        self.assertEqual(ini, 2.0)
+        self.assertAlmostEqual(fin, 11.3, delta=0.15)          # el final se alarga hasta la pausa
+        self.assertEqual(largos.ajustar_a_pausas(lista, 2.0, 12.4, 5, 30), (2.0, 12.4))   # nunca hacia atrás
+        self.assertEqual(largos.ajustar_a_pausas(None, 2.0, 12.4, 5, 30), (2.0, 12.4))
+        shutil.rmtree(d, ignore_errors=True)
+
+    def _rescate(self, ve_final):
+        from shorts import juez
+        a = analisis_falso(600)
+        a["linea_hud"] = "1" * 600
+        c = {"inicio": 100.0, "fin": 150.0, "titulo": "Huida en avioneta", "vista": "vuela bajo", "puntos": 50,
+             "juez": {"nota": 8, "decision": "subir", "relleno": False, "se_entiende_solo": True, "tiene_final": False,
+                      "gancho_inicio": True, "repetido_de": None, "alargar_fin_s": 8}, "juez_nota": 5}
+        otro = {"inicio": 300.0, "fin": 340.0, "juez": {"nota": 6, "alargar_fin_s": 8, "tiene_final": False},
+                "juez_nota": 5}
+        mirados, juzgados = [], []
+
+        def mirar(m, *a_, **k):
+            mirados.append((m["inicio"], m["fin"]))
+            m["vista"] = "aterriza en la playa" if ve_final else "sigue volando"
+            return True
+
+        def juzgar(conf, canal, cs, ctx, registro=print, que="", gustos=""):
+            juzgados.append(len(cs))
+            for x in cs:
+                x["juez"] = dict(x["juez"], tiene_final=ve_final, alargar_fin_s=0)
+                x["juez_nota"] = juez.nota_final(x["juez"], "directo", True)
+            return True
+        with mock.patch.object(seleccion, "mirar_clip", mirar), mock.patch.object(juez, "juzgar", juzgar):
+            seleccion._rescatar_finales([c, otro], a, CONF, {}, lambda t: None, lambda *_: None)
+        return c, otro, mirados, juzgados
+
+    def test_directo_rescata_el_final_si_se_ve(self):
+        c, otro, mirados, juzgados = self._rescate(True)
+        self.assertEqual(mirados, [(103.0, 158.0)])              # solo el bueno; 55 s como mucho: sobra el principio
+        self.assertEqual(juzgados, [1])
+        self.assertEqual((c["inicio"], c["fin"], c["juez_nota"]), (103.0, 158.0, 8))
+        self.assertEqual(otro["fin"], 340.0)
+
+    def test_directo_si_sigue_sin_final_queda_igual(self):
+        c, _, _, _ = self._rescate(False)
+        self.assertEqual((c["inicio"], c["fin"], c["juez_nota"], c["vista"]), (100.0, 150.0, 5, "vuela bajo"))
+        self.assertEqual(c["juez"]["alargar_fin_s"], 8)
 
 
 if __name__ == "__main__":

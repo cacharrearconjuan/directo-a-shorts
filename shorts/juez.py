@@ -97,12 +97,28 @@ SISTEMA = (
     "dice. Si no hace falta, \"\".\n"
     "- «titulo»: solo si el propuesto no cuadra con lo que pasa (35-70 caracteres, castellano de España, un "
     "emoji como mucho). Si cuadra, \"\".\n"
+    "{extra}"
     "Responde solo JSON, con un elemento por candidato: {{\"candidatos\": [{{\"id\": número, "
     "\"que_pasa\": \"una frase\", \"se_entiende_solo\": true|false, \"tiene_final\": true|false, "
     "\"gancho_inicio\": true|false, \"relleno\": true|false, \"repetido_de\": número|null, "
     "\"decision\": \"subir|flojo|descartar\", \"nota\": 1-10, \"titulo\": \"\", \"empieza_en\": \"\", "
-    "\"motivo\": \"por qué, en una frase\"}}]}}"
+    "{campos}\"motivo\": \"por qué, en una frase\"}}]}}"
 )
+
+# Lo que cada canal añade para rescatar un final que se corta (Gemini, 20-dic): en el canal principal el juez
+# lee lo que se dice justo después del corte y copia dónde se cierra la idea; en los directos pide unos
+# segundos más si el desenlace aún no se ve y se vuelve a mirar
+EXTRA = {
+    "principal": (
+        "- «termina_en»: solo si la explicación o el resultado se cortan antes de cerrarse y el cierre está en "
+        "«Después del corte»: las 5 o 6 últimas palabras exactas donde termina de verdad la idea, copiadas de "
+        "ahí. Si no hace falta, \"\".\n",
+        "\"termina_en\": \"\", "),
+    "directo": (
+        "- «alargar_fin_s»: 8 o 15 solo si el clip es bueno (nota 7 o más) pero se corta antes del desenlace "
+        "(lo último que se ve aún es la acción a medias); si no, 0.\n",
+        "\"alargar_fin_s\": 0, "),
+}
 
 TOPE_SIN_IMAGEN = {"directo": 6, "principal": 7}
 
@@ -133,6 +149,8 @@ def ficha(k, c):
         lineas.append("La imagen acompaña a lo que se dice: " + ("sí" if c["se_ve_lo_que_explica"] else "no"))
     if c.get("dicho"):
         lineas.append("Se dice: " + _corto(c["dicho"]))
+    if c.get("despues"):
+        lineas.append("Después del corte (por si se corta a medias): " + _corto(c["despues"], 300, 300, 0))
     lineas.append("Título propuesto: " + str(c.get("titulo") or "")[:95])
     if c.get("por_que"):
         lineas.append("Por qué lo propuso: " + str(c["por_que"])[:160])
@@ -208,8 +226,19 @@ def leer(out, ids):
                   "repetido_de": repetido if repetido != k else None,
                   "titulo": " ".join(str(x.get("titulo") or "").split())[:95],
                   "empieza_en": " ".join(str(x.get("empieza_en") or "").split())[:80],
+                  "termina_en": " ".join(str(x.get("termina_en") or "").split())[:80],
+                  "alargar_fin_s": _segundos_mas(x.get("alargar_fin_s")),
                   "motivo": " ".join(str(x.get("motivo") or "").split())[:200]}
     return res
+
+
+def _segundos_mas(v):
+    """0, 8 o 15 (lo más cercano a lo que pida el modelo; nada raro)."""
+    try:
+        s = float(v) if not isinstance(v, bool) else 0.0
+    except (TypeError, ValueError):
+        return 0
+    return 0 if s < 4 else 8 if s < 11.5 else 15
 
 
 def nota_final(v, canal, con_imagen):
@@ -250,8 +279,10 @@ def juzgar(conf, canal, candidatos, ctx, registro=print, que="", gustos=""):
     if not candidatos:
         return False
     cj = conf.get("juez") or {}
+    extra, campos = EXTRA.get(canal, ("", ""))
     sistema = SISTEMA.format(que=que or "del mismo vídeo", criterios=CRITERIOS[canal], anclas=ANCLAS[canal],
-                             gustos=(gustos.strip() + "\n") if gustos and gustos.strip() else "")
+                             gustos=(gustos.strip() + "\n") if gustos and gustos.strip() else "",
+                             extra=extra, campos=campos)
     fichas = [(k, ficha(k, c)) for k, c in enumerate(candidatos, 1)]
     orden = cj.get("proveedores", ["groq-directo"])
 
@@ -394,6 +425,34 @@ def gancho(frases, ini, fin, empieza_en, dmin, max_recorte=10.0, margen=0.35):
             return None
         nuevo = max(ini, round(inicio - margen, 2))
         return nuevo if fin - nuevo >= dmin else None
+    return None
+
+
+def cierre(frases, ini, fin, termina_en, dmax, max_extra=20.0, margen=0.35):
+    """Nuevo final si el juez dice que la idea se cierra un poco después del corte: donde acaban las
+    palabras de `termina_en` (aunque crucen de una línea a otra), entre 2 s antes del corte y `max_extra` s
+    después, más un margen. None si no se encuentra, si ya acaba ahí o si pasaría de `dmax`."""
+    buscadas = _palabras(termina_en)[-6:]
+    if len(buscadas) < 3:
+        return None
+    clave = buscadas[-3:]
+    plano = []                                      # (palabra, instante en que acaba) de las líneas cercanas
+    for t0, t1, texto in frases:
+        if t1 < fin - 4 or t0 > fin + max_extra + 2:
+            continue
+        pal = _palabras(texto)
+        plano += [(p, t0 + (t1 - t0) * (i + 1) / max(1, len(pal))) for i, p in enumerate(pal)]
+    palabras = [p for p, _ in plano]
+    for i in range(len(plano) - 2):
+        if palabras[i:i + 3] != clave:
+            continue
+        final = plano[i + 2][1]
+        if final < fin - 2 or final > fin + max_extra:
+            continue
+        if final <= fin + 0.5:
+            return None                             # ya acaba ahí: no hay nada que alargar
+        nuevo = round(final + margen, 2)
+        return nuevo if nuevo - ini <= dmax else None
     return None
 
 

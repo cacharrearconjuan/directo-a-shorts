@@ -5,6 +5,7 @@ quedan los mejores.
 Por las políticas de Rockstar y Capcom, la historia guía, pero se corta partida:
 nada de cinemáticas sueltas, ni finales, ni revelaciones de la trama.
 """
+import copy
 import re
 
 from . import ia, idioma
@@ -257,18 +258,30 @@ def dar_contexto(m, analisis, conf):
     return m
 
 
-def _ampliar_fin(fin, analisis, extra):
-    """fin + extra, sin meterse en una cinemática ni en el menú (ni pasar del final del directo)."""
-    nuevo = min(fin + extra, analisis["duracion"] - 5)
+def _primer_corte(fin, hasta, analisis):
+    """El primer segundo entre fin y hasta que ya es cinemática o menú (o hasta, si no hay)."""
     linea = analisis.get("linea_hud") or ""
     if linea:
-        for t in range(int(fin), int(nuevo)):
+        for t in range(int(fin), int(hasta)):
             if t < len(linea) and linea[t] in "0m":
                 return float(max(fin, t))
-        return round(nuevo, 1)
-    for v, _ in _solapadas(analisis, fin, nuevo):
+        return hasta
+    for v, _ in _solapadas(analisis, fin, hasta):
         if v.get("menu") or (v.get("hud") is not None and v["hud"] < 0.5):
             return float(max(fin, v["t0"]))
+    return hasta
+
+
+def _ampliar_fin(fin, analisis, extra, tope=20):
+    """fin + extra, sin meterse en una cinemática ni en el menú (ni pasar del final del directo). Si en ese
+    momento un personaje está a mitad de frase, hasta que la acaba (+1 s), sin pasar de fin + tope: antes se
+    cortaba a ciegas a los 12 s aunque estuviera hablando (Gemini, 20-dic). Los «HAS FALLADO» ya los cierra
+    ajustar_a_fallo."""
+    corte = _primer_corte(fin, min(fin + tope, analisis["duracion"] - 5), analisis)
+    nuevo = min(fin + extra, corte)
+    for ev in sorted(analisis.get("subtitulos") or [], key=lambda x: x["t0"]):
+        if ev["t0"] < nuevo < ev["t1"] + 0.5 and ev["t0"] >= fin - 30:
+            nuevo = max(nuevo, min(corte, ev["t1"] + 1.0))
     return round(nuevo, 1)
 
 
@@ -613,6 +626,54 @@ def titular(m, analisis, conf, ctx, fotograma, registro=print, etiqueta="", vuel
     return poner_titulo(m, analisis, conf, ctx, registro, etiqueta)
 
 
+def _rescatar_finales(a_juzgar, analisis, conf, ctx, fotograma, registro=print, gustos="", maximo=2):
+    """Los buenos (7 o más) que el juez ve cortados antes del desenlace y para los que pide unos segundos más
+    («alargar_fin_s»): se alargan sin meterse en cinemáticas (si pasa de la duración máxima, sobra el
+    principio), se vuelven a mirar y se vuelven a juzgar juntos. Si el juez sigue sin ver el final, el clip
+    queda exactamente como estaba (Gemini, 20-dic). Como mucho `maximo`: una mirada y una llamada más."""
+    from . import juez  # noqa: WPS433
+    dmax = (conf.get("duracion") or {}).get("max", 55)
+    pedidos = [c for c in a_juzgar if (c.get("juez") or {}).get("alargar_fin_s") and c["juez"].get("nota", 0) >= 7
+               and c["juez"].get("tiene_final") is False and c.get("tipo") != "racha" and c.get("fallo") is None
+               and len(c.get("trozos") or [1]) == 1]
+    pedidos = sorted(pedidos, key=lambda c: -c["juez"]["nota"])[:maximo]
+    if not pedidos or fotograma is None:
+        return
+    claves = ("inicio", "fin", "trozos", "vista", "accion", "cartel", "carteles", "dicho", "juez", "juez_nota",
+              "titulo_juez")
+    antes = [{k: copy.deepcopy(c[k]) for k in claves if k in c} for c in pedidos]
+    alargados = []
+    for c in pedidos:
+        fin = _primer_corte(c["fin"], min(c["fin"] + c["juez"]["alargar_fin_s"], analisis["duracion"] - 5), analisis)
+        if fin - c["fin"] < 3:
+            continue
+        registro(f"[juez] {hms(c['inicio'])}: se corta antes del desenlace; lo alargo {fin - c['fin']:.0f} s y lo "
+                 "vuelvo a mirar")
+        c["inicio"], c["fin"] = round(max(c["inicio"], fin - dmax), 1), round(fin, 1)
+        if c.get("trozos"):
+            c["trozos"] = [[c["inicio"], c["fin"]]]
+        try:
+            mirar_clip(c, analisis, conf, ctx, fotograma, registro, vueltas=1)
+        except Exception as e:  # sin la nueva mirada no se puede saber si ya se ve el final
+            registro(f"[vision] no se pudo volver a mirar ({type(e).__name__})")
+            continue
+        c["carteles"] = [x for x in (c.get("cartel") or []) if x]
+        c["dicho"] = " / ".join(dict.fromkeys(s_["texto"] for s_ in subtitulos_para(analisis, c["inicio"], c["fin"])))
+        alargados.append(c)
+    if alargados:
+        juez.juzgar(conf, "directo", alargados, ctx, registro, que="del mismo directo de GTA 6 (alargados para ver "
+                    "el desenlace)", gustos=gustos)
+    for c, viejo in zip(pedidos, antes):
+        v = c.get("juez") or {}
+        if any(c is x for x in alargados) and v.get("tiene_final") and (c.get("juez_nota") or 0) >= (viejo.get("juez_nota") or 0):
+            registro(f"[juez] {hms(c['inicio'])}: alargado, ya se ve el final ({viejo.get('juez_nota')} → "
+                     f"{c['juez_nota']})")
+            continue
+        for k in claves:                            # no ha servido: tal cual estaba
+            c.pop(k, None)
+        c.update(viejo)
+
+
 def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print, etiqueta="", gustos=""):
     """Los mejores candidatos (por puntos) se miran antes de quedárselos, como haría una persona. Los que la
     visión dice que casi no tienen acción se quedan fuera antes de juzgar (las rachas no: el fallo ya es la
@@ -652,6 +713,7 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
 
     if fotograma is not None and a_juzgar and juez.juzgar(conf, "directo", a_juzgar, ctx, registro,
                                                           que="del mismo directo de GTA 6", gustos=gustos):
+        _rescatar_finales(a_juzgar, analisis, conf, ctx, fotograma, registro, gustos)
         for c in a_juzgar:
             if c.get("titulo_juez"):
                 c["titulo"] = c["titulo_juez"]

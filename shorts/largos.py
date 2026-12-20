@@ -659,6 +659,51 @@ def proponer(conf, v, frases, ctx, registro=print, gustos=""):
     return unicos
 
 
+def silencios(lista, t, ancho=1.5):
+    """[(a, b)] pausas de al menos 0,25 s en el sonido entre t-ancho y t+ancho (segundos del vídeo), con
+    silencedetect de ffmpeg y sin IA. [] si no hay o si falla (entonces el corte no se toca)."""
+    from . import hls  # noqa: WPS433
+    desde = max(0.0, t - ancho)
+    dura = (t + ancho) - desde
+    try:
+        p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-nostats", *hls.ENTRADA, "-ss", f"{desde:.2f}",
+                            "-t", f"{dura:.2f}", "-i", lista, "-vn", "-af", "silencedetect=noise=-32dB:d=0.25",
+                            "-f", "null", "-"], capture_output=True, text=True, timeout=90)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if p.returncode:
+        return []
+    out, abierto = [], None
+    for m in re.finditer(r"silence_(start|end): (-?[\d.]+)", p.stderr or ""):
+        x = max(0.0, float(m.group(2)))
+        if m.group(1) == "start":
+            abierto = x
+        elif abierto is not None:
+            out.append((round(desde + abierto, 2), round(desde + x, 2)))
+            abierto = None
+    if abierto is not None:                         # sigue en silencio al acabar el trozo mirado
+        out.append((round(desde + abierto, 2), round(desde + dura, 2)))
+    return out
+
+
+def ajustar_a_pausas(lista, ini, fin, dmin, dmax, ancho=1.5):
+    """(ini, fin) movidos al centro de la pausa de voz más cercana (a menos de `ancho` s) para no cortar a Juan
+    a mitad de palabra: los tiempos de los subtítulos bailan medio segundo (Gemini, 20-dic). Si no hay
+    pausa cerca o la duración saldría de [dmin, dmax], se quedan como estaban."""
+    def cerca(t, hacia):
+        # El principio solo se adelanta y el final solo se alarga (como mucho 0,3 s al revés): así nunca se
+        # come las últimas palabras que el juez acaba de rescatar
+        ps = [((a + b) / 2) for a, b in silencios(lista, t, ancho)]
+        ps = [c for c in ps if abs(c - t) <= ancho and (c - t) * hacia >= -0.3]
+        return round(min(ps, key=lambda c: abs(c - t)), 2) if ps else t
+    if not lista:
+        return ini, fin
+    nuevo_ini, nuevo_fin = cerca(ini, -1), cerca(fin, 1)
+    if not dmin <= nuevo_fin - nuevo_ini <= dmax:
+        return ini, fin
+    return nuevo_ini, nuevo_fin
+
+
 def mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro=print, gustos=""):
     """(momentos, son_flojos): a los mejores candidatos se les mira la imagen (sin repetir la misma pantalla
     quieta) y el juez los compara con los gustos de Juan. Recorta las muletillas del principio si el juez
@@ -666,11 +711,13 @@ def mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro=print, gust
     from . import juez, vision
     cj = conf.get("juez") or {}
     n = cuantas(conf, v, frases)
-    dmin, _ = duraciones(conf)
+    dmin, dmax = duraciones(conf)
     revisar = sorted(candidatos, key=lambda c: -c["nota"])[:int(cj.get("revisar_principal", 10))]
     caidos, sin_vista = set(), 0
     for c in revisar:
         c["dicho"] = " ".join(t for a, _, t in frases if c["inicio"] - 0.5 <= a < c["fin"])
+        # Lo que se dice justo después del corte: si la idea se cierra ahí, el juez dice dónde (termina_en)
+        c["despues"] = " ".join(t for a, _, t in frases if c["fin"] <= a < c["fin"] + 20)
         c["vista"] = ""
         if not lista:
             continue
@@ -703,8 +750,27 @@ def mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro=print, gust
             c["inicio"] = nuevo
             v_j = c.get("juez")
             if v_j and v_j.get("gancho_inicio") is False:   # recortado, ya engancha (lo vio Gemini)
-                c["juez_nota"] = juez.nota_final(dict(v_j, gancho_inicio=True), "principal", bool(c.get("vista")))
+                v_j["gancho_inicio"] = True
+                c["juez_nota"] = juez.nota_final(v_j, "principal", bool(c.get("vista")))
+        # Si la idea se cierra un poco después del corte, se alarga hasta ahí en vez de tirar el clip por
+        # «sin final» (Gemini, 20-dic)
+        final = juez.cierre(frases, c["inicio"], c["fin"], (c.get("juez") or {}).get("termina_en", ""), dmax)
+        if final is not None:
+            registro(f"[juez] {seleccion.hms(c['inicio'])}: acaba en {seleccion.hms(final)}, donde se cierra la idea")
+            c["fin"] = final
+            v_j = c.get("juez")
+            if v_j and v_j.get("tiene_final") is False:
+                v_j["tiene_final"] = True
+                c["juez_nota"] = juez.nota_final(v_j, "principal", bool(c.get("vista")))
     elegidos, _, flojas = juez.seleccionar(revisar, n, umbral=int(cj.get("umbral", 7)))
+    for c in elegidos:                              # sin cortar a mitad de palabra
+        ini, fin = ajustar_a_pausas(lista, c["inicio"], c["fin"], dmin, dmax)
+        if (ini, fin) != (c["inicio"], c["fin"]):
+            registro(f"[largos] {seleccion.hms(c['inicio'])}: corte ajustado a las pausas "
+                     f"({ini - c['inicio']:+.1f} s al principio, {fin - c['fin']:+.1f} s al final)")
+            c["inicio"], c["fin"] = ini, fin
+    for c in revisar:
+        c.pop("despues", None)
     registro(f"[juez] elegidos {len(elegidos)} de {len(revisar)} revisados" + (" (flojos)" if flojas else ""))
     return elegidos, flojas
 
