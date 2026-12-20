@@ -41,7 +41,7 @@
   ]
  },
  "ideas_vod": "ytd-RC7-XlRIX98",
- "ideas_vod_principal": "yt:YpwLJ3B73JA",
+ "ideas_vod_principal": "yt:v583zxT0Kfs",
  "latido": {
   "cron": "2026-12-20T16:01:15Z",
   "principal": "2026-12-20T15:51:14Z",
@@ -2174,10 +2174,33 @@
    "youtube_largo": "ugkQ7Z8KWI4"
   },
   "yt:v583zxT0Kfs": {
-   "actualizado": "2026-12-20T16:01:16Z",
+   "actualizado": "2026-12-20T16:08:20Z",
    "base": 290,
    "canal": "principal",
-   "estado": "pedido",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 862.6,
+     "gancho": "Así carga el YouTube personalizado en la PS5 sin tener internet.",
+     "inicio": 806.9,
+     "n": 291,
+     "nota_juez": 7,
+     "que_pasa": "Comprueba que Payload Manager falla sin exploit activo, lanza YouTube (1.2) sin internet, vuelve a entrar en Payload Manager funcionando y verifica que refrescar falla por no tener nano DNS.",
+     "tiktok_comentario": "¿En qué firmware tienes tu PS5 ahora mismo y qué método offline usas?",
+     "tiktok_gancho": "Mira lo rápido que carga todo en PS5 usando YouTube y sin nada de internet ni cable.",
+     "tipo": "largo",
+     "titulo": "PS5 100% offline: cargar el exploit desde YouTube 1.2 🚀",
+     "trozos": [
+      [
+       806.9,
+       862.6
+      ]
+     ],
+     "vista": "Se muestra la interfaz de usuario de una consola PlayStation 5, incluyendo el menú de aplicaciones, la carga de un 'Payload Manager' y la ejecución de la aplicación de YouTube."
+    }
+   ],
    "intentos": 0,
    "pedido_en": "2026-12-20T16:01:16Z",
    "segundos": 924,
