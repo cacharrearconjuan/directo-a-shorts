@@ -5,7 +5,10 @@
 
 base = lo que había al empezar; mio = lo que deja este trabajo; suyo = lo que hay ahora en la rama.
 Gana el lado que cambió algo. Si cambiaron los dos: los diccionarios se mezclan por clave, las
-listas de ideas por su número «n», las demás listas se juntan, y en lo demás gana «mio».
+listas de ideas por su número «n», las listas tipo conjunto (gustos, avisos) se juntan, las fechas de
+«latido» y «actualizado» se quedan con la más reciente, y en lo demás (también las listas con orden, como
+los trozos o los momentos, que juntadas salían duplicadas) gana «mio».
+Si «mio» o «suyo» no se pueden leer, falla: un «{}» haría creer que el otro lo borró todo.
 """
 import json
 import sys
@@ -18,6 +21,8 @@ def _es_lista_de_ideas(*listas):
 
 
 MONOTONOS = {"offset"}   # contadores que solo crecen (offset de Telegram): gana el mayor
+FECHAS_MAX = {"cron", "youtube", "principal", "actualizado"}   # fechas ISO que solo avanzan
+LISTAS_CONJUNTO = {"si", "no", "avisos_yt", "avisos_choque"}   # sin orden: se suman los añadidos de los dos
 
 
 def mezclar(base, mio, suyo, clave=None):
@@ -26,6 +31,8 @@ def mezclar(base, mio, suyo, clave=None):
     if suyo == base or suyo == mio:
         return mio
     if clave in MONOTONOS and isinstance(mio, int) and isinstance(suyo, int):
+        return max(mio, suyo)
+    if clave in FECHAS_MAX and isinstance(mio, str) and isinstance(suyo, str):
         return max(mio, suyo)
     if isinstance(mio, dict) and isinstance(suyo, dict):
         b = base if isinstance(base, dict) else {}
@@ -53,7 +60,9 @@ def mezclar(base, mio, suyo, clave=None):
                 i["n"] = max(x["n"] for x in out) + 1
                 out.append(i)
             return out
-        # Otras listas: se respetan los borrados de cada lado y se suman los añadidos de ambos
+        if clave not in LISTAS_CONJUNTO:
+            return mio
+        # Listas tipo conjunto: se respetan los borrados de cada lado y se suman los añadidos de ambos
         quitados_mios = [x for x in b if x not in mio]
         return [x for x in suyo if x not in quitados_mios] + [x for x in mio if x not in b and x not in suyo]
     return mio
@@ -61,11 +70,13 @@ def mezclar(base, mio, suyo, clave=None):
 
 def main():
     datos = []
-    for ruta in sys.argv[1:4]:
+    for k, ruta in enumerate(sys.argv[1:4]):
         try:
             with open(ruta, encoding="utf-8") as f:
                 datos.append(json.load(f))
-        except (OSError, ValueError):
+        except (OSError, ValueError) as ex:
+            if k:                                   # base vacía vale (todo es nuevo); mio o suyo, no
+                sys.exit(f"no puedo leer {ruta}: {ex}")
             datos.append({})
     json.dump(mezclar(*datos), sys.stdout, ensure_ascii=False, indent=1, sort_keys=True)
 

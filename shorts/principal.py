@@ -132,7 +132,7 @@ def leer_ordenes(conf, ruta_estado):
     ideas que montar y subir (eso necesita ffmpeg y va en otro paso)."""
     e = est.cargar(ruta_estado)
     tg = e.setdefault("telegram", {})
-    if not (os.environ.get("TELEGRAM_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")):
+    if not ((ordenes.token_ordenes() or os.environ.get("TELEGRAM_TOKEN")) and os.environ.get("TELEGRAM_CHAT_ID")):
         print("[ordenes] sin Telegram configurado")
         salida_github("montar", "no")
         return
@@ -571,6 +571,13 @@ def _subidas_youtube(n=20, e=None):
             subidas += [dict(x, canal="principal") for x in youtube.listar_subidas(largos.acceso(), n=n)]
         except Exception as ex:
             print(f"[ordenes] YouTube (canal principal) no contesta: {type(ex).__name__}")
+            lat = e.setdefault("latido", {}) if e is not None else None
+            if "invalid_grant" in str(ex) and lat is not None and (est.fecha(lat.get("aviso_invalid_grant_principal"))
+                                                               or est.ahora() - timedelta(days=2)) < est.ahora() - timedelta(days=1):
+                ordenes.mandar("⚠️ Google ha caducado el permiso de YouTube de Cacharrear con Juan: no veo sus vídeos "
+                               "nuevos ni puedo subir sus Shorts. Hay que pasar «Autorizar YouTube canal principal.bat» "
+                               "y poner el token nuevo en YT_REFRESH_TOKEN_PRINCIPAL.")
+                lat["aviso_invalid_grant_principal"] = est.iso(est.ahora())
         youtube.CADUCA_EN = caduca
     return subidas
 

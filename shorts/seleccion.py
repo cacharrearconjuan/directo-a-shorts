@@ -571,7 +571,9 @@ def poner_titulo(m, analisis, conf, ctx, registro=print, etiqueta=""):
     datos = [f"Juego: {etiqueta}" if etiqueta else "",
              (f"Es una racha: {len(trozos)} intentos seguidos que acaban igual." if len(trozos) > 1 else ""),
              "Carteles: " + (", ".join(carteles) or "ninguno (no hay fallo en este clip)"),
-             ("Título que propuso quien eligió el clip (sin ver la imagen; corrígelo si no encaja): "
+             (("Título que sugiere el editor, que ya vio la imagen (cámbialo solo si no cumple las reglas o "
+               "le falta un personaje del glosario): " if m.get("titulo_juez") else
+               "Título que propuso quien eligió el clip (sin ver la imagen; corrígelo si no encaja): ")
               + m["titulo"]) if m.get("titulo") else "",
              "Imagen: " + (vista or "(no hay descripción de la imagen: NO sabes qué se ve. No afirmes acciones "
                                     "concretas —tiroteo, persecución, explosión, un animal— salvo que los "
@@ -653,7 +655,7 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
         registro(f"[juez] elegidos {len(elegidos)} de {len(a_juzgar)} juzgados" + (" (flojos)" if flojas else ""))
         for c in revisar:                           # los subtítulos ya no hacen falta: que no engorden el estado
             c.pop("dicho", None)
-        return elegidos, resto + sin_accion + orden[len(revisar):]
+        return elegidos, resto + orden[len(revisar):]
     for c in revisar:
         c.pop("dicho", None)
     elegidos, resto = [], []

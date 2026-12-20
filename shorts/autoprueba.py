@@ -45,21 +45,31 @@ def tiempos(inicio_emision=8.66):
         if max(errores) > 0.6:
             raise RuntimeError(f"el análisis pone mal los tiempos (hasta {max(errores):.1f} s de error)")
 
-        # 2. Montaje de un Short (corte en el segundo 41)
+        # 2. Montaje de un Short (corte en el segundo 47, a 7 s del principio de su segmento), con un
+        #    subtítulo en el primer segundo: el texto quemado tiene que ir con el clip, no con la lista
+        #    (hasta el 19-dic salía adelantado y el título se iba antes de acabar: el «-ss» iba después)
         sub, ass, salida = (os.path.join(tmp, n) for n in ("t.m3u8", "t.ass", "t.mp4"))
-        base = lista.escribir(41.0, 44.0, sub)
+        base = lista.escribir(47.0, 50.0, sub)
         with open(ass, "w", encoding="utf-8") as f:
-            f.write(montaje.ass("Prueba", [], 2.0))
-        p = subprocess.run(montaje.comando(sub, 41.0 - base, 2.0, ass, salida), capture_output=True, text=True,
+            f.write(montaje.ass("Prueba", [{"t0": 0.0, "t1": 0.8, "texto": "SUBTITULO DE PRUEBA"}], 2.0, marca=""))
+        p = subprocess.run(montaje.comando(sub, 47.0 - base, 2.0, ass, salida), capture_output=True, text=True,
                            timeout=300)
         if p.returncode:
             raise RuntimeError(f"el montaje falló: {(p.stderr or '').strip()[-150:]}")
-        crudo = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", salida, "-frames:v", "1",
-                                "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=120).stdout
-        img = np.frombuffer(crudo, np.uint8).reshape(montaje.ALTO, montaje.ANCHO)
-        segundo = _segundo(img[montaje.Y_JUEGO + 20], montaje.ANCHO / 8)
-        if segundo != 41:
-            raise RuntimeError(f"el montaje empieza en el segundo {segundo} en vez del 41")
-        return f"análisis y montaje cuadran al segundo (vídeo que empieza en {inicio_emision} s)"
+
+        def fotograma(t):
+            crudo = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{t:.2f}", "-i", salida, "-frames:v", "1",
+                                    "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=120).stdout
+            return np.frombuffer(crudo, np.uint8).reshape(montaje.ALTO, montaje.ANCHO)
+        primero, ultimo = fotograma(0.0), fotograma(1.8)
+        segundo = _segundo(primero[montaje.Y_JUEGO + 20], montaje.ANCHO / 8)
+        if segundo != 47:
+            raise RuntimeError(f"el montaje empieza en el segundo {segundo} en vez del 47")
+        zona_sub = slice(montaje.Y_JUEGO + montaje.ALTO_JUEGO + 20, montaje.Y_JUEGO + montaje.ALTO_JUEGO + 160)
+        if primero[zona_sub].max() < 200 or ultimo[zona_sub].max() >= 200:
+            raise RuntimeError("los subtítulos quemados no van con el clip (salen a destiempo)")
+        if ultimo[300:420].max() < 200:
+            raise RuntimeError("el título desaparece antes de acabar el Short")
+        return f"análisis, montaje y subtítulos cuadran al segundo (vídeo que empieza en {inicio_emision} s)"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

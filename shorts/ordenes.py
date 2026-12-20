@@ -389,8 +389,8 @@ def _api(metodo, datos=None, timeout=30, token=None):
 
 def mandar(texto, html=False):
     """Manda un mensaje al chat. Con html=True, el texto va en HTML (p. ej. un <pre> que se copia de un toque)."""
-    if not (os.environ.get("TELEGRAM_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")):
-        print("[telegram] sin TELEGRAM_TOKEN/TELEGRAM_CHAT_ID; no se manda:\n" + texto)
+    if not ((token_ordenes() or os.environ.get("TELEGRAM_TOKEN")) and os.environ.get("TELEGRAM_CHAT_ID")):
+        print("[telegram] sin token de Telegram o sin TELEGRAM_CHAT_ID; no se manda:\n" + texto)
         return False
     ok = True
     for i in range(0, len(texto), 3900):                     # Telegram corta en 4096

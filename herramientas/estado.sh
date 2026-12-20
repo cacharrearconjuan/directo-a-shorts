@@ -69,8 +69,15 @@ guardar() {
     echo "No se pudo guardar (intento $i): $(echo "$salida" | tail -1 | cut -c1-160). Mezclo con lo último y reintento"
     sleep $(( (i < 6 ? i * 3 : 15) + RANDOM % 5 ))
     timeout 90 git fetch -q --depth 1 origin estado || continue
-    git show FETCH_HEAD:estado.json > .suyo.json 2>/dev/null || echo '{}' > .suyo.json
-    python3 "$OLDPWD/herramientas/mezclar.py" .base.json estado.json .suyo.json > .mezcla.json
+    # Si no se puede leer lo de la rama, se reintenta: con un «{}» la mezcla creería que el otro trabajo lo
+    # borró todo y se perdería el estado (lo vio Gemini el 19-dic)
+    if git cat-file -e FETCH_HEAD:estado.json 2>/dev/null; then
+      git show FETCH_HEAD:estado.json > .suyo.json || continue
+    else
+      echo '{}' > .suyo.json                      # la rama existe pero aún sin estado.json
+    fi
+    python3 "$OLDPWD/herramientas/mezclar.py" .base.json estado.json .suyo.json > .mezcla.json || continue
+    python3 -c 'import json; json.load(open(".mezcla.json"))' || continue
     mv .mezcla.json estado.json
     cp .suyo.json .base.json
     git reset -q --soft FETCH_HEAD

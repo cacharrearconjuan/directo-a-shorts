@@ -59,25 +59,31 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     ev = ([f"Dialogue: 0,{_tiempo_ass(0)},{fin},Marca,,0,0,0,,{marca}"] if marca else []) + \
          [f"Dialogue: 0,{_tiempo_ass(0)},{fin},Titulo,,0,0,0,,{escapar_ass(titulo)}"]
     for s in subtitulos:
-        if s["t1"] - s["t0"] < 0.4:
+        t0, t1 = max(0.0, s["t0"]), min(duracion, s["t1"])     # recortado al clip antes de mirar si dura poco
+        if t1 - t0 < 0.4:
             continue
-        ev.append(f"Dialogue: 0,{_tiempo_ass(s['t0'])},{_tiempo_ass(min(duracion, s['t1']))},Sub,,0,0,0,,"
-                  f"{escapar_ass(s['texto'])}")
+        ev.append(f"Dialogue: 0,{_tiempo_ass(t0)},{_tiempo_ass(t1)},Sub,,0,0,0,,{escapar_ass(s['texto'])}")
     return cab + "\n".join(ev) + "\n"
 
 
 def comando(entrada, desplazamiento, duracion, ruta_ass, salida):
-    """`entrada` es una lista recortada (hls.Lista.escribir) y `desplazamiento`, el segundo de esa
-    lista en que empieza el clip. El salto va DESPUÉS de -i: ffmpeg descodifica desde el primer
-    segmento y tira lo de antes, así que el corte es exacto (como mucho descarta un segmento)."""
-    filtro = (f"[0:v]scale={ANCHO}:{ALTO}:force_original_aspect_ratio=increase,crop={ANCHO}:{ALTO},"
+    """`entrada` es una lista recortada (hls.Lista.escribir) y `desplazamiento`, el segundo de esa lista en
+    que empieza el clip. El recorte va DENTRO del filtro (trim + setpts) y antes de quemar el texto (ass)
+    y de medir el volumen (loudnorm). Antes era un «-ss» de salida, que recorta después del filtro: el
+    texto se quemaba con los tiempos de la lista, así que los subtítulos salían adelantados `desplazamiento`
+    segundos y el título desaparecía antes de acabar (lo vio Gemini el 19-dic; comprobado con ffmpeg). El
+    vídeo de juego se encaja sin deformarlo si no es 16:9."""
+    d0 = max(0.0, float(desplazamiento))
+    d1 = d0 + float(duracion)
+    filtro = (f"[0:v]trim=start={d0:.3f}:end={d1:.3f},setpts=PTS-STARTPTS,split=2[v1][v2];"
+              f"[v1]scale={ANCHO}:{ALTO}:force_original_aspect_ratio=increase,crop={ANCHO}:{ALTO},"
               f"scale=270:480,boxblur=6:2,scale={ANCHO}:{ALTO},eq=brightness=-0.12[fondo];"
-              f"[0:v]scale={ANCHO}:{ALTO_JUEGO}[juego];"
-              f"[fondo][juego]overlay=0:{Y_JUEGO},ass=filename={ruta_ass},setsar=1[v];"
-              f"[0:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]")
+              f"[v2]scale={ANCHO}:{ALTO_JUEGO}:force_original_aspect_ratio=decrease[juego];"
+              f"[fondo][juego]overlay=(W-w)/2:{Y_JUEGO}+({ALTO_JUEGO}-h)/2,ass=filename={ruta_ass},setsar=1[v];"
+              f"[0:a]atrim=start={d0:.3f}:end={d1:.3f},asetpts=PTS-STARTPTS,"
+              f"loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]")
     return ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *hls.ENTRADA,
-            "-i", entrada, "-ss", f"{max(0.0, desplazamiento):.3f}", "-t", f"{duracion:.2f}",
-            "-filter_complex", filtro, "-map", "[v]", "-map", "[a]",
+            "-i", entrada, "-filter_complex", filtro, "-map", "[v]", "-map", "[a]",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", salida]
 
@@ -105,7 +111,14 @@ def montar(entrada, inicio, duracion, titulo, subtitulos, salida, registro=print
             registro(f"[montaje] intento {i + 1} falló: {red.sin_urls(ultimo)}")
             time.sleep(10 * (i + 1))
             continue
-        if p.returncode == 0 and os.path.exists(salida) and os.path.getsize(salida) > 100_000:
+        real = duracion_video(salida) if p.returncode == 0 and os.path.exists(salida) else None
+        if p.returncode == 0 and real and abs(real - duracion) > 2.5:
+            # (un segmento cortado a medias deja un vídeo más corto que pasa de 100 kB: Gemini)
+            ultimo = f"duración rara ({real:.1f} s en vez de {duracion:.1f} s)"
+            registro(f"[montaje] intento {i + 1} falló: {ultimo}")
+            time.sleep(10 * (i + 1))
+            continue
+        if p.returncode == 0 and real and os.path.getsize(salida) > 100_000:
             registro(f"[montaje] {os.path.basename(salida)} en {int(time.time() - t0)} s "
                      f"({os.path.getsize(salida) / 1e6:.1f} MB)")
             for r in (ruta_lista, ruta_ass):
@@ -163,13 +176,13 @@ def montar_trozos(entrada, trozos, titulo, subtitulos_de, salida, registro=print
             raise FalloMontaje("no se pudieron pegar los trozos: " + red.sin_urls((p.stderr or "").strip()[-200:] or "sin detalle"))
         esperado = sum(y - x for x, y in trozos)
         real = duracion_video(salida)
-        if real and abs(real - esperado) > 2:
-            raise FalloMontaje(f"el vídeo pegado dura {real:.1f} s y debería durar {esperado:.1f} s")
+        if not real or abs(real - esperado) > 2:
+            raise FalloMontaje(f"el vídeo pegado dura {real or 0:.1f} s y debería durar {esperado:.1f} s")
         registro(f"[montaje] {os.path.basename(salida)}: {len(trozos)} trozos pegados "
                  f"({real or 0:.1f} s, {os.path.getsize(salida) / 1e6:.1f} MB)")
         return salida
     except hls.FalloHLS as e:
-        raise FalloMontaje(str(e)[:200])
+        raise FalloMontaje(red.sin_urls(e)[:200])
     finally:
         for x in partes:
             try:
@@ -202,6 +215,16 @@ def _recortes_juego(ruta, carpeta, n):
     return rutas
 
 
+_DETECTOR = []
+
+
+def _detector(clase):
+    """NudeNet cargado una sola vez por trabajo (antes, el modelo se leía del disco en cada Short)."""
+    if not _DETECTOR:
+        _DETECTOR.append(clase())
+    return _DETECTOR[0]
+
+
 def revisar_desnudos(video, cada=0.5, umbral=0.5, umbral_fuerte=0.75, umbral_tapado=0.75,
                      fraccion_tapado=0.3, registro=print):
     """(True, detalle) si se puede publicar; (False, motivo) si no; (None, motivo) si no se pudo
@@ -224,7 +247,7 @@ def revisar_desnudos(video, cada=0.5, umbral=0.5, umbral_fuerte=0.75, umbral_tap
         fotos = sorted(glob.glob(os.path.join(tmp, "f*.jpg")))
         if p.returncode or not fotos:
             return None, "no se pudieron sacar fotogramas para el filtro"
-        detector = NudeDetector()
+        detector = _detector(NudeDetector)
         tapados, expuestos = 0, []
         for n, ruta in enumerate(fotos):
             tapado = False
@@ -251,6 +274,6 @@ def revisar_desnudos(video, cada=0.5, umbral=0.5, umbral_fuerte=0.75, umbral_tap
             extra = f"; ignoro un aviso suelto ({clase} {score:.2f} en el segundo {seg:.1f})"
         return True, f"filtro de desnudos: ok ({len(fotos)} fotogramas{extra})"
     except Exception as e:  # cualquier fallo = sin comprobar = no se publica
-        return None, f"el filtro de desnudos falló ({type(e).__name__}: {str(e)[:80]})"
+        return None, f"el filtro de desnudos falló ({type(e).__name__}: {red.sin_urls(e)[:80]})"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

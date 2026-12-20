@@ -113,6 +113,10 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
         a, b = max(0.0, desde + desfase), hasta + desfase
         args += ["--download-sections", f"*{a:.2f}-{b:.2f}", "--force-keyframes-at-cuts"]
         origen = a - desfase
+    else:
+        # Entero: más despacio (2 fragmentos a la vez y como mucho 3 MB/s). Bajar un directo de 3 h a 4 hilos
+        # fue lo que hizo que YouTube limitara la conexión de casa el 19-dic (lo propuso Gemini)
+        args += ["--concurrent-fragments", "2", "--limit-rate", "3M"]
     registro(f"[fuente] YouTube {yt_id} " + (f"{desde:.0f}-{hasta:.0f} s" if desde is not None else "entero")
              + f" a {alto}p por el proxy")
     # Siempre el cliente por defecto de yt-dlp: probado el 19-dic, es el único que da 1080p (tv, web_safari,

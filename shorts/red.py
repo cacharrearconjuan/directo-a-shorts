@@ -62,14 +62,14 @@ def pedir(url, timeout=30, cabeceras=None, datos=None, metodo=None, form=None):
         req = urllib.request.Request(url, data=cuerpo, headers=c, method=metodo)
         with urllib.request.urlopen(req, timeout=timeout) as f:
             b = f.read()
-            if f.headers.get("Content-Encoding") == "gzip":
+            if b and f.headers.get("Content-Encoding") == "gzip":   # (un 204 llega vacío)
                 b = gzip.decompress(b)
             return Resp(f.status, b, f.geturl(), cabeceras=dict(f.headers))
     except urllib.error.HTTPError as e:
         b = b""
         try:
             b = e.read()
-            if e.headers.get("Content-Encoding") == "gzip":
+            if b and e.headers.get("Content-Encoding") == "gzip":
                 b = gzip.decompress(b)
         except Exception:
             pass

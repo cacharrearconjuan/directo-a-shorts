@@ -26,7 +26,7 @@ import time
 import cv2
 import numpy as np
 
-from . import hls
+from . import hls, red
 
 PASO = 20            # segundos por ventana
 ANCHO, ALTO = 1280, 720
@@ -331,7 +331,7 @@ def _leer_trozo(lista, desde, hasta, cada=None):
         p.wait(timeout=60)
         if p.returncode:
             raise FalloAnalisis(f"ffmpeg terminó con {p.returncode} tras {i} fotogramas: "
-                                + " | ".join(list(ultimas)[-2:]))
+                                + red.sin_urls(" | ".join(list(ultimas)[-2:])))
     finally:
         if p.poll() is None:
             p.kill()

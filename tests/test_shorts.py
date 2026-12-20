@@ -698,8 +698,6 @@ class TestFlujo(FlujoBase):
         self.assertEqual(len([m for m in mandados if m.startswith("😕") and "#23" in m]), 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TestOrdenes(unittest.TestCase):
@@ -1898,6 +1896,7 @@ class TestTikTokRonda(unittest.TestCase):
         with mock.patch.object(largos, "_subtitulos", lambda *a, **k: {"subtitulos": [[0, 1, "hola"]]}), \
                 mock.patch.object(largos, "_montar_idea", self._montar), \
                 mock.patch.object(largos, "acceso", lambda: "tok"), \
+                mock.patch.object(largos, "comprobar_canal_principal", lambda *a: "Cacharrear con Juan"), \
                 mock.patch.object(youtube, "subidas_recientes", lambda *a, **k: {}), \
                 mock.patch.object(youtube, "subir", lambda token, archivo, meta: "nuevoVid123"), \
                 mock.patch.object(o, "mandar", lambda *a, **k: True), \
@@ -1963,6 +1962,7 @@ class TestVideoDelCanal(unittest.TestCase):
         mandados, lanzados = [], []
         with mock.patch.object(largos, "credenciales", lambda: {"x": 1}), \
                 mock.patch.object(largos, "acceso", lambda: "tok"), \
+                mock.patch.object(largos, "comprobar_canal_principal", lambda *a: "Cacharrear con Juan"), \
                 mock.patch.object(largos, "info_video", lambda token, vid: dict(info, id=vid)), \
                 mock.patch.object(youtube, "canal_del_token", lambda token: ("UCprincipal", "Cacharrear con Juan")), \
                 mock.patch.object(largos, "en_marcha", lambda e, vid: False), \
@@ -2298,7 +2298,7 @@ class TestDirectosConJuez(unittest.TestCase):
             elegidos, resto = seleccion.revisar_y_elegir(cands, a, dict(CONF, shorts_por_directo=5), {},
                                                          lambda t: None, lambda *_: None)
         self.assertEqual(juzgados, [60, 560])
-        self.assertIn(310, [c["inicio"] for c in resto])
+        self.assertNotIn(310, [c["inicio"] for c in resto])                 # ni a la reserva (Gemini, parte 2)
 
     def test_racha_mira_solo_dentro_de_los_intentos(self):
         trozos = [[1800, 1830], [1980, 2010], [2160, 2190]]
@@ -2326,7 +2326,7 @@ class TestYouTubeLimitaCasa(unittest.TestCase):
                     largos.subtitulos_del_video("VeoHzFHckiA", tempfile.mkdtemp(), lambda *_: None, intentos=2)
         finally:
             fuente._ytdlp = viejo_yt
-        self.assertEqual(clientes, ["normal", "mweb"])          # limitado: el segundo intento, con mweb
+        self.assertEqual(clientes, ["normal"])                  # limitado: no se insiste (pasa a Whisper)
 
     def test_espejo_prueba_mweb_si_no_deja(self):
         from shorts import fuente
@@ -2565,7 +2565,7 @@ class TestGeminiCanalPrincipal(unittest.TestCase):
             vistos.append(subs(58, 62))
         with mock.patch.object(fuente, "proxy", lambda: "http://proxy"), \
              mock.patch.object(fuente, "espejo", lambda *a, **k: lista), \
-             mock.patch.object(largos, "transcribir", lambda l, c, r=print: [(1.5, 4.0, "hola, hoy vamos a ver esto")]), \
+             mock.patch.object(largos, "transcribir", lambda l, c, r=print, **k: [(1.5, 4.0, "hola, hoy vamos a ver esto")]), \
              mock.patch.object(montaje, "montar_trozos", montar_trozos):
             largos._montar_idea("VeoHzFHckiA", {"trozos": [[60, 100]], "titulo": "T"}, {}, os.path.join(d, "s.mp4"),
                                 lambda *_: None)
@@ -2581,7 +2581,7 @@ class TestGeminiCanalPrincipal(unittest.TestCase):
         open(lista, "w").write("#EXTM3U\n")
         with mock.patch.object(fuente, "proxy", lambda: "http://proxy"), \
              mock.patch.object(fuente, "espejo", lambda *a, **k: lista), \
-             mock.patch.object(largos, "transcribir", lambda l, c, r=print: []):
+             mock.patch.object(largos, "transcribir", lambda l, c, r=print, **k: []):
             with self.assertRaises(montaje.FalloMontaje):
                 largos._montar_idea("X", {"trozos": [[60, 100]], "titulo": "T"}, {}, os.path.join(d, "s.mp4"),
                                     lambda *_: None)
@@ -2751,3 +2751,92 @@ class TestGeminiOrdenes(unittest.TestCase):
                  "publicado": est.iso(ahora - timedelta(minutes=20)), "canal": "principal"}
         d = o.choque_detalle({"vods": {}}, [video], est.iso(ahora + timedelta(minutes=40)), canal="principal")
         self.assertTrue(d and d["video"])
+
+
+class TestGeminiParte2(unittest.TestCase):
+    """Arreglos de la segunda parte y de montaje.py (Gemini, 19-20 dic)."""
+
+    def test_mezcla_no_duplica_listas_con_orden_y_las_fechas_avanzan(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "herramientas"))
+        import mezclar
+        base = {"vods": {"1": {"momentos": [{"inicio": 1}], "actualizado": "2026-12-19T10:00:00Z"}},
+                "gustos": {"si": ["a"]}}
+        mio = {"vods": {"1": {"momentos": [{"inicio": 1}, {"inicio": 2}], "actualizado": "2026-12-19T12:00:00Z"}},
+               "gustos": {"si": ["a", "b"]}}
+        suyo = {"vods": {"1": {"momentos": [{"inicio": 3}], "actualizado": "2026-12-19T13:00:00Z"}},
+                "gustos": {"si": ["a", "c"]}}
+        out = mezclar.mezclar(base, mio, suyo)
+        self.assertEqual(out["vods"]["1"]["momentos"], [{"inicio": 1}, {"inicio": 2}])      # la mía, sin juntar
+        self.assertEqual(out["vods"]["1"]["actualizado"], "2026-12-19T13:00:00Z")
+        self.assertEqual(sorted(out["gustos"]["si"]), ["a", "b", "c"])                     # conjunto: se juntan
+
+    def test_mezcla_falla_si_no_puede_leer_lo_suyo(self):
+        import subprocess
+        d = tempfile.mkdtemp()
+        for nombre, txt in (("b.json", "{}"), ("m.json", '{"a": 1}'), ("s.json", "{roto")):
+            open(os.path.join(d, nombre), "w").write(txt)
+        p = subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "..", "herramientas", "mezclar.py"),
+                            *(os.path.join(d, x) for x in ("b.json", "m.json", "s.json"))], capture_output=True, text=True)
+        self.assertNotEqual(p.returncode, 0)
+
+    def test_podar_no_borra_lo_pendiente_ni_el_canal_principal(self):
+        viejo = est.iso(est.ahora() - timedelta(days=90))
+        e = {"vods": {"100": {"actualizado": viejo, "ideas": []},
+                      "200": {"actualizado": viejo, "ideas": [{"n": 1, "estado": "programada"}]},
+                      "yt:A": {"actualizado": viejo, "ideas": [{"n": 171, "estado": "subida"}]}}}
+        est.podar(e, os.path.join(tempfile.mkdtemp(), "estado.json"))
+        self.assertEqual(sorted(e["vods"]), ["200", "yt:A"])
+
+    def test_repetido_de_uno_flojo_no_tumba_al_bueno(self):
+        from shorts import juez
+        v = lambda **kw: dict({"nota": 8, "decision": "subir", "relleno": False, "se_entiende_solo": True,
+                               "tiene_final": True, "gancho_inicio": True, "repetido_de": None}, **kw)
+        ver = {1: v(nota=6, decision="flojo"), 2: v(repetido_de=1),
+               3: v(repetido_de=4), 4: v(repetido_de=5), 5: v(repetido_de=3)}               # ciclo de tres
+        juez.resolver_repetidos(ver, [{"vista": "x"}] * 5, "principal")
+        notas = {k: juez.nota_final(x, "principal", True) for k, x in ver.items()}
+        self.assertEqual(notas[2], 8)
+        self.assertEqual(sum(1 for k in (3, 4, 5) if notas[k]), 2)                         # cae uno, no los tres
+
+    def test_tramo_que_habla_poco_se_monta_igual(self):
+        from shorts import largos
+        llamadas = []
+        with mock.patch.object(largos, "transcribir", lambda l, c, r=print, **k: llamadas.append(k) or [(0.0, 2.0, "x")]):
+            largos.subtitulos_tramo(os.path.join(tempfile.mkdtemp(), "no.m3u8"), tempfile.mkdtemp(), lambda *_: None)
+        self.assertEqual(llamadas, [{"comprobar_voz": False}])
+
+    def test_no_sube_con_la_clave_del_canal_de_directos(self):
+        from shorts import largos
+        with mock.patch.object(youtube, "canal_del_token", lambda t: ("UCK4h49E7Bol5DD-szyOgFgQ", "Directo con Juan")):
+            with self.assertRaises(youtube.FalloYouTube):
+                largos.comprobar_canal_principal("tok", {"youtube_canal": "UCK4h49E7Bol5DD-szyOgFgQ"})
+        with mock.patch.object(youtube, "canal_del_token", lambda t: ("UCotro", "Cacharrear con Juan")):
+            self.assertEqual(largos.comprobar_canal_principal("tok", {"youtube_canal": "UCK4h49E7Bol5DD-szyOgFgQ"}),
+                             "Cacharrear con Juan")
+
+    def test_tiktok_avisa_por_el_titulo_del_video(self):
+        from shorts import tiktok
+        evitar = sorted(tiktok.EVITAR)[0] if not isinstance(tiktok.EVITAR, dict) else sorted(tiktok.EVITAR)[0]
+        aviso = tiktok.avisos({"titulo": "Este error bloquea la instalación", "gancho": ""},
+                              {"titulo": f"Instalar {evitar} en PS5"})
+        self.assertTrue(aviso.startswith("⚠️ El vídeo del que sale"))
+
+    def test_ass_no_escribe_subtitulos_fuera_del_clip(self):
+        from shorts import montaje
+        txt = montaje.ass("T", [{"t0": 39.8, "t1": 45.0, "texto": "fuera"}, {"t0": 1.0, "t1": 2.0, "texto": "dentro"}], 40.0,
+                          marca="")
+        self.assertIn("dentro", txt)
+        self.assertNotIn("fuera", txt)
+
+    def test_recorte_dentro_del_filtro(self):
+        from shorts import montaje
+        cmd = montaje.comando("lista.m3u8", 5.5, 40.0, "s.ass", "o.mp4")
+        self.assertNotIn("-ss", cmd)
+        filtro = cmd[cmd.index("-filter_complex") + 1]
+        self.assertIn("trim=start=5.500:end=45.500,setpts=PTS-STARTPTS", filtro)
+        self.assertLess(filtro.index("trim="), filtro.index("ass=filename"))
+        self.assertLess(filtro.index("atrim="), filtro.index("loudnorm"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -64,6 +64,18 @@ def credenciales():
 PERMISOS = ""
 
 
+def comprobar_canal_principal(token, conf):
+    """La clave del canal principal tiene que ser de Cacharrear con Juan: con el id de config.json si está
+    («youtube_canal_principal») y, si no, que no sea la de Directo con Juan y que el nombre cuadre. Si se
+    cruzaran los dos secretos, los Shorts de un canal irían al otro (lo vio Gemini)."""
+    if conf.get("youtube_canal_principal"):
+        return youtube.comprobar_canal(token, conf["youtube_canal_principal"])
+    cid, nombre = youtube.canal_del_token(token)
+    if cid == conf.get("youtube_canal") or "cacharrear" not in str(nombre).lower():
+        raise youtube.FalloYouTube(f"la clave del canal principal es de «{nombre}» ({cid}): no subo nada")
+    return nombre
+
+
 def acceso():
     global PERMISOS
     cred = credenciales()
@@ -302,7 +314,7 @@ def _multipart(campos, archivo):
     return cuerpo, "multipart/form-data; boundary=" + limite
 
 
-def transcribir(lista, carpeta, registro=print, trozo_s=1200):
+def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True):
     """Lo que se dice, con Whisper (whisper-large-v3-turbo en Groq, gratis), del vídeo ya bajado: para cuando
     YouTube no da los subtítulos (el 19-dic limitó la conexión de casa; por la API harían falta permisos de
     editar vídeos, y Juan no los da). Audio mono a 16 kHz y 32 kbit/s en trozos de 20 min (Groq gratis: 25 MB por
@@ -357,7 +369,7 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200):
     registro(f"[largos] Whisper: {len(frases)} líneas, {palabras} palabras ({palabras / minutos:.0f} por minuto) en "
              f"{hablado / 60:.1f} min hablados ({len(trozos)} trozo(s) de audio)"
              + (f"; empieza: «{' '.join(t for _, _, t in frases[:4])[:160]}»" if frases else ""))
-    if minutos >= 1 and palabras / minutos < 30:    # quien explica algo dice 100-160 palabras por minuto
+    if comprobar_voz and minutos >= 1 and palabras / minutos < 30:   # quien explica dice 100-160 por minuto
         raise SinVoz(f"{palabras} palabras en {minutos:.0f} min")
     return frases
 
@@ -401,6 +413,10 @@ def subtitulos_del_video(yt_id, carpeta, registro=print, intentos=4):
                 raise AunNoSale(str(ex)[:120])
             limitado += bool(LIMITADO.search(str(ex)))
             registro(f"[largos] subtítulos: {str(ex)[:120]} (intento {i + 1})")
+            if LIMITADO.search(str(ex)):
+                # YouTube limita la casa: insistir solo empeora; el vídeo se baja igual y Whisper lo saca
+                # (lo propuso Gemini; antes eran 4 intentos con esperas de hasta 2 min)
+                raise Limitado("YouTube limita la conexión de casa")
         vtts = sorted(glob.glob(os.path.join(carpeta, "subs*.vtt")), key=lambda x: ("orig" not in x, len(x)))
         if vtts:
             with open(vtts[0], encoding="utf-8", errors="replace") as f:
@@ -869,11 +885,9 @@ def _origen_lista(lista):
 
 
 def subtitulos_tramo(lista, carpeta, registro=print):
-    """Los subtítulos de un tramo ya bajado, con Whisper, en tiempos del vídeo entero."""
-    try:
-        frases = transcribir(lista, carpeta, registro)
-    except SinVoz:
-        frases = []
+    """Los subtítulos de un tramo ya bajado, con Whisper, en tiempos del vídeo entero. Sin mirar si hay voz:
+    un Short de más de 1 min con una espera (una barra de progreso) habla poco y vale igual (Gemini)."""
+    frases = transcribir(lista, carpeta, registro, comprobar_voz=False)
     origen = _origen_lista(lista)
     return {"subtitulos": eventos([(round(origen + t0, 2), round(origen + t1, 2), t) for t0, t1, t in frases])}
 
@@ -927,6 +941,7 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
     yt_id = v["youtube_largo"]
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
     try:
+        comprobar_canal_principal(acceso(), conf)    # que no se suba nada al canal de los directos
         ya_subidos = youtube.subidas_recientes(acceso(), solo_publicos=True)
     except youtube.FalloYouTube as ex:
         for idea in cola:

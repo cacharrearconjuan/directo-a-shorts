@@ -73,8 +73,16 @@ def cargar_analisis(ruta_estado, vod_id):
         return None
 
 
-def podar(e, ruta_estado, dias_analisis=3, dias_entrada=45):
-    """Quita análisis de directos ya terminados hace días y entradas muy viejas."""
+def _activa(v):
+    """Con algo aún por hacer: una idea en cola, programada o con TikTok pedido."""
+    return any(i.get("estado") in ("en_cola", "programada") or i.get("tiktok") == "pedido"
+               for i in v.get("ideas") or [])
+
+
+def podar(e, ruta_estado, dias_analisis=3, dias_entrada=45, dias_principal=365):
+    """Quita análisis de directos ya terminados hace días y entradas muy viejas. Nunca las que tienen algo
+    pendiente, y las de vídeos del canal principal con ideas se guardan un año (sus números de idea y lo ya
+    propuesto; antes caían a los 45 días: lo vio Gemini)."""
     limite_a, limite_e = ahora() - timedelta(days=dias_analisis), ahora() - timedelta(days=dias_entrada)
     for vid, v in list(e["vods"].items()):
         cuando = fecha(v.get("actualizado")) or fecha(v.get("creado"))
@@ -83,7 +91,8 @@ def podar(e, ruta_estado, dias_analisis=3, dias_entrada=45):
                 os.remove(ruta_analisis(ruta_estado, vid))
             except OSError:
                 pass
-        if cuando and cuando < limite_e:
+        limite = ahora() - timedelta(days=dias_principal) if str(vid).startswith("yt:") and v.get("ideas") else limite_e
+        if cuando and cuando < limite and not _activa(v):
             del e["vods"][vid]
 
 

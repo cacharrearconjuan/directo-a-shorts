@@ -316,17 +316,14 @@ def resolver_repetidos(veredictos, candidatos, canal):
     def base(k):
         v = veredictos.get(k)
         c = candidatos[k - 1] if 0 < k <= len(candidatos) else {}
-        return nota_final(dict(v, repetido_de=None), canal, bool(c.get("vista"))) if v else None
+        return (nota_final(dict(v, repetido_de=None), canal, bool(c.get("vista"))) or 0) if v else 0
+    # Se cae solo si el otro es igual de bueno o mejor (antes, uno de 8 podía caer por apuntar a uno de 6
+    # que tampoco llegaba al listón; y en un ciclo de tres caían los tres: lo vio Gemini)
     for k in sorted(veredictos):
         v = veredictos[k]
         t = v.get("repetido_de")
-        if not t:
-            continue
-        if not base(t):                             # el «bueno» no se juzgó o también se cae
+        if t and (not base(t) or (base(k), -k) > (base(t), -t)):
             v["repetido_de"] = None
-        elif (veredictos[t].get("repetido_de") == k
-              and ((base(k) or 0), -k) > ((base(t) or 0), -t)):
-            v["repetido_de"] = None                 # se señalan el uno al otro: se queda el mejor
 
 
 def _titulo_vale(t):
@@ -387,7 +384,7 @@ def gancho(frases, ini, fin, empieza_en, dmin, max_recorte=10.0, margen=0.35):
         if inicio < ini - 0.5:
             continue                                # la misma frase dicha antes del clip
         if inicio > ini + max_recorte:
-            break
+            continue                                # (con subtítulos solapados, el orden puede no ser creciente)
         if inicio <= ini + 0.5:
             return None                             # ya empieza ahí: no hay nada que recortar
         if re.match(r"(esto|eso|esta|este|ese|esa|aqui|ahi|alli|como os dije|como os he dicho|lo de antes|"

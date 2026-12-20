@@ -123,6 +123,10 @@ def avisos(idea, v=None):
                 "cuenta. Mejor no lo subas allí.")
     if cuidado:
         return f"⚠️ Habla de «{', '.join(cuidado)}»: en TikTok, mejor como información y sin enseñar descargas."
+    padre = sorted(set().union(*delicadas((v or {}).get("titulo", ""))))
+    if padre:                                       # el Short no lo nombra, pero sale de un vídeo que sí (Gemini)
+        return (f"⚠️ El vídeo del que sale habla de «{', '.join(padre)}»: mira que el Short no lo enseñe antes "
+                "de subirlo a TikTok.")
     return ""
 
 
