@@ -36,19 +36,25 @@ def cargar(ruta):
     try:
         with open(ruta, encoding="utf-8") as f:
             e = json.load(f)
-        if isinstance(e, dict):
-            e.setdefault("vods", {})
-            for f_ in AL_CARGAR:
-                f_(e)
-            return e
     except (OSError, ValueError):
-        pass
-    return {"version": 1, "vods": {}}
+        e = None
+    if not isinstance(e, dict):
+        return {"version": 1, "vods": {}}
+    e.setdefault("vods", {})
+    for f_ in AL_CARGAR:                            # (un fallo aquí nunca deja el estado vacío)
+        try:
+            f_(e)
+        except Exception as ex:  # noqa: BLE001
+            print(f"[estado] {getattr(f_, '__name__', 'gancho')}: {type(ex).__name__}")
+    return e
 
 
 def guardar(e, ruta):
     for f_ in AL_GUARDAR:
-        f_(e)
+        try:
+            f_(e)
+        except Exception as ex:  # noqa: BLE001
+            print(f"[estado] {getattr(f_, '__name__', 'gancho')}: {type(ex).__name__}")
     os.makedirs(os.path.dirname(os.path.abspath(ruta)), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(ruta)), suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as f:

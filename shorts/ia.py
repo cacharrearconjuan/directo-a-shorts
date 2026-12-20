@@ -26,7 +26,7 @@ class FalloIA(Exception):
 # todo el trabajo: los Flash-Lite se usan para las dos cosas y su tope por minuto es el mismo (auditoría del
 # 20-dic). «agotados»: sin cupo hasta mañana; «enfria»: tope del minuto lleno, hasta cuándo no se pide;
 # «ultima»: cuándo se pidió por última vez (para respetar la separación).
-GOOGLE = {"ultima": {}, "agotados": set(), "enfria": {}, "clave_mal": False}
+GOOGLE = {"ultima": {}, "agotados": set(), "enfria": {}, "clave_mal": False, "dia": None}
 ENFRIAR_MINUTO = 75.0                               # tras un segundo 429 del minuto: 60-90 s, no todo el trabajo
 
 
@@ -37,11 +37,22 @@ def dia_pt(ahora=None):
     return (ahora or datetime.now(timezone.utc)).astimezone(ZoneInfo("America/Los_Angeles")).date().isoformat()
 
 
+def _al_dia(ahora=None):
+    """Los gastados son de un día de California: si ya es otro (un trabajo que pasa de las 9:00 de España), fuera
+    (si no, los de ayer se apuntarían como de hoy; lo vio la revisión del 20-dic)."""
+    hoy = dia_pt(ahora)
+    if GOOGLE.get("dia") != hoy:
+        if GOOGLE.get("dia"):
+            GOOGLE["agotados"].clear()
+        GOOGLE["dia"] = hoy
+    return hoy
+
+
 def cuota_cargar(e, ahora=None):
     """Al cargar estado.json: los modelos que otro trabajo ya gastó hoy no se vuelven a pedir (antes cada trabajo
     del mismo día los volvía a golpear, esperaba el reintento del 429 y los descartaba otra vez)."""
     c = (e or {}).get("cuota_gemini") or {}
-    if c.get("dia_pt") == dia_pt(ahora):
+    if c.get("dia_pt") == _al_dia(ahora):
         GOOGLE["agotados"].update(x for x in c.get("agotados") or [] if isinstance(x, str))
 
 
@@ -49,7 +60,7 @@ def cuota_guardar(e, ahora=None):
     """Al guardar estado.json: apunta los gastados de hoy (los de otro día se borran solos)."""
     if not isinstance(e, dict):
         return
-    hoy = dia_pt(ahora)
+    hoy = _al_dia(ahora)
     c = e.get("cuota_gemini") or {}
     previos = set(c.get("agotados") or []) if c.get("dia_pt") == hoy else set()
     todos = previos | GOOGLE["agotados"]
@@ -60,6 +71,7 @@ def cuota_guardar(e, ahora=None):
 
 
 def google_libre(modelo):
+    _al_dia()
     return (not GOOGLE["clave_mal"] and modelo not in GOOGLE["agotados"]
             and GOOGLE["enfria"].get(modelo, 0) <= time.time())
 
@@ -73,6 +85,7 @@ def google_turno(modelo, separacion):
 
 
 def google_agotado(modelo):
+    _al_dia()
     GOOGLE["agotados"].add(modelo)
 
 

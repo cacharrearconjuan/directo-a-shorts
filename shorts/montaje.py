@@ -295,7 +295,7 @@ def _detector(clase):
 
 
 def revisar_desnudos(video, cada=0.5, umbral=0.5, umbral_fuerte=0.75, umbral_tapado=0.75,
-                     fraccion_tapado=0.3, registro=print):
+                     fraccion_tapado=0.3, registro=print, recorte=0.0):
     """(True, detalle) si se puede publicar; (False, motivo) si no; (None, motivo) si no se pudo
     comprobar (sin NudeNet o cualquier fallo): en ese caso no se publica.
 
@@ -311,7 +311,7 @@ def revisar_desnudos(video, cada=0.5, umbral=0.5, umbral_fuerte=0.75, umbral_tap
     nombres = ("entero", "izquierda", "centro", "derecha")
     try:
         p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", video,
-                            "-vf", f"fps={1 / cada:g},crop={ANCHO}:{ALTO_JUEGO}:0:{Y_JUEGO}", "-q:v", "2",
+                            "-vf", f"fps={1 / cada:g},crop={ANCHO}:{juego(recorte)[0]}:0:{juego(recorte)[1]}", "-q:v", "2",
                             os.path.join(tmp, "f%04d.jpg")], capture_output=True, timeout=600)
         fotos = sorted(glob.glob(os.path.join(tmp, "f*.jpg")))
         if p.returncode or not fotos:

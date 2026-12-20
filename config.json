@@ -47,6 +47,7 @@
         "cupo": "gemini-lite",
         "permitir_google": true,
         "max_tokens": 8000,
+        "sin_tope_salida": true,
         "vision": "gemini-3.5-flash-lite",
         "vision_prioridad": 1
       },

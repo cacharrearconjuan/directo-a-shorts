@@ -35,6 +35,11 @@ def mezclar(base, mio, suyo, clave=None):
     if clave in FECHAS_MAX and isinstance(mio, str) and isinstance(suyo, str):
         return max(mio, suyo)
     # Gemini gastados del día de California: si los dos lados son del mismo día, se juntan; si no, el más nuevo
+    if clave == "cuota_gemini" and (mio is FALTA or suyo is FALTA):
+        # Un lado la quitó (no gastó nada hoy y borró la de ayer); el otro la guardó: vale si es de hoy o más nueva
+        queda = suyo if mio is FALTA else mio
+        dia_b = str((base or {}).get("dia_pt") or "") if isinstance(base, dict) else ""
+        return queda if isinstance(queda, dict) and str(queda.get("dia_pt") or "") > dia_b else FALTA
     if clave == "cuota_gemini" and isinstance(mio, dict) and isinstance(suyo, dict):
         dm, ds = str(mio.get("dia_pt") or ""), str(suyo.get("dia_pt") or "")
         if dm != ds:

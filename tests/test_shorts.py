@@ -48,13 +48,13 @@ class ConRed(unittest.TestCase):
                     return r(url, cab, datos, metodo) if callable(r) else r
             return resp(0, error="URLError: gaierror")
         red.FALSO = falso
-        ia.GOOGLE.update(ultima={}, agotados=set(), enfria={}, clave_mal=False)   # cupos de Google: de cero
+        ia.GOOGLE.update(ultima={}, agotados=set(), enfria={}, clave_mal=False, dia=None)   # cupos de Google: de cero
         self.sleep = mock.patch("time.sleep", lambda s: None)
         self.sleep.start()
 
     def tearDown(self):
         red.FALSO = None
-        ia.GOOGLE.update(ultima={}, agotados=set(), enfria={}, clave_mal=False)
+        ia.GOOGLE.update(ultima={}, agotados=set(), enfria={}, clave_mal=False, dia=None)
         self.sleep.stop()
 
 
@@ -3425,7 +3425,7 @@ class TestAuditoriaFc5d52a(ConRed):
             return {"candidatos": [{"id": k, "nota": 7, "decision": "subir"} for k in range(1, 13)]}
         with mock.patch.object(ia, "pedir", pedir):
             self.assertTrue(juez.juzgar(CONF, "directo", cands, {}, lambda *_: None))
-        # Se rehace en tandas a la medida de Groq (aquí caben todas en una) en vez de partir 6+6, 3+3…
+        # Sin Gemini: si la tanda ya cabía en una para Groq, no se repite tal cual (se parte); nadie sin juzgar
         self.assertEqual(tamanos[0], 12, tamanos)
         self.assertEqual(sum(tamanos[1:]), 12, tamanos)
         self.assertTrue(all(c.get("juez") for c in cands))     # nadie se queda sin juzgar
@@ -3571,6 +3571,7 @@ class TestRetencionYCuotas(ConRed):
         # Por estado.json, de un trabajo a otro
         d = tempfile.mkdtemp()
         ruta = os.path.join(d, "estado.json")
+        ia.GOOGLE["dia"] = None                                # (ahora, la hora real)
         ia.GOOGLE["agotados"].add("gemini-3.8-flash")
         est.guardar({"vods": {}}, ruta)
         ia.GOOGLE["agotados"].clear()
@@ -3587,6 +3588,20 @@ class TestRetencionYCuotas(ConRed):
         self.assertEqual(mezclar.mezclar({}, a, b)["cuota_gemini"]["agotados"], ["a", "b"])
         self.assertEqual(mezclar.mezclar({}, viejo, b)["cuota_gemini"], b["cuota_gemini"])
         self.assertEqual(mezclar.mezclar({}, a, viejo)["cuota_gemini"], a["cuota_gemini"])
+        # Un lado borró la de ayer y el otro apuntó la de hoy: se queda la de hoy (y no al revés)
+        self.assertEqual(mezclar.mezclar(viejo, {}, b)["cuota_gemini"], b["cuota_gemini"])
+        self.assertNotIn("cuota_gemini", mezclar.mezclar(viejo, {}, viejo))
+
+    def test_un_trabajo_que_pasa_de_las_9_no_arrastra_los_de_ayer(self):
+        from datetime import datetime, timezone
+        ayer = datetime(2026, 12, 20, 7, 30, tzinfo=timezone.utc)      # 19 en California
+        hoy = datetime(2026, 12, 20, 8, 30, tzinfo=timezone.utc)
+        ia.cuota_cargar({"cuota_gemini": {"dia_pt": "2026-12-19", "agotados": ["gemini-3.8-flash"]}}, ayer)
+        self.assertIn("gemini-3.8-flash", ia.GOOGLE["agotados"])
+        e = {}
+        ia.cuota_guardar(e, hoy)                               # ya es otro día: lo de ayer no pasa a hoy
+        self.assertNotIn("cuota_gemini", e)
+        self.assertEqual(ia.GOOGLE["agotados"], set())
 
     def test_transcribir_con_palabras(self):
         import subprocess as sp

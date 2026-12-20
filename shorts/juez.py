@@ -334,7 +334,7 @@ def juzgar(conf, canal, candidatos, ctx, registro=print, que="", gustos=""):
             if len(tanda) == 1:
                 registro(f"[juez] el candidato {tanda[0][0]} se queda sin juzgar ({str(ex)[:80]})")
                 return
-            if presupuesto[0] > chico and not grande_vivo():
+            if presupuesto[0] > chico and not grande_vivo() and len(tandas(tanda, sistema, chico)) > 1:
                 # Ya no queda ningún Gemini del juez: en vez de ir partiendo en dos la tanda de 60.000 tokens
                 # (llamadas gastadas sin que quepa), se rehace en tandas del tamaño que admite Groq
                 presupuesto[0] = chico
