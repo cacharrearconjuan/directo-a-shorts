@@ -483,8 +483,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write
-      actions: write
+      contents: write                     # (ya no lanza trabajos: solo apunta la cola del lote)
     env:
       PYTHONUNBUFFERED: "1"
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}

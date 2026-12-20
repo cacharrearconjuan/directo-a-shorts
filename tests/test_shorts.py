@@ -1113,11 +1113,24 @@ class TestLoteYEstrenos(unittest.TestCase):
             principal.lote_largos({}, ruta, "top3-2026")
         finally:
             largos.mas_vistos, largos.acceso, principal.lanzar_directo, o.mandar, _t.sleep = viejos
-        self.assertEqual(lanzados, ["B@170", "C@180"])
+        self.assertEqual(lanzados, [])                                     # el lote ya no lanza nada…
         self.assertIn("ya tiene ideas (161-162)", mensajes[0])
-        self.assertIn("/subir 171", mensajes[0])
-        self.assertNotIn("yt:B", est.cargar(ruta)["vods"])                 # los vídeos no se tocan…
-        self.assertEqual(sorted(est.cargar(ruta)["principal"]["reservas"]), ["170", "180"])   # …solo las reservas
+        e = est.cargar(ruta)
+        self.assertEqual([x["id"] for x in e["cola_lote"]], ["B", "C"])    # …lo apunta en la cola
+        self.assertNotIn("yt:B", e["vods"])
+        self.assertFalse((e.get("principal") or {}).get("reservas"))       # ni reserva números
+        # La ronda de órdenes saca uno por vez y le da la decena siguiente a lo usado
+        with mock.patch.object(principal, "lanzar_directo",
+                               lambda vid, modo="directo", base=None, espera=0: lanzados.append(f"{vid}@{base}") or True), \
+                mock.patch.object(o, "mandar", mensajes.append):
+            principal._siguiente_del_lote(e)
+            self.assertEqual(lanzados, ["B@170"])
+            self.assertEqual([x["id"] for x in e["cola_lote"]], ["C"])
+            principal._siguiente_del_lote(e)
+            principal._siguiente_del_lote(e)                               # cola vacía: no hace nada
+        self.assertEqual(lanzados, ["B@170", "C@180"])
+        self.assertNotIn("cola_lote", e)
+        self.assertIn("último del lote", mensajes[-1])
 
     def test_lote_por_ids_solo_publicos(self):
         import time as _t
@@ -1139,7 +1152,8 @@ class TestLoteYEstrenos(unittest.TestCase):
             principal.lote_largos({}, ruta, "ids:VeoHzFHckiA,privadoXXXX,mIJNxNlFCCU")
         finally:
             largos.info_video, largos.acceso, principal.lanzar_directo, o.mandar, _t.sleep = viejos
-        self.assertEqual(lanzados, ["VeoHzFHckiA@100", "mIJNxNlFCCU@110"])
+        self.assertEqual(lanzados, [])
+        self.assertEqual([x["id"] for x in est.cargar(ruta)["cola_lote"]], ["VeoHzFHckiA", "mIJNxNlFCCU"])
         self.assertNotIn("secreto", mensajes[0])
         self.assertIn("2 vídeo(s)", mensajes[0])
 
@@ -2977,6 +2991,25 @@ class TestAuditoriaAntigravity(ConRed):
                 mock.patch.object(largos, "_duracion", lambda x: 0.0):
             frases = largos.transcribir(video, d, lambda *_: None)      # ffprobe falla: no lanza SinVoz
         self.assertEqual(frases, [(0.0, 30.0, "Hola")])
+
+    def test_cola_del_lote_salta_lo_ya_hecho_y_no_repite(self):
+        e = {"vods": {"yt:A": {"ideas": [{"n": 101, "titulo": "x"}]}},
+             "cola_lote": [{"id": "A", "titulo": "Ya hecho"}, {"id": "B", "titulo": "Nuevo", "segundos": 600}]}
+        lanzados = []
+        with mock.patch.object(principal, "lanzar_directo",
+                               lambda vid, modo="directo", base=None, espera=0: lanzados.append(f"{vid}@{base}") or True), \
+                mock.patch.object(self.o, "mandar", lambda *_: None):
+            principal._siguiente_del_lote(e)
+        self.assertEqual(lanzados, ["B@110"])
+        self.assertEqual(e["vods"]["yt:B"]["estado"], "pedido")
+
+    def test_mezclar_cola_del_lote(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "herramientas"))
+        import mezclar
+        base = {"cola_lote": [{"id": "A"}, {"id": "B"}]}
+        mio = {"cola_lote": [{"id": "B"}]}                                 # la ronda lanzó A
+        suyo = {"cola_lote": [{"id": "A"}, {"id": "B"}, {"id": "C"}]}      # otro lote añadió C
+        self.assertEqual(mezclar.mezclar(base, mio, suyo), {"cola_lote": [{"id": "B"}, {"id": "C"}]})
 
     def test_ruta_rara_en_el_filtro(self):
         filtro = montaje.comando("l.m3u8", 0, 10, "/tmp/a, b [c]:d'e; f/s.ass", "o.mp4")

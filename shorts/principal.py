@@ -361,6 +361,24 @@ def _lanzar_largo(e, video, aviso):
     return True
 
 
+def _siguiente_del_lote(e):
+    """Un vídeo de la cola del lote por ronda. Lo lanza «ordenes», que nunca corre dos veces a la vez: así la
+    decena se reserva siempre en un solo sitio (antes el lote reservaba por su cuenta y podía coger la misma que
+    un /video a la vez; lo vio Antigravity y la cola la propuso Gemini, 20-dic) y los vídeos salen espaciados
+    cada 10 min sin trabajos esperando dormidos."""
+    cola = e.get("cola_lote") or []
+    while cola:
+        video = cola.pop(0)
+        v = e["vods"].get(largos.PREFIJO + video["id"]) or {}
+        if v.get("ideas") or largos.en_marcha(e, video["id"]) or v.get("estado") in ("pedido", "esperando"):
+            continue                                # ya hecho o en marcha mientras esperaba
+        quedan = f" (quedan {len(cola)} en la cola)" if cola else " (es el último del lote)"
+        _lanzar_largo(e, video, f"⏳ 🔧 Lote: me pongo con «{video.get('titulo') or video['id']}»{quedan}.")
+        break
+    if not cola:
+        e.pop("cola_lote", None)
+
+
 def _videos_largos(e, conf=None):
     """Vídeos largos nuevos de Cacharrear con Juan (cada 30 min), los pedidos con /video y los que
     esperaban (estreno sin emitir, subtítulos aún no listos, proxy caído)."""
@@ -372,6 +390,7 @@ def _videos_largos(e, conf=None):
     pedido = e.pop("pedido_video", None)
     toca = (est.fecha(lat.get("principal")) or est.ahora() - timedelta(days=1)) < est.ahora() - timedelta(minutes=29)
     esperando = [k for k, v in e["vods"].items() if largos.es_largo(k) and v.get("estado") == "esperando" and est.toca(v)]
+    _siguiente_del_lote(e)
     if not (pedido or toca or esperando):
         return
     try:
@@ -462,7 +481,10 @@ def lote_largos(conf, ruta_estado, pedido):
         videos = largos.mas_vistos(largos.acceso(), anio, n)
         lineas = [f"🔧 Los {len(videos)} vídeos de Cacharrear con Juan más vistos entre los publicados en {anio} "
                   "(por visualizaciones; los estrenos cuentan, los directos y los Shorts no):"]
-    primero, k_lanzado = None, 0
+    # No lanza nada ni reserva números: los apunta en «cola_lote» y la ronda de órdenes saca uno cada 10 min
+    # (ver _siguiente_del_lote). Los números de cada vídeo llegan con sus ideas.
+    cola = e.setdefault("cola_lote", [])
+    en_cola, apuntados = {x["id"] for x in cola}, 0
     for k, x in enumerate(videos, 1):
         v = e["vods"].get(largos.PREFIJO + x["id"]) or {}
         vistas = f"{x['vistas']:,}".replace(",", ".")
@@ -470,24 +492,22 @@ def lote_largos(conf, ruta_estado, pedido):
             ns = [i["n"] for i in v["ideas"]]
             lineas.append(f"{k}. «{x['titulo'][:70]}» ({vistas}): ya tiene ideas ({min(ns)}-{max(ns)})")
             continue
-        if largos.en_marcha(e, x["id"]):
+        if largos.en_marcha(e, x["id"]) or v.get("estado") in ("pedido", "esperando"):
             lineas.append(f"{k}. «{x['titulo'][:70]}» ({vistas}): ya estoy con él")
             continue
-        # La decena se aparta en el estado ANTES de lanzar (solo se toca «principal.reservas»: al mezclar
-        # no pisa lo que guarden los trabajos de cada vídeo)
-        base = largos.siguiente_decena(e, reservar_para=x["id"])
-        lanzado = lanzar_directo(x["id"], modo="largo", base=base, espera=300 * k_lanzado)
-        if lanzado is False:
-            del e["principal"]["reservas"][str(base)]
-            lineas.append(f"{k}. «{x['titulo'][:70]}» ({vistas}): ⚠️ no pude lanzarlo (GitHub no respondió)")
-        else:
-            k_lanzado += 1
-            primero = primero or base + 1
-            lineas.append(f"{k}. «{x['titulo'][:70]}» ({vistas}) → ideas {base + 1}-{base + 5}")
-        print(f"[lote] {x['id']} {x['vistas']} vistas → base {base}: {'lanzado' if lanzado is not False else 'NO lanzado'}")
+        if x["id"] in en_cola:
+            lineas.append(f"{k}. «{x['titulo'][:70]}» ({vistas}): ya estaba en la cola")
+            continue
+        cola.append({"id": x["id"], "titulo": x.get("titulo", ""), "segundos": x.get("segundos", 0)})
+        en_cola.add(x["id"])
+        apuntados += 1
+        lineas.append(f"{k}. «{x['titulo'][:70]}» ({vistas}) → a la cola")
+        print(f"[lote] {x['id']} {x['vistas']} vistas → a la cola")
+    if not cola:
+        e.pop("cola_lote", None)
     est.guardar(e, ruta_estado)
-    pie = (f"\n\nTe irán llegando las ideas con sus vídeos en los próximos {max(10, 5 * k_lanzado + 10)} min. Pide con "
-           f"su número, p. ej. /subir {primero} domingo 19:00") if primero else ""
+    pie = (f"\n\nLos lanzo de uno en uno, uno cada 10 min ({len(cola)} en la cola): cada vídeo te manda sus ideas "
+           "con su número cuando termina.") if apuntados else ""
     ordenes.mandar("\n".join(lineas) + pie)
 
 

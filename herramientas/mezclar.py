@@ -22,7 +22,7 @@ def _es_lista_de_ideas(*listas):
 
 MONOTONOS = {"offset"}   # contadores que solo crecen (offset de Telegram): gana el mayor
 FECHAS_MAX = {"cron", "youtube", "principal", "actualizado"}   # fechas ISO que solo avanzan
-LISTAS_CONJUNTO = {"si", "no", "avisos_yt", "avisos_choque"}   # sin orden: se suman los añadidos de los dos
+LISTAS_CONJUNTO = {"si", "no", "avisos_yt", "avisos_choque", "cola_lote"}   # sin orden: se suman los añadidos de los dos
 
 
 def mezclar(base, mio, suyo, clave=None):
