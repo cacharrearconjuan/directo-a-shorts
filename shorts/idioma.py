@@ -46,29 +46,3 @@ def es_ingles(texto):
     if es == 0:
         return en >= 2       # 7-dic: «Adaptador USB-C plug and play» no es inglés por un «and»
     return en >= 2 and en > es * 1.5
-
-
-def textos(obj, minimo=4):
-    """Todas las cadenas de un JSON con al menos `minimo` palabras."""
-    if isinstance(obj, str):
-        return [obj] if len(_PALABRA.findall(obj.lower())) >= minimo else []
-    if isinstance(obj, dict):
-        return [t for v in obj.values() for t in textos(v, minimo)]
-    if isinstance(obj, list):
-        return [t for v in obj for t in textos(v, minimo)]
-    return []
-
-
-def respuesta_en_ingles(obj):
-    """True si al menos un tercio de los textos de la respuesta de la IA está en inglés."""
-    ts = textos(obj)
-    if not ts:
-        return False
-    malos = sum(es_ingles(t) for t in ts)
-    if len(ts) <= 2:
-        return malos == len(ts)          # con 1-2 textos, todos (un falso positivo no tira la respuesta)
-    return malos >= max(2, len(ts) / 3)
-
-
-def solo_castellano(lista):
-    return [x for x in (lista or []) if x and not es_ingles(x)]

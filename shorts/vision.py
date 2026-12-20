@@ -388,9 +388,3 @@ def _probar_modelos(intentos, contenido, excluir, caidos, enfriar, pregunta, reg
         else:                                       # contestó, pero en inglés o solo su razonamiento
             _enfriar(nombre + "/" + modelo, min(enfriar, 60))
     return None
-
-
-def describir(imagenes, conf, registro=print):
-    """Compatibilidad: solo la descripción ("" si no hay modelo con visión)."""
-    v = mirar(imagenes, conf, registro)
-    return v["descripcion"] if v else ""

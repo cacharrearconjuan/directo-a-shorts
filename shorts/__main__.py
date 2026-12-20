@@ -2,7 +2,7 @@
 
   mirar        ¿hay un directo terminado sin procesar? (deja «vod=…» para GitHub Actions)
   marcar       cuenta un intento antes de procesar (por si el trabajo muere a medias)
-  procesar     analiza, elige, monta y (con PUBLICAR=si) sube a YouTube
+  procesar     analiza el directo, elige y manda las ideas a Telegram (nada se sube sin /subir)
   prueba       lo mismo sin tocar el estado ni publicar (o en privado con --privado)
   diagnostico  comprueba Twitch, herramientas, IA y YouTube
   ordenes      lee las órdenes de Telegram (/subir, /no, /titulo…) y contesta

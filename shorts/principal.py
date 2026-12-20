@@ -1,5 +1,5 @@
-"""Orquestación: mirar si hay un directo nuevo, procesarlo (análisis → IA → montaje →
-filtro → subida), pruebas sin publicar y diagnóstico.
+"""Orquestación: mirar si hay un directo nuevo, procesarlo (análisis → IA → ideas por Telegram), las
+órdenes de Juan (/subir monta y sube), pruebas y diagnóstico.
 """
 import collections
 import json
@@ -10,7 +10,7 @@ import subprocess
 from datetime import timedelta
 
 from . import estado as est
-from . import fuente, ia, largos, ordenes, montaje, perfiles, red, seleccion, telegram, twitch, youtube
+from . import fuente, ia, largos, ordenes, montaje, perfiles, red, seleccion, twitch, youtube
 
 # «senales» (OpenCV y numpy) se importa solo al analizar: «mirar» y «marcar» corren sin dependencias.
 
@@ -20,10 +20,6 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def cargar_conf(ruta=None):
     with open(ruta or os.path.join(RAIZ, "config.json"), encoding="utf-8") as f:
         return json.load(f)
-
-
-def publicar_activo():
-    return os.environ.get("PUBLICAR", "").strip().lower() in ("si", "sí", "1", "true", "yes")
 
 
 def salida_github(clave, valor):
@@ -941,13 +937,15 @@ def _fotogramas(conf, vod, v):
 
 def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=False, registro=print, solo="",
              subir_publico=False):
-    """modo «ronda»: estado real y, con PUBLICAR=si, sube a YouTube.
-    modo «prueba»: estado de usar y tirar; los Shorts se quedan como artefacto (o en privado)."""
+    """modo «ronda»: estado real; las ideas van a Telegram y nada se sube sin un /subir de Juan (el modo que
+    subía solo, con PUBLICAR=si, se quitó el 20-dic).
+    modo «prueba»: estado de usar y tirar; los Shorts se quedan como artefacto, o se suben en privado o en
+    público solo si quien lanza la prueba lo pide."""
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
     if modo == "ronda":
         _aviso_proxy(ruta_estado, conf)
     e = est.cargar(ruta_estado)
-    modo_ideas = modo == "ronda" and conf.get("modo_shorts", "ideas") == "ideas"
+    modo_ideas = modo == "ronda"
     vod, _ = _buscar_vod(conf, vod_id, e)
     clave, perfil = perfiles.para_juego(vod["juego"], vod["titulo"])
     etiqueta = perfiles.etiqueta_juego(vod["juego"], perfil)
@@ -1015,7 +1013,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         except ia.FalloIA as ex:
             if v["intentos"] >= conf.get("max_intentos", 8):
                 est.marcar(v, "error", error=f"IA: {ex}"[:300])
-                telegram.avisar(f"⚠️ Shorts: ninguna IA respondió para «{vod['titulo']}» tras {v['intentos']} intentos")
+                ordenes.mandar(f"⚠️ Shorts: ninguna IA respondió para «{vod['titulo']}» tras {v['intentos']} intentos")
             else:
                 est.marcar(v, "pendiente_ia", error=f"IA: {ex}"[:300])
                 est.reintento_en(v, conf.get("reintento_ia_min", 45))
@@ -1097,38 +1095,23 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
     # 3. El mismo directo en YouTube (para enlazarlo en la descripción, al segundo)
     _alinear_youtube(conf, vod, v)
 
-    # 4. Montaje, filtro y subida
-    publicar = modo == "ronda" and publicar_activo()
-    publico = modo == "prueba" and subir_publico            # prueba publicada a mano (lo pidió Juan)
-    privado = modo == "prueba" and subir_privado and not publico
-    max_intentos = conf.get("max_intentos", 8)
-    ultimo_intento = v["intentos"] >= max_intentos
+    # 4. Montaje, filtro y subida (solo en una prueba lanzada a mano)
+    publico = subir_publico                         # prueba publicada a mano (lo pidió Juan)
+    privado = subir_privado and not publico
     ya_subidos = {}
-    if publicar or privado or publico:
+    if privado or publico:
         try:
             acceso = youtube.token_acceso()
             registro(f"[youtube] subo al canal «{youtube.comprobar_canal(acceso, conf['youtube_canal'])}»")
-        except youtube.FalloYouTube as ex:
-            # Token caducado, canal equivocado…: hace falta que lo arregle una persona. Se avisa la
-            # primera vez y al rendirse; mientras, se reintenta.
+        except youtube.FalloYouTube as ex:          # token caducado, canal equivocado…: no se sube nada
             registro(f"[youtube] {ex}")
-            if not v.get("avisado_youtube") or ultimo_intento:
-                telegram.avisar(f"⚠️ Shorts: YouTube no deja subir los de «{vod['titulo']}»: {ex}")
-                v["avisado_youtube"] = True
-            if modo == "ronda":
-                if ultimo_intento:
-                    est.marcar(v, "error", error=f"YouTube: {ex}"[:300])
-                else:
-                    est.marcar(v, "pendiente_subida", error=f"YouTube: {ex}"[:300])
-                    est.reintento_en(v, conf.get("reintento_subida_min", 30))
-                guardar()
+            v["error"] = f"YouTube: {ex}"[:300]
             return v
         try:
             ya_subidos = youtube.subidas_recientes(acceso, solo_publicos=publico)
         except youtube.FalloYouTube as ex:
             registro(f"[youtube] no pude mirar las subidas recientes ({ex}); sigo")
     tags = perfiles.hashtags(vod["juego"], perfil)
-    subidos = sum(1 for m in v["momentos"] if m.get("youtube"))
     i = 0
     while i < len(v["momentos"]):
         m = v["momentos"][i]
@@ -1144,15 +1127,14 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         except montaje.FalloMontaje as ex:
             m["error"] = f"montaje: {ex}"[:200]
             continue
-        if modo == "prueba":                        # lo que se ve de verdad en el Short ya montado
-            try:
-                from . import vision
-                fotos = vision.fotogramas_video(archivo)
-                v_ = vision.mirar(fotos, conf, lambda *_: None, pregunta=vision.COMPROBAR) if fotos else None
-                m["se_ve"] = v_["descripcion"] if v_ else ""
-                registro(f"[comprobar] «{m['titulo']}» → se ve: {m['se_ve'] or '(sin visión)'}")
-            except Exception as ex:  # la comprobación no frena el montaje
-                registro(f"[comprobar] no se pudo ({type(ex).__name__})")
+        try:                                        # lo que se ve de verdad en el Short ya montado
+            from . import vision
+            fotos = vision.fotogramas_video(archivo)
+            v_ = vision.mirar(fotos, conf, lambda *_: None, pregunta=vision.COMPROBAR) if fotos else None
+            m["se_ve"] = v_["descripcion"] if v_ else ""
+            registro(f"[comprobar] «{m['titulo']}» → se ve: {m['se_ve'] or '(sin visión)'}")
+        except Exception as ex:  # la comprobación no frena el montaje
+            registro(f"[comprobar] no se pudo ({type(ex).__name__})")
         ok, detalle = montaje.revisar_desnudos(archivo, registro=registro)
         m["filtro"] = detalle
         registro(f"[filtro] {seleccion.hms(m['inicio'])}: {detalle}")
@@ -1170,14 +1152,12 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
                     registro(f"[filtro] lo cambio por {seleccion.hms(r['inicio'])} «{r['titulo']}»")
                     break
             continue
-        if not (publicar or privado or publico):
+        if not (privado or publico):
             continue
         if ok is None:
             m["error"] = "sin filtro de desnudos: no se publica"
             continue
         cuando = m.get("publicar_en")              # fecha elegida a mano (Shorts manuales)
-        if publicar and subidos > 0 and not cuando:
-            cuando = est.iso(est.ahora() + timedelta(hours=conf.get("escalonar_horas", 4) * subidos))
         meta = youtube.metadatos(_titulo_youtube(m, etiqueta), _descripcion(m, vod, v, conf, etiqueta, tags),
                                  [etiqueta, vod["juego"], "Directo con Juan", "gameplay en español"],
                                  privacidad="private" if privado else "public", publicar_en=cuando)
@@ -1186,7 +1166,6 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
             # Una ejecución anterior lo subió y se cortó antes de guardarlo: no se sube otra vez.
             m["youtube"], m["publica"] = previo, cuando or est.iso(est.ahora())
             m.pop("error", None)
-            subidos += 1
             registro(f"[youtube] ya estaba subido: https://youtu.be/{previo}")
             guardar()
             continue
@@ -1200,51 +1179,16 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
             continue
         m.pop("error", None)
         m["publica"] = cuando or est.iso(est.ahora())
-        subidos += 1
         registro(f"[youtube] subido https://youtu.be/{m['youtube']} "
                  + ("(privado: solo lo ves tú)" if privado else f"(público desde {m['publica']})"))
         guardar()
 
     # 5. Cierre
-    validos = [m for m in v["momentos"] if not m.get("descartado")]
-    montados = [m for m in validos if not str(m.get("error", "")).startswith("montaje")]
-    enlaces = [f"• {m['titulo']} — https://youtu.be/{m['youtube']}" for m in validos if m.get("youtube")]
-    if not validos:
-        # El filtro los descartó todos y no quedaba reserva: no hay nada que reintentar.
+    if not [m for m in v["momentos"] if not m.get("descartado")]:
+        # El filtro los descartó todos y no quedaba reserva
         est.marcar(v, "sin_momentos", error="el filtro descartó todos los momentos")
         v.pop("siguiente", None)
         registro("[procesar] el filtro descartó todos los momentos y no queda reserva")
-    elif modo == "ronda" and not montados:
-        motivo = "; ".join(str(m.get("error")) for m in validos)[:300]
-        if ultimo_intento:
-            est.marcar(v, "error", error=motivo)
-            telegram.avisar(f"⚠️ Shorts: no se pudo montar ninguno de «{vod['titulo']}» tras "
-                            f"{v['intentos']} intentos: {motivo[:200]}")
-        else:
-            est.marcar(v, "pendiente_montaje", error=motivo)
-            est.reintento_en(v, conf.get("reintento_subida_min", 30))
-    elif publicar:
-        pendientes = [m for m in validos if not m.get("youtube")]
-        motivo = "; ".join(str(m.get("error")) for m in pendientes)[:300]
-        if pendientes and not ultimo_intento:
-            est.marcar(v, "pendiente_subida", error=motivo)
-            est.reintento_en(v, conf.get("reintento_subida_min", 30))
-        elif pendientes:
-            est.marcar(v, "error", publicado=bool(enlaces), error=motivo)
-            v.pop("siguiente", None)
-            telegram.avisar(f"⚠️ Shorts de «{vod['titulo']}»: {len(pendientes)} sin subir tras {v['intentos']} "
-                            f"intentos ({motivo[:200]})" + ("\n" + "\n".join(enlaces) if enlaces else ""))
-        else:
-            est.marcar(v, "hecho", publicado=True)
-            v.pop("siguiente", None)
-            if enlaces:
-                telegram.avisar(f"🎬 Shorts de «{vod['titulo']}»:\n" + "\n".join(enlaces))
-    elif modo == "ronda":
-        est.marcar(v, "hecho", publicado=False)
-        v.pop("siguiente", None)
-        repo, run = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_RUN_ID", "")
-        enlace = f"https://github.com/{repo}/actions/runs/{run}" if repo and run else "la pestaña Actions"
-        telegram.avisar(f"🎬 {len(validos)} Shorts de «{vod['titulo']}» listos para revisar (sin publicar): {enlace}")
     guardar()
     return v
 
@@ -1517,16 +1461,13 @@ def diagnostico(conf):
     elif os.environ.get("YT_CLIENT_ID", "").strip() and os.environ.get("YT_CLIENT_SECRET", "").strip():
         ok &= _probar("YouTube (cliente de Google)", youtube.comprobar_cliente)
         print("➖ YouTube: falta YT_REFRESH_TOKEN (sale de «Autorizar YouTube.bat»)")
-    elif publicar_activo():
-        print("❌ YouTube: PUBLICAR=si pero faltan los secretos YT_CLIENT_ID, YT_CLIENT_SECRET y YT_REFRESH_TOKEN")
-        ok = False
     else:
-        print("➖ YouTube: faltan los secretos YT_CLIENT_ID, YT_CLIENT_SECRET y YT_REFRESH_TOKEN "
-              "(hacen falta para publicar)")
+        print("❌ YouTube: faltan los secretos YT_CLIENT_ID, YT_CLIENT_SECRET y YT_REFRESH_TOKEN "
+              "(hacen falta para subir lo que pidas con /subir)")
+        ok = False
     ok &= _probar("YouTube (RSS del canal)", lambda: f"{len(youtube.videos_del_canal(conf['youtube_canal']))} vídeos")
-    print(f"Publicar: {'SÍ (variable PUBLICAR=si)' if publicar_activo() else 'no (solo artefactos para revisar)'}")
-    print(f"Telegram: {'avisos activos' if telegram.activo() else 'sin configurar (opcional)'}")
-    if telegram.activo():
+    print("Publicar: solo lo que Juan pide con /subir (el modo que subía solo se quitó el 20-dic)")
+    if os.environ.get("TELEGRAM_CHAT_ID"):
         def bot():
             if not ordenes.token_ordenes():
                 raise RuntimeError("falta TELEGRAM_ORDENES_TOKEN: hace falta un bot propio para leer las órdenes "

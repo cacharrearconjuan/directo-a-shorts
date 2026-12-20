@@ -3,9 +3,7 @@
   "youtube_canal": "UCK4h49E7Bol5DD-szyOgFgQ",
   "youtube_handle": "@DirectoconJuan",
   "shorts_por_directo": 2,
-  "modo_shorts": "ideas",
   "ideas_por_directo": 5,
-  "escalonar_horas": 4,
   "duracion": {
     "min": 30,
     "max": 59,
@@ -34,7 +32,6 @@
   "espera_tras_directo_min": 15,
   "max_intentos": 8,
   "reintento_ia_min": 45,
-  "reintento_subida_min": 30,
   "reintento_si_muere_min": 120,
   "ia": {
     "proveedores": [

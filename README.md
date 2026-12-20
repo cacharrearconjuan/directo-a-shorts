@@ -1,12 +1,13 @@
 # directo-a-shorts
 
-Shorts automáticos de los directos de **Directo con Juan**. Cuando acaba un directo, GitHub
-Actions lo analiza entero, la IA elige los mejores momentos y se suben solos a YouTube como
-Shorts. No depende de ningún ordenador de casa: si la LXC de super-ia está apagada, usa Groq.
+Ideas de Shorts de **Directo con Juan** (directos de GTA 6) y de **Cacharrear con Juan** (vídeos largos).
+Cuando acaba un directo o sale un vídeo, GitHub Actions lo analiza, la IA propone los mejores momentos y
+llegan como ideas, con un vídeo de muestra, al grupo de Telegram «Shorts con Juan». **Nada se sube a
+YouTube sin un `/subir` de Juan.** Si super-ia no responde, usa Groq u OpenRouter.
 
 ## Qué hace
 
-1. **Mira** cada 15 minutos (cron-job.org) si en Twitch hay un directo terminado sin procesar
+1. **Mira** cada 10 minutos (cron-job.org) si en Twitch hay un directo terminado sin procesar
    (que acabó hace al menos 15 minutos, por si era un corte, y de los últimos 5 días).
    Los directos se bajan de Twitch, que guarda el mismo multidirecto 7 días y no bloquea a los
    servidores de GitHub como hace YouTube.
@@ -24,15 +25,17 @@ Shorts. No depende de ningún ordenador de casa: si la LXC de super-ia está apa
 4. **Monta** cada Short en vertical 1080×1920:
    - el juego entero en el centro, con fondo difuminado;
    - el título arriba y los subtítulos del juego en grande debajo;
-   - 55 s como mucho.
+   - menos de 1 minuto (59 s como mucho).
 5. **Filtra** desnudos con NudeNet, dos veces por segundo, sobre la imagen del juego entera y en
    tres cuadrados para ver a las personas con más detalle. Descarta el Short con una detección
    clara o repetida en dos fotogramas; un aviso flojo y suelto se apunta en el registro y se
    ignora (con los gráficos de un juego suelen ser falsos positivos). Si no puede comprobarlo,
    no publica.
-6. **Sube** a Directo con Juan con la API de YouTube: el primero al momento y el resto escalonados.
-   En la descripción va el enlace al directo completo. Antes de subir mira las subidas de los
-   últimos 3 días, para no repetir un Short si una ejecución se cortó después de subirlo.
+6. **Propone** las ideas por Telegram, cada una con su vídeo de muestra, y **sube** solo las que Juan
+   pide con `/subir`, a la hora que diga. En la descripción va el enlace al directo completo. Antes de
+   subir mira las subidas de los últimos 3 días, para no repetir un Short si una ejecución se cortó
+   después de subirlo. (Hasta el 20-dic había un modo que subía solo, con la variable `PUBLICAR`: se
+   quitó.)
 
 ### Reglas que cumple
 
@@ -42,7 +45,7 @@ Shorts. No depende de ningún ordenador de casa: si la LXC de super-ia está apa
   minimapa; se toleran cortes de 2 s) y, si no quedan 25 s seguidos, se descarta. Un segundo sin
   datos cuenta como cinemática. El perfil del juego sale de la categoría de Twitch o, si no casa,
   del título del directo.
-- **55 s como mucho**: YouTube bloquea los Shorts de más de 1 minuto con cualquier reclamación de
+- **Menos de 1 minuto**: YouTube bloquea los Shorts de más de 1 minuto con cualquier reclamación de
   Content ID (la radio del GTA, por ejemplo).
 - **Nada de desnudos ni contenido sexual**, por el filtro y por lo que se le pide a la IA.
 - **Antes de subir, comprueba que el token es del canal Directo con Juan.** Si no lo es, no sube.
@@ -56,21 +59,16 @@ GitHub → este repo → **Settings → Secrets and variables → Actions → Ne
 | Secreto | Qué es | ¿Hace falta? |
 |---|---|---|
 | `SUPER_IA_URL` | La URL del Funnel de super-ia (la misma que usa el radar) | Sí |
-| `SUPER_IA_KEY` | La clave de los bots (`GH_ACTIONS_KEY` del `.env` de la LXC 118) | Sí |
+| `SUPER_IA_KEY` | La clave de super-ia para los bots | Sí |
 | `GROQ_API_KEY` | Clave gratis de console.groq.com (respaldo si la LXC está apagada) | Muy recomendable |
 | `OPENROUTER_API_KEY` | Clave gratis de openrouter.ai (otro respaldo; usa modelos gratis que no sean de Google) | Opcional |
 | `ZAI_API_KEY` | Clave gratis de z.ai (la misma que tiene FreeLLMAPI): GLM-4.6V Flash mira los clips cuando la LXC de super-ia está apagada | Recomendada |
 | `YT_CLIENT_ID`, `YT_CLIENT_SECRET` | Del cliente OAuth de Google Cloud (paso 2) | Sí |
 | `YT_REFRESH_TOKEN` | Lo da «Autorizar YouTube.bat» (paso 3) | Sí |
-| `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID` | Aviso cuando hay Shorts nuevos | Opcional |
+| `YT_REFRESH_TOKEN_PRINCIPAL` | Lo da «Autorizar YouTube canal principal.bat» (Cacharrear con Juan) | Para el canal principal |
+| `TELEGRAM_ORDENES_TOKEN`, `TELEGRAM_CHAT_ID` | El bot de las órdenes (@ShortsConJuanBot) y el grupo «Shorts con Juan» | Sí |
 
-En la pestaña **Variables** del mismo sitio va `PUBLICAR`, que decide si se publica:
-
-- sin ella, o con cualquier otro valor, se montan los Shorts y se dejan para revisar en la
-  ejecución de Actions, sin publicar nada;
-- con `PUBLICAR` = `si`, se publican solos.
-
-Conviene empezar sin ella y ponerla cuando te gusten.
+Las claves de YouTube solo pueden subir y leer: el bot nunca edita vídeos ya subidos.
 
 ### 2. Google Cloud (una vez, con la cuenta del canal Directo con Juan)
 
@@ -117,7 +115,7 @@ En **Actions → shorts → Run workflow**:
    - **Settings → Developer settings → Fine-grained tokens → Generate new token**;
    - solo para este repo;
    - permiso **Actions: Read and write**.
-2. Crea un trabajo en cron-job.org que se ejecute **cada 15 minutos**:
+2. Crea un trabajo en cron-job.org que se ejecute **cada 10 minutos**:
    - **URL**: `https://api.github.com/repos/cacharrearconjuan/directo-a-shorts/actions/workflows/shorts.yml/dispatches`
    - **Método**: POST
    - **Cabeceras**: `Authorization: Bearer <token>`, `Accept: application/vnd.github+json` y
@@ -129,10 +127,10 @@ El flujo lleva además un `schedule` cada 30 min de respaldo.
 
 ## Ajustes (`config.json`)
 
-- `shorts_por_directo` (2) y `escalonar_horas` (4): cuántos Shorts salen de cada directo y cada
-  cuánto se publican.
-- `duracion` (25-55 s), `separacion` (150 s entre Shorts) y `hueco_partida` (2 s de corte
-  tolerado en la partida).
+- `ideas_por_directo` (5): cuántas ideas se proponen de cada directo como mucho.
+- `duracion` (30-59 s en los directos), `separacion` (150 s entre ideas) y `hueco_partida` (2 s de
+  corte tolerado en la partida).
+- `juez`: el listón y cuántos candidatos se miran (ver «El juez»).
 - `tramo_minutos` (15), `max_caracteres_tramo` (12 000) y `cobertura_ia_minima` (0,8): cómo se
   le pasa el directo a la IA. Los tramos caben en el límite gratis de Groq (unos 8000 tokens por
   minuto contando la respuesta).
@@ -169,7 +167,7 @@ empieza. El montaje corta después de abrirla, que es exacto. El diagnóstico lo
 python3 -m unittest discover -s tests -t .
 ```
 
-## Ideas por Telegram (modo por defecto)
+## Ideas por Telegram
 
 Al acabar cada directo no se sube nada solo: la IA elige hasta 5 momentos (de 30 a 90 s, que se entiendan de principio a fin), los mira con
 visión y manda las ideas numeradas, con un vídeo de cada una, al canal de avisos, con el minuto, lo que se ve y el enlace a Twitch.
@@ -200,9 +198,8 @@ canal: si cron-job.org lleva más de 90 min sin lanzar rondas, si YouTube rechaz
 en la rama `estado`, y si dos trabajos lo guardan a la vez se mezcla (`herramientas/mezclar.py`). Hace falta un bot
 **propio** para leerlas (`TELEGRAM_ORDENES_TOKEN`), administrador del canal: el de
 `TELEGRAM_TOKEN` es el bot de moderación de la comunidad, que ya lee sus mensajes desde Render, y
-dos programas leyendo con el mismo token se quitan los mensajes. Para volver a subir solo, sin
-preguntar: `"modo_shorts": "auto"` en `config.json`. Twitch guarda los directos 7 días: después ya
-no se pueden montar.
+dos programas leyendo con el mismo token se quitan los mensajes. Twitch guarda los directos 7 días;
+después se sacan de su copia en YouTube.
 
 ## El juez (desde el 19-dic)
 

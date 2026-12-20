@@ -639,12 +639,6 @@ def choque_detalle(e, programados, cuando, excepto=None, canal=None, margen_shor
     return sorted(cerca, key=lambda x: (x[0], x[1]))[0][2] if cerca else None
 
 
-def choque(e, programados, cuando, excepto=None, margen_min=59, canal=None):
-    """Título de lo que sale demasiado cerca de `cuando` en el mismo canal (ver choque_detalle)."""
-    d = choque_detalle(e, programados, cuando, excepto, canal, margen_short=margen_min)
-    return d["titulo"] if d else None
-
-
 def hora_short(e, programados, cuando, idea=None, canal="principal", ahora=None):
     """Regla de Juan: los Shorts, a las 19:00; si ese día hay un vídeo (o estreno) a menos de 2 horas, el
     Short va 2 horas ANTES del vídeo (vídeo a las 18:00 → Short a las 16:00), y si no cabe, 2 horas

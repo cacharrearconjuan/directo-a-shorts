@@ -9,7 +9,6 @@ import gzip
 import json
 import os
 import tempfile
-import time
 from datetime import datetime, timedelta, timezone
 
 TERMINADOS = {"hecho", "sin_momentos", "error", "omitido", "ideas", "pedido"}   # «pedido»: lo lleva el trabajo de /directo
@@ -118,7 +117,3 @@ def reintento_en(v, minutos):
 def toca(v):
     s = fecha(v.get("siguiente"))
     return s is None or s <= ahora()
-
-
-def ahora_ts():
-    return int(time.time())

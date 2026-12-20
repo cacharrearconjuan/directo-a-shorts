@@ -140,7 +140,6 @@ class TestYouTube(ConRed):
 
 CONF = principal.cargar_conf()
 CONF["ignorar_inicio_s"] = 0      # los análisis de prueba son cortos
-CONF["modo_shorts"] = "auto"     # estas pruebas son del modo que sube solo
 CONF["duracion"] = {"min": 25, "max": 55, "contexto_s": 0}   # las pruebas viejas, con los límites de antes
 
 
@@ -589,38 +588,33 @@ class TestFlujo(FlujoBase):
         principal.mirar(CONF, self.ruta)
         self.assertIn(f"vod={VOD['id']}", self.salida_github())
 
-    def test_revision_sin_publicar(self):
-        v = self.ronda()
-        self.assertEqual(v["estado"], "hecho")
-        self.assertFalse(v["publicado"])
-        self.assertEqual(len(v["momentos"]), 2)                       # la cinemática se descarta
-        self.assertEqual(self.subidas, [])
-        self.assertEqual(v["yt_directo"], "AXA3qZJ9saE")
-        self.assertTrue(os.path.exists(os.path.join(self.trabajo, "salida", "linea_de_tiempo.txt")))
-        # Ya hecho: mirar no lo vuelve a coger
-        open(self.salida, "w").close()
-        principal.mirar(CONF, self.ruta)
-        self.assertIn("vod=\n", self.salida_github())
-
-    def test_publicar_escalonado(self):
-        with mock.patch.dict(os.environ, {"PUBLICAR": "si"}):
+    def test_ronda_nunca_sube_aunque_quede_publicar(self):
+        """El modo que subía solo se quitó el 20-dic: la ronda solo propone ideas, aunque alguien deje PUBLICAR=si."""
+        from shorts import ordenes
+        mandados = []
+        with mock.patch.dict(os.environ, {"PUBLICAR": "si"}), \
+                mock.patch.object(ordenes, "mandar", lambda txt, *a, **k: mandados.append(txt)), \
+                mock.patch.object(ordenes, "mandar_video", lambda *a, **k: True):
             v = self.ronda()
-        self.assertEqual(v["estado"], "hecho")
+        self.assertEqual(v["estado"], "ideas")
+        self.assertEqual(self.subidas, [])
+        self.assertEqual(len(v["ideas"]), 2)                               # la cinemática se descarta
+        self.assertTrue(any("La huida por los tejados" in m for m in mandados))
+
+    def test_prueba_privada_sube_en_privado(self):
+        v = principal.prueba(CONF, VOD["id"], self.trabajo, subir_privado=True)
         self.assertEqual(len(self.subidas), 2)
-        self.assertEqual(self.subidas[0]["status"]["privacyStatus"], "public")
-        self.assertEqual(self.subidas[1]["status"]["privacyStatus"], "private")
-        self.assertIn("publishAt", self.subidas[1]["status"])
+        self.assertTrue(all(s["status"]["privacyStatus"] == "private" for s in self.subidas))
         self.assertIn("watch?v=AXA3qZJ9saE", self.subidas[0]["snippet"]["description"])
         self.assertTrue(self.subidas[0]["snippet"]["title"].endswith("| GTA 6"))
+        self.assertTrue(all(m.get("youtube") for m in v["momentos"]))
 
-    def test_sin_filtro_no_publica(self):
+    def test_prueba_sin_filtro_no_sube(self):
         self.desnudos["ok"] = None
-        with mock.patch.dict(os.environ, {"PUBLICAR": "si"}):
-            v = self.ronda()
+        principal.prueba(CONF, VOD["id"], self.trabajo, subir_publico=True)
         self.assertEqual(self.subidas, [])
-        self.assertEqual(v["estado"], "pendiente_subida")
 
-    def test_desnudos_cambia_por_reserva(self):
+    def test_prueba_desnudos_cambia_por_reserva(self):
         self.duracion["s"] = 1200
         self.rutas["super-ia.example"] = respuesta_ia([
             {"inicio": "01:30", "fin": "02:10", "titulo": "La huida por los tejados se complica", "nota": 8},
@@ -631,11 +625,28 @@ class TestFlujo(FlujoBase):
         def filtro(ruta, registro=print):
             llamadas.append(ruta)
             return (False, "desnudo") if len(llamadas) == 1 else (True, "ok")
-        with mock.patch.object(montaje, "revisar_desnudos", filtro), mock.patch.dict(os.environ, {"PUBLICAR": "si"}):
-            v = self.ronda()
-        descartados = [m for m in v["momentos"] if m.get("descartado")]
-        self.assertEqual(len(descartados), 1)
+        with mock.patch.object(montaje, "revisar_desnudos", filtro):
+            v = principal.prueba(CONF, VOD["id"], self.trabajo, subir_privado=True)
+        self.assertEqual(len([m for m in v["momentos"] if m.get("descartado")]), 1)
         self.assertEqual(len(self.subidas), 2)
+
+    def test_prueba_canal_equivocado_no_sube(self):
+        self.rutas["youtube/v3/channels"] = resp(200, {"items": [{"id": "UCotro", "snippet": {"title": "Otro"}}]})
+        v = principal.prueba(CONF, VOD["id"], self.trabajo, subir_privado=True)
+        self.assertEqual(self.subidas, [])
+        self.assertIn("canal", v["error"])
+
+    def test_prueba_ya_subido_no_repite(self):
+        # Una ejecución anterior subió el primero y murió antes de guardar el estado
+        self.ya_en_youtube = [("La huida por los tejados se complica | GTA 6", "vidAnterior")]
+        v = principal.prueba(CONF, VOD["id"], self.trabajo, subir_publico=True)
+        self.assertEqual(len(self.subidas), 1)
+        self.assertEqual(v["momentos"][0]["youtube"], "vidAnterior")
+
+    def test_prueba_todo_descartado_sin_reserva(self):
+        self.desnudos["ok"] = False
+        v = principal.prueba(CONF, VOD["id"], self.trabajo)
+        self.assertEqual(v["estado"], "sin_momentos")
 
     def test_ia_caida_reintenta(self):
         self.rutas["super-ia.example"] = resp(0, error="URLError: ConnectionRefusedError")
@@ -645,48 +656,12 @@ class TestFlujo(FlujoBase):
         # el análisis queda guardado para no repetirlo
         self.assertIsNotNone(est.cargar_analisis(self.ruta, VOD["id"]))
 
-    def test_canal_equivocado_no_sube(self):
-        self.rutas["youtube/v3/channels"] = resp(200, {"items": [{"id": "UCotro", "snippet": {"title": "Otro"}}]})
-        with mock.patch.dict(os.environ, {"PUBLICAR": "si"}):
-            v = self.ronda()
-        self.assertEqual(self.subidas, [])
-        self.assertEqual(v["estado"], "pendiente_subida")             # se reintenta y se avisa
-        self.assertIn("canal", v["error"])
-        self.assertTrue(v.get("avisado_youtube"))
-
-    def test_ya_subido_no_repite(self):
-        # Una ejecución anterior subió el primero y murió antes de guardar el estado
-        self.ya_en_youtube = [("La huida por los tejados se complica | GTA 6", "vidAnterior")]
-        with mock.patch.dict(os.environ, {"PUBLICAR": "si"}):
-            v = self.ronda()
-        self.assertEqual(v["estado"], "hecho")
-        self.assertEqual(len(self.subidas), 1)
-        self.assertEqual(v["momentos"][0]["youtube"], "vidAnterior")
-
-    def test_ultimo_intento_avisa_y_cierra(self):
-        self.rutas["upload.example/s"] = resp(500, {"error": {"errors": [{"reason": "backendError"}]}})
-        e = est.cargar(self.ruta)
-        v0 = est.entrada(e, copy.deepcopy(VOD))
-        v0["intentos"] = CONF["max_intentos"] - 1
-        est.guardar(e, self.ruta)
-        avisos = []
-        with mock.patch.dict(os.environ, {"PUBLICAR": "si"}), \
-                mock.patch.object(principal.telegram, "avisar", lambda txt: avisos.append(txt)):
-            v = self.ronda()
-        self.assertEqual(v["estado"], "error")
-        self.assertTrue(any("sin subir" in a for a in avisos))
-
     def test_prueba_con_momento_sin_ia(self):
         self.rutas.pop("super-ia.example", None)                     # sin IA
         v = principal.prueba(CONF, VOD["id"], self.trabajo, momento="0:01:40")
         self.assertEqual([m["inicio"] for m in v["momentos"]], [100])
         self.assertTrue(os.path.exists(os.path.join(self.trabajo, "salida", f"short_{VOD['id']}_1.mp4")))
         self.assertFalse(any("super-ia" in u for _, u, _ in self.peticiones))
-
-    def test_todo_descartado_sin_reserva(self):
-        self.desnudos["ok"] = False
-        v = self.ronda()
-        self.assertEqual(v["estado"], "sin_momentos")
 
     def test_sin_ninguna_idea_avisa(self):
         from shorts import ordenes
@@ -903,8 +878,8 @@ class TestSegundaAuditoria(unittest.TestCase):
         from shorts import ordenes as o
         e = {"vods": {}}
         prog = [{"id": "x", "titulo": "Otro", "publicar_en": "2026-12-19T17:30:00.000Z"}]
-        self.assertEqual(o.choque(e, prog, "2026-12-19T18:00:00Z"), "Otro")
-        self.assertIsNone(o.choque(e, prog, "2026-12-19T20:00:00Z"))
+        self.assertEqual(o.choque_detalle(e, prog, "2026-12-19T18:00:00Z", margen_short=59)["titulo"], "Otro")
+        self.assertIsNone(o.choque_detalle(e, prog, "2026-12-19T20:00:00Z", margen_short=59))
 
     def test_reintentos(self):
         from shorts import principal, ordenes as o
@@ -1084,8 +1059,8 @@ class TestLargos(unittest.TestCase):
             {"inicio": "1:30", "fin": "2:10", "titulo": "Solapado", "gancho": "g"},
             {"inicio": "5:00", "fin": "8:00", "titulo": "Demasiado largo", "gancho": "g"}]}
         try:
-            m = largos.elegir({"duracion": {"min": 30, "max": 90}}, {"segundos": 700, "titulo": "x"},
-                              [(0, 5, "hola")], {}, lambda *_: None)
+            conf, v, frases = {"duracion": {"min": 30, "max": 90}}, {"segundos": 700, "titulo": "x"}, [(0, 5, "hola")]
+            m = largos.sin_pisarse(largos.proponer(conf, v, frases, {}, lambda *_: None), largos.cuantas(conf, v, frases))
         finally:
             ia.pedir = viejo
         # el que se pasa de largo conserva el FINAL (el resultado) y pierde el principio

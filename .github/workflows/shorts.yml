@@ -158,7 +158,6 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
-          PUBLICAR: ${{ vars.PUBLICAR }}
         run: python -m shorts procesar --vod="$VOD" --estado _estado/estado.json --trabajo trabajo
       - name: Guardar el análisis en la caché
         if: always() && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
@@ -699,5 +698,4 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
-          PUBLICAR: ${{ vars.PUBLICAR }}
         run: python -m shorts diagnostico

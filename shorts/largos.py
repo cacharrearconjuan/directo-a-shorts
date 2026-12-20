@@ -61,7 +61,6 @@ def credenciales():
     return c if all(c.values()) else None
 
 
-PERMISOS = ""
 
 
 def comprobar_canal_principal(token, conf):
@@ -77,13 +76,10 @@ def comprobar_canal_principal(token, conf):
 
 
 def acceso():
-    global PERMISOS
     cred = credenciales()
     if not cred:
         raise youtube.FalloYouTube("falta YT_REFRESH_TOKEN_PRINCIPAL (clave del canal principal)")
-    token = youtube.token_acceso(cred)
-    PERMISOS = youtube.PERMISOS                     # los de la clave del canal principal
-    return token
+    return youtube.token_acceso(cred)
 
 
 # --- Vídeos nuevos ---------------------------------------------------------------------------
@@ -463,11 +459,6 @@ ELEGIR = (
     "{{\"momentos\": [{{\"inicio\": \"h:mm:ss\", \"fin\": \"h:mm:ss\", \"titulo\": \"...\", \"gancho\": "
     "\"frase corta para la descripción\", \"por_que\": \"...\", \"nota\": 1-10}}]}}")
 
-VISTA = ("Es una imagen con varios fotogramas numerados, en orden, de un trozo de un vídeo de informática o "
-         "reparaciones. Di en castellano de España, en una o dos frases, qué se ve en concreto (pantalla, "
-         "programa, aparato, placa, herramienta, qué se hace). Solo lo que se ve con claridad. Responde solo "
-         "JSON: {\"descripcion\": \"...\", \"accion\": 0}")
-
 # Para el juez: además de qué se ve, si la imagen cambia y si enseña lo que se explica (en un tutorial no hay
 # «acción»: lo que importa es que la pantalla acompañe a lo que se dice).
 VISTA_JUEZ = ("Es una imagen con varios fotogramas numerados, en orden, de un trozo de un vídeo de informática o "
@@ -585,12 +576,6 @@ def cuantas(conf, v, frases):
     pc = conf.get("principal") or {}
     dur = v.get("segundos") or (frases[-1][1] if frases else 0)
     return max(1, min(pc.get("ideas_max", 5), int(dur // pc.get("segundos_por_idea", 80)) or 1))
-
-
-def elegir(conf, v, frases, ctx, registro=print, gustos=""):
-    """Sin mirar el vídeo (si no se puede bajar o no hay juez): los n mejores por la nota de la IA."""
-    candidatos = proponer(conf, v, frases, ctx, registro, gustos)
-    return sin_pisarse(candidatos, cuantas(conf, v, frases))
 
 
 def sin_pisarse(candidatos, n):
