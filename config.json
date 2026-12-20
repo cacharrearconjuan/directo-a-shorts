@@ -4,6 +4,7 @@
   "youtube_handle": "@DirectoconJuan",
   "shorts_por_directo": 2,
   "ideas_por_directo": 5,
+  "ideas_minimas": 5,
   "duracion": {
     "min": 30,
     "max": 59,

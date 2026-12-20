@@ -750,7 +750,9 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
         for c in a_juzgar:
             if c.get("titulo_juez"):
                 c["titulo"] = c["titulo_juez"]
-        elegidos, resto, flojas = juez.seleccionar(a_juzgar, n, umbral=int(cj.get("umbral", 7)), separacion=separacion,
+        elegidos, resto, flojas = juez.seleccionar(a_juzgar, max(n, int(conf.get("ideas_minimas", 0))),
+                                                   minimo=int(conf.get("ideas_minimas", 0)),
+                                                   umbral=int(cj.get("umbral", 7)), separacion=separacion,
                                                    max_fallos=int(cj.get("max_fallos_directo", 2)))
         titulos(elegidos)
         registro(f"[juez] elegidos {len(elegidos)} de {len(a_juzgar)} juzgados" + (" (flojos)" if flojas else ""))

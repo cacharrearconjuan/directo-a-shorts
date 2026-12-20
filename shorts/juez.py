@@ -374,10 +374,13 @@ def _titulo_vale(t):
     return 12 <= len(t) <= 90 and not idioma.es_ingles(t) and not seleccion.palabras_prohibidas(t)
 
 
-def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2):
+def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2, minimo=0):
     """(elegidos, resto, son_flojas): por la nota del juez, solo los que llegan al listón, sin pisarse y,
     si se pide, con `max_fallos` como mucho que acaben en muerte o fallo. Si no llega ninguno, los
-    `flojas` mejores (con nota 4 o más), marcados con «floja». Los que no se juzgaron no entran."""
+    `flojas` mejores (con nota 4 o más), marcados con «floja». Con `minimo`, se completa hasta ese número con
+    los mejores de los que no llegan (primero los de 4 o más; si faltan, cualquiera que el juez no tirara),
+    también marcados con «floja»: Juan quiere al menos 5 para elegir (20-dic). Los que no se juzgaron no
+    entran."""
     juzgados = sorted((c for c in candidatos if c.get("juez_nota") is not None),
                       key=lambda c: (-c["juez_nota"], -(c.get("puntos") or c.get("nota") or 0)))
 
@@ -393,13 +396,21 @@ def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2
         if max_fallos is not None and es_fallo(c) and sum(es_fallo(e) for e in elegidos) >= max_fallos:
             continue
         elegidos.append(c)
-    son_flojas = False
-    if not elegidos:
+    buenos = len(elegidos)
+    objetivo = max(minimo, flojas if not elegidos else 0)
+    for suelo in (4, 1):                            # (0 = descartado, repetido o relleno: nunca)
         for c in juzgados:
-            if len(elegidos) < flojas and c["juez_nota"] >= 4 and cabe(c, elegidos):
-                c["floja"] = True
-                elegidos.append(c)
-        son_flojas = bool(elegidos)
+            if len(elegidos) >= objetivo:
+                break
+            if any(c is e for e in elegidos) or c["juez_nota"] < suelo or not cabe(c, elegidos):
+                continue
+            if max_fallos is not None and es_fallo(c) and sum(es_fallo(e) for e in elegidos) >= max_fallos:
+                continue
+            c["floja"] = True
+            elegidos.append(c)
+        if not minimo:                              # sin mínimo, como antes: solo los de 4 o más
+            break
+    son_flojas = not buenos and bool(elegidos)
     resto = [c for c in candidatos if all(c is not e for e in elegidos)]
     return sorted(elegidos, key=lambda c: c["inicio"]), resto, son_flojas
 

@@ -2068,6 +2068,15 @@ class TestJuez(unittest.TestCase):
         self.assertTrue(flojas)
         self.assertEqual([x["inicio"] for x in elegidos], [0, 200])
         self.assertTrue(all(x.get("floja") for x in elegidos))
+        # Con mínimo de 5: completa con los mejores que no llegan (primero 4 o más, luego el resto), nunca los 0
+        for x in malos:
+            x.pop("floja", None)
+        malos.append({"inicio": 400, "fin": 440, "juez_nota": 0})            # descartado por el juez
+        buenos = [{"inicio": 500, "fin": 540, "juez_nota": 8}]
+        elegidos, _, flojas = juez.seleccionar(buenos + malos, 5, minimo=5)
+        self.assertFalse(flojas)                                             # hay uno bueno
+        self.assertEqual([x["inicio"] for x in elegidos], [0, 100, 200, 300, 500])
+        self.assertEqual([bool(x.get("floja")) for x in elegidos], [True, True, True, True, False])
 
     def test_juzgar_en_una_llamada_y_parte_si_falla(self):
         from shorts import juez, ia
@@ -2262,11 +2271,13 @@ class TestDirectosConJuez(unittest.TestCase):
                 mock.patch.object(seleccion, "poner_titulo", lambda c, *a, **k: titulados.append(c["inicio"])):
             elegidos, resto = seleccion.revisar_y_elegir(cands, a, dict(CONF, shorts_por_directo=5), {},
                                                          lambda t: None, lambda *_: None, gustos="me gusta lo concreto")
-        # dos de los tres con fallo (el tercero se queda fuera aunque tenga un 9), el de 8 y el de 7
-        self.assertEqual([c["inicio"] for c in elegidos], [310, 560, 1060, 1310])
-        self.assertEqual(elegidos[2]["titulo"], "Me estampo con la moto contra el muelle 💀")
-        self.assertEqual(len(resto), 3)
-        self.assertEqual(sorted(titulados), [310, 560, 1060, 1310])         # el título, solo para los elegidos
+        # dos de los tres con fallo (el tercero se queda fuera aunque tenga un 9), el de 8 y el de 7; y, para
+        # llegar a las 5 que quiere Juan, el de 5 marcado como flojo (el de 2 no hace falta)
+        self.assertEqual([c["inicio"] for c in elegidos], [60, 310, 560, 1060, 1310])
+        self.assertEqual([bool(c.get("floja")) for c in elegidos], [True, False, False, False, False])
+        self.assertEqual(elegidos[3]["titulo"], "Me estampo con la moto contra el muelle 💀")
+        self.assertEqual(len(resto), 2)
+        self.assertEqual(sorted(titulados), [60, 310, 560, 1060, 1310])     # el título, solo para los elegidos
 
     def test_sin_accion_ni_llega_al_juez(self):
         from shorts import juez

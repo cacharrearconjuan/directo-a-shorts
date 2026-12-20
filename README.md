@@ -129,6 +129,9 @@ El flujo lleva además un `schedule` cada 30 min de respaldo.
 ## Ajustes (`config.json`)
 
 - `ideas_por_directo` (5): cuántas ideas se proponen de cada directo como mucho.
+- `ideas_minimas` (5): cuántas ideas llegan como poco, de un directo o de un vídeo del canal principal. Si
+  no llegan tantas al listón del juez, se completa con las mejores de las que no llegan (nunca las que el
+  juez descarta), marcadas como flojas.
 - `duracion` (30-59 s en los directos), `separacion` (150 s entre ideas) y `hueco_partida` (2 s de
   corte tolerado en la partida).
 - `juez`: el listón y cuántos candidatos se miran (ver «El juez»).

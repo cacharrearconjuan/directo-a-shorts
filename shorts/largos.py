@@ -580,7 +580,9 @@ def duraciones(conf):
 def cuantas(conf, v, frases):
     pc = conf.get("principal") or {}
     dur = v.get("segundos") or (frases[-1][1] if frases else 0)
-    return max(1, min(pc.get("ideas_max", 5), int(dur // pc.get("segundos_por_idea", 80)) or 1))
+    # (al menos «ideas_minimas» propuestas, aunque el vídeo sea corto: Juan quiere 5 para elegir)
+    return max(int(conf.get("ideas_minimas", 1)),
+               min(pc.get("ideas_max", 5), int(dur // pc.get("segundos_por_idea", 80)) or 1))
 
 
 def sin_pisarse(candidatos, n):
@@ -740,7 +742,7 @@ def mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro=print, gust
     que = f"del mismo vídeo de Cacharrear con Juan («{v.get('titulo', '')}»)"
     if not juez.juzgar(conf, "principal", revisar, ctx, registro, que=que, gustos=gustos):
         registro("[juez] no respondió ninguna IA: elijo como antes, por la nota de quien propuso")
-        return sin_pisarse(candidatos, n), False
+        return sin_pisarse(candidatos, max(n, int(conf.get("ideas_minimas", 0)))), False
     for c in revisar:
         if c.get("titulo_juez"):
             c["titulo"] = acortar_titulo(c["titulo_juez"])
@@ -762,7 +764,8 @@ def mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro=print, gust
             if v_j and v_j.get("tiene_final") is False:
                 v_j["tiene_final"] = True
                 c["juez_nota"] = juez.nota_final(v_j, "principal", bool(c.get("vista")))
-    elegidos, _, flojas = juez.seleccionar(revisar, n, umbral=int(cj.get("umbral", 7)))
+    minimo = int(conf.get("ideas_minimas", 0))
+    elegidos, _, flojas = juez.seleccionar(revisar, max(n, minimo), umbral=int(cj.get("umbral", 7)), minimo=minimo)
     for c in elegidos:                              # sin cortar a mitad de palabra
         ini, fin = ajustar_a_pausas(lista, c["inicio"], c["fin"], dmin, dmax)
         if (ini, fin) != (c["inicio"], c["fin"]):
