@@ -5,8 +5,9 @@ siempre, y mandaban el volumen, el movimiento y las muertes. De 25 ideas de dire
 que descartó con motivo eran todas «solo conducción»); del canal principal, 13 de 47.
 
 Ahora, con lo que se ve (visión), lo que se dice y los gustos de Juan, el juez compara todos los
-candidatos en una sola llamada (así no le pone un 8 a todo y ve los repetidos), siempre con el mismo modelo
-(gpt-oss-120b en Groq; super-ia de respaldo), y el código pone los topes:
+candidatos en una sola llamada (así no le pone un 8 a todo y ve los repetidos), con los modelos de su lista
+en config.json y en ese orden (Gemini Flash con la clave propia; luego Groq, freellm y, como último recurso,
+Flash-Lite), nunca otro, y el código pone los topes:
 - si no se entiende solo, es relleno, está repetido o lo descarta: fuera;
 - «flojo»: como mucho un 6; sin final: como mucho un 5;
 - canal principal sin gancho en los primeros segundos: 2 puntos menos;
@@ -301,7 +302,8 @@ def juzgar(conf, canal, candidatos, ctx, registro=print, que="", gustos=""):
         texto = "<candidatos>\n" + "\n\n".join(f for _, f in tanda) + "\n</candidatos>"
         # ~110 tokens por candidato en el JSON y el razonamiento (gpt-oss) cuenta aparte: con margen
         salida = min(int(cj.get("tokens_respuesta", 2500)), 700 + 170 * len(tanda))
-        out = ia.pedir(conf, sistema, texto, ctx, validar=validar, orden=orden, max_tokens=salida)
+        # Solo los modelos de la lista del juez: nunca un modelo ligero o al azar de OpenRouter (auditoría 20-dic)
+        out = ia.pedir(conf, sistema, texto, ctx, validar=validar, orden=orden, max_tokens=salida, solo_orden=True)
         res = leer(out, ids)
         if len(res) * 2 < len(ids):
             raise ia.FalloIA(f"el juez solo valoró {len(res)} de {len(ids)}")
@@ -323,6 +325,14 @@ def juzgar(conf, canal, candidatos, ctx, registro=print, que="", gustos=""):
             if len(tanda) == 1:
                 registro(f"[juez] el candidato {tanda[0][0]} se queda sin juzgar ({str(ex)[:80]})")
                 return
+            if presupuesto[0] > chico and not grande_vivo():
+                # Ya no queda ningún Gemini del juez: en vez de ir partiendo en dos la tanda de 60.000 tokens
+                # (llamadas gastadas sin que quepa), se rehace en tandas del tamaño que admite Groq
+                presupuesto[0] = chico
+                registro(f"[juez] sin Gemini para el juez; rehago la tanda de {len(tanda)} en tandas para Groq")
+                for t in tandas(tanda, sistema, chico):
+                    juzgar_tanda(t)
+                return
             registro(f"[juez] la tanda de {len(tanda)} no salió ({str(ex)[:120]}); la parto en dos")
             mitad = len(tanda) // 2
             juzgar_tanda(tanda[:mitad])
@@ -332,11 +342,18 @@ def juzgar(conf, canal, candidatos, ctx, registro=print, que="", gustos=""):
     # llamada; si Gemini no está o ya se quedó sin cupo, en tandas para Groq. Si la llamada grande falla y pasa
     # a Groq, juzgar_tanda la parte en dos hasta que quepa (Juan, 20-dic)
     todos = (conf.get("ia") or {}).get("proveedores") or []
-    listos = ({p.get("nombre") for p in ia.proveedores(conf)} if todos else set()) - set(ctx.get("caidos") or ())
-    primero = next((n for n in orden or [] if n in listos), None)      # el que contestará primero
-    grande = any(p.get("nombre") == primero and p.get("sin_tope_salida") for p in todos)
-    presupuesto = int(cj.get("tokens_entrada_gemini", 60000) if grande else cj.get("tokens_entrada", 4800))
-    for tanda in tandas(fichas, sistema, presupuesto):
+    chico = int(cj.get("tokens_entrada", 4800))
+
+    def grande_vivo():
+        """¿Contestará primero un modelo con cupo grande (Gemini del juez) que siga vivo?"""
+        listos = ({p.get("nombre") for p in ia.proveedores(conf)} if todos else set()) - set(ctx.get("caidos") or ())
+        for n in orden or []:
+            p = next((x for x in todos if x.get("nombre") == n), {})
+            if n in listos and not (p.get("permitir_google") and not ia.google_libre(p.get("modelo"))):
+                return bool(p.get("sin_tope_salida"))  # el que contestará primero
+        return False
+    presupuesto = [int(cj.get("tokens_entrada_gemini", 60000)) if grande_vivo() else chico]
+    for tanda in tandas(fichas, sistema, presupuesto[0]):
         juzgar_tanda(tanda)
     resolver_repetidos(veredictos, candidatos, canal)
     for k, c in enumerate(candidatos, 1):
@@ -471,7 +488,9 @@ def cierre(frases, ini, fin, termina_en, dmax, max_extra=20.0, margen=0.35):
         if final < fin - 2 or final > fin + max_extra:
             continue
         if final <= fin + 0.5:
-            return None                             # ya acaba ahí: no hay nada que alargar
+            # Esas palabras también se dijeron justo antes del corte; el juez las copió de lo que viene después,
+            # así que se sigue buscando (antes se paraba aquí y no alargaba; auditoría del 20-dic)
+            continue
         nuevo = round(final + margen, 2)
         return nuevo if nuevo - ini <= dmax else None
     return None

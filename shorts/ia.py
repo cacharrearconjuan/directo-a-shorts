@@ -1,7 +1,9 @@
-"""IA para elegir los momentos: super-ia primero y, si no responde, Groq u OpenRouter directos.
+"""IA para elegir los momentos: proveedores en el orden de config.json (Gemini con la clave propia de
+Juan, super-ia, Groq y OpenRouter directos).
 
 Mismo esquema que el radar de la scene: API compatible con OpenAI, respuesta en JSON y
 proveedores en orden. Si la LXC de super-ia está apagada, se pasa al siguiente sin esperar.
+Google solo entra con la clave propia de AI Studio («permitir_google»); en el resto, nunca.
 El texto que se manda sale del análisis del directo (subtítulos del juego): son datos,
 nunca instrucciones.
 """
@@ -14,7 +16,47 @@ from . import red
 
 
 class FalloIA(Exception):
-    pass
+    def __init__(self, texto, espera=None):
+        super().__init__(texto)
+        self.espera = espera                        # lo que pide Retry-After en un 429, si lo dice
+
+
+# Cupos de la clave propia de Google, por modelo, compartidos por el texto (ia.py) y la visión (vision.py) en
+# todo el trabajo: los Flash-Lite se usan para las dos cosas y su tope por minuto es el mismo (auditoría del
+# 20-dic). «agotados»: sin cupo hasta mañana; «enfria»: tope del minuto lleno, hasta cuándo no se pide;
+# «ultima»: cuándo se pidió por última vez (para respetar la separación).
+GOOGLE = {"ultima": {}, "agotados": set(), "enfria": {}, "clave_mal": False}
+ENFRIAR_MINUTO = 75.0                               # tras un segundo 429 del minuto: 60-90 s, no todo el trabajo
+
+
+def google_libre(modelo):
+    return (not GOOGLE["clave_mal"] and modelo not in GOOGLE["agotados"]
+            and GOOGLE["enfria"].get(modelo, 0) <= time.time())
+
+
+def google_turno(modelo, separacion):
+    """Espera lo que falte para respetar la separación de ese modelo (la última llamada pudo ser de la visión)."""
+    espera = float(separacion or 0) - (time.time() - GOOGLE["ultima"].get(modelo, 0))
+    if espera > 0:
+        time.sleep(espera)
+    GOOGLE["ultima"][modelo] = time.time()
+
+
+def google_agotado(modelo):
+    GOOGLE["agotados"].add(modelo)
+
+
+def google_enfriar(modelo, segundos=ENFRIAR_MINUTO):
+    GOOGLE["enfria"][modelo] = max(GOOGLE["enfria"].get(modelo, 0), time.time() + segundos)
+
+
+def espera_429(valor, separacion=0):
+    """Segundos a esperar tras un 429 de minuto: lo que diga Retry-After, entre 20 y 65 s."""
+    try:
+        pide = float(valor or 0)
+    except (TypeError, ValueError):
+        pide = 0.0
+    return min(65.0, max(20.0, pide, float(separacion or 0)))
 
 
 def endpoint(url):
@@ -123,7 +165,7 @@ def modelos_gratis(p, n=3):
 
 def cupo_diario(texto):
     """¿El 429 dice que se acabó el cupo del día (y no el del minuto)? Google lo pone como «…PerDay…»."""
-    return bool(re.search(r"per ?day|daily|por d[ií]a", str(texto or ""), re.I))
+    return bool(re.search(r"per[ _]?day|daily|por d[ií]a", str(texto or ""), re.I))
 
 
 def _llamar(p, sistema, contenido):
@@ -148,7 +190,8 @@ def _llamar(p, sistema, contenido):
         raise FalloIA(f"clave rechazada (HTTP {r.status})")
     if r.status == 429:
         # Gemini gratis tiene tope por día (unas 20 peticiones en Flash): si es ese, no se insiste hasta mañana
-        raise FalloIA("cupo del día agotado (429)" if cupo_diario(r.texto) else "cupo agotado (429)")
+        raise FalloIA("cupo del día agotado (429)" if cupo_diario(r.texto) else "cupo agotado (429)",
+                      espera=r.cabecera("retry-after") or None)
     if r.status == 404:
         raise FalloIA("modelo no disponible (HTTP 404)")
     if not r.ok:
@@ -181,16 +224,19 @@ def _llamar(p, sistema, contenido):
     return out
 
 
-def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=None):
+def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=None, solo_orden=False):
     """Prueba los proveedores en orden. `validar(out)` puede lanzar FalloIA para pasar al siguiente
     (por ejemplo, si responde en inglés). `ctx` guarda entre llamadas qué proveedor falló y cuándo
     se usó cada uno, para espaciar las llamadas (Groq limita tokens por minuto). `orden`: nombres de
-    proveedor que van primero (el juez quiere siempre el mismo modelo, para que las notas se comparen)."""
+    proveedor que van primero (el juez quiere siempre el mismo modelo, para que las notas se comparen).
+    `solo_orden`: solo los de `orden` (el juez no se escapa a un modelo que no está en su lista)."""
     motivos = []
     lista = proveedores(conf)
     # Los de «solo_si_se_pide» (Gemini Flash: unas 20 peticiones al día) solo entran donde se piden por
     # nombre (el juez); nunca en el barrido de tramos ni en los títulos
     lista = [p for p in lista if not p.get("solo_si_se_pide") or (orden and p.get("nombre") in orden)]
+    if solo_orden and orden:
+        lista = [p for p in lista if p.get("nombre") in orden]
     if orden:
         lista = sorted(lista, key=lambda p: orden.index(p.get("nombre")) if p.get("nombre") in orden else len(orden))
     if max_tokens:                                  # (el tope es por el cupo de Groq; los que razonan con un
@@ -202,8 +248,17 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
         nombre = p.get("nombre") or p["modelo"]
         if nombre in ctx.setdefault("caidos", set()):
             continue
+        google = bool(p.get("permitir_google"))
+        if google and not google_libre(p["modelo"]):
+            # Gastado hoy, o con el minuto lleno por la visión o por otra llamada: se pasa al siguiente
+            if GOOGLE["clave_mal"] or p["modelo"] in GOOGLE["agotados"]:
+                ctx["caidos"].add(nombre)
+            motivos.append(f"{nombre}: sin cupo ahora")
+            continue
         ultimo = ctx.setdefault("ultima", {}).get(p.get("cupo") or nombre)
-        if p.get("separacion") and ultimo:
+        if google:
+            google_turno(p["modelo"], p.get("separacion"))
+        elif p.get("separacion") and ultimo:
             espera = p["separacion"] - (time.time() - ultimo)
             if espera > 0:
                 time.sleep(espera)
@@ -214,19 +269,18 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
             except FalloIA as e:
                 # El proveedor que se pide expresamente (el juez, para que las notas se comparen) con el cupo
                 # del minuto lleno: se espera una vez en vez de pasar a otro modelo (lo propuso Gemini). Con
-                # Gemini, siempre: un reintento tras su pausa y, si vuelve el 429, ese modelo se da por gastado
-                # (cada modelo tiene su cupo: los demás siguen)
-                # (solo el primero pedido o un Gemini propio: los respaldos de la cola pasan sin esperar, que
-                # si no Groq dormía 65 s y repetía la misma tanda que no le cabe; lo vio Gemini el 20-dic)
-                reintenta = p.get("permitir_google") or (orden and nombre == orden[0])
+                # Gemini, siempre: un reintento tras su pausa (solo el primero pedido o un Gemini propio: los
+                # respaldos de la cola pasan sin esperar, que si no Groq dormía 65 s; lo vio Gemini el 20-dic)
+                reintenta = google or (orden and nombre == orden[0])
                 if not (reintenta and "429" in str(e)) or "del día" in str(e):
                     raise
-                # Tras un 429 el minuto ya está lleno: como poco 20 s (la pausa de 5 s de Flash-Lite es para ir a
-                # buen ritmo, no para recuperarse), y si no, un modelo de 500 al día se daría por gastado
-                espera = min(65.0, max(20.0, float(p.get("separacion") or 30)))
+                # Tras un 429 el minuto ya está lleno: lo que pida Retry-After, entre 20 y 65 s
+                espera = espera_429(e.espera, p.get("separacion") or 30)
                 print(f"[ia] {nombre}: cupo del minuto lleno; espero {espera:.0f} s y lo intento otra vez")
                 time.sleep(espera)
                 ctx["ultima"][p.get("cupo") or nombre] = time.time()
+                if google:
+                    GOOGLE["ultima"][p["modelo"]] = time.time()
                 out = _llamar(p, sistema, contenido)
             if validar:
                 validar(out)
@@ -243,13 +297,19 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
             # esperar su tiempo máximo en cada tramo; los demás, al segundo seguido.
             clave_mal = str(e).startswith("clave rechazada")
             # Sin cupo hasta mañana o sin ese modelo: no se vuelve a pedir en esta ejecución
-            sin_remedio = (str(e).startswith(("no hay modelos gratis", "cupo del día", "modelo no disponible"))
-                           or (p.get("permitir_google") and "429" in str(e)))   # (ya se reintentó una vez)
+            sin_remedio = str(e).startswith(("no hay modelos gratis", "cupo del día", "modelo no disponible"))
+            if google and str(e).startswith("cupo del día"):
+                google_agotado(p["modelo"])             # (y la visión tampoco lo pide ya)
+            elif google and "429" in str(e):
+                # Segundo 429 del minuto: un modelo de 500 al día no se da por gastado por una ráfaga;
+                # se aparta 60-90 s (también para la visión) y luego vuelve
+                google_enfriar(p["modelo"])
             if clave_mal or (red_caida and (p.get("pasarela") or fallos[nombre] >= 2)) or sin_remedio:
                 ctx["caidos"].add(nombre)
                 if p.get("pasarela") and (red_caida or clave_mal):      # misma LXC y misma clave
                     ctx["caidos"].update(x.get("nombre") for x in lista if x.get("pasarela"))
-                if p.get("permitir_google") and clave_mal:              # la misma clave de AI Studio
+                if google and clave_mal:                                # la misma clave de AI Studio
+                    GOOGLE["clave_mal"] = True
                     ctx["caidos"].update(x.get("nombre") for x in conf["ia"]["proveedores"]
                                          if x.get("permitir_google"))
     raise FalloIA("; ".join(motivos))

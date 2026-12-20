@@ -470,7 +470,7 @@ def racha(grupo, analisis, conf):
     dur = float(analisis.get("duracion") or 0) or float("inf")
     trozos, fs, previo = [], [], None
     for f in grupo:
-        ini = f - antes if previo is None else max(f - antes, previo + 6)
+        ini = max(0.0, f - antes if previo is None else max(f - antes, previo + 6))   # (nunca negativo)
         # «?» (sin fotograma) no cuenta como partida, igual que en tramo_de_partida: si no, una
         # cinemática sin datos se colaba en la racha; «f» (HAS FALLADO) sí es partida (Antigravity, 20-dic)
         if linea:                                   # sin pantallas de carga al principio del trozo
@@ -484,7 +484,9 @@ def racha(grupo, analisis, conf):
             fs.append(round(f, 1))
         previo = f
     trozos, fs = trozos[-c.get("max_trozos", 5):], fs[-c.get("max_trozos", 5):]
-    while trozos and sum(b - a for a, b in trozos) > conf.get("duracion", {}).get("max", 55) + 5:
+    # El tope es el de verdad (59 s): pasado el minuto, un Short con Content ID se bloquea (antes había 5 s de
+    # margen y una racha podía durar 64 s; auditoría del 20-dic)
+    while trozos and sum(b - a for a, b in trozos) > conf.get("duracion", {}).get("max", 55):
         trozos.pop(0)
         fs.pop(0)
     if len(trozos) < c.get("min_trozos", 2):
@@ -602,13 +604,15 @@ def poner_titulo(m, analisis, conf, ctx, registro=print, etiqueta=""):
              ("Se oye (Juan y el juego, transcrito; la imagen manda sobre lo que pasa, esto da la reacción): "
               + m["voz"][:600]) if m.get("voz") else "",
              _personajes_del_tramo(conf, frases)]
-    try:
-        out = ia.pedir(conf, TITULAR, "\n".join(x for x in datos if x), ctx)
-        titulo = " ".join(str(out.get("titulo") or "").split())
+    def validar(out):                               # (dentro de ia.pedir: si no vale, prueba el siguiente)
+        titulo = " ".join(str((out or {}).get("titulo") or "").split())
         if not titulo or idioma.es_ingles(titulo) or not 12 <= len(titulo) <= 90:
             raise ia.FalloIA("título que no vale")
         if palabras_prohibidas(titulo):
             raise ia.FalloIA(f"título con «{palabras_prohibidas(titulo)}»")
+    try:
+        out = ia.pedir(conf, TITULAR, "\n".join(x for x in datos if x), ctx, validar=validar)
+        titulo = " ".join(str(out.get("titulo") or "").split())
         m["titulo"], m["gancho"] = titulo, " ".join(str(out.get("gancho") or "").split())[:200]
     except ia.FalloIA as e:
         registro(f"[titulo] sin IA para el título ({e}); pongo uno genérico")
@@ -639,13 +643,13 @@ def oir_candidatos(candidatos, oir, conf, registro=print):
     if not oir or not os.environ.get("GROQ_API_KEY", "").strip() or cv.get("activa") is False:
         return 0
     usado, oidos = 0.0, 0
-    for k, c in enumerate(candidatos):
+    for c in candidatos:
         if c.get("tipo") == "racha":
             continue
         dur = c["fin"] - c["inicio"]
         if usado + dur > cv.get("max_segundos", 720):
-            break
-        if k:
+            continue                                # (uno más corto aún puede caber)
+        if oidos or usado:                          # pausa solo si ya se pidió alguno
             time.sleep(cv.get("separacion_s", 3.5))
         texto = " ".join(str(oir(c["inicio"], c["fin"]) or "").split())
         usado += dur
@@ -662,17 +666,18 @@ def _rescatar_finales(a_juzgar, analisis, conf, ctx, fotograma, registro=print, 
     queda exactamente como estaba (Gemini, 20-dic). Como mucho `maximo`: una mirada y una llamada más."""
     from . import juez  # noqa: WPS433
     dmax = (conf.get("duracion") or {}).get("max", 55)
-    pedidos = [c for c in a_juzgar if (c.get("juez") or {}).get("alargar_fin_s") and c["juez"].get("nota", 0) >= 7
+    # («nota» puede venir como None si el juez no la puso: `or 0`, que si no, TypeError; auditoría del 20-dic)
+    pedidos = [c for c in a_juzgar if (c.get("juez") or {}).get("alargar_fin_s") and (c["juez"].get("nota") or 0) >= 7
                and c["juez"].get("tiene_final") is False and c.get("tipo") != "racha" and c.get("fallo") is None
                and len(c.get("trozos") or [1]) == 1]
-    pedidos = sorted(pedidos, key=lambda c: -c["juez"]["nota"])[:maximo]
+    pedidos = sorted(pedidos, key=lambda c: -(c["juez"].get("nota") or 0))[:maximo]
     if not pedidos or fotograma is None:
         return
     claves = ("inicio", "fin", "trozos", "vista", "accion", "cartel", "carteles", "dicho", "juez", "juez_nota",
               "titulo_juez")
     antes = [{k: copy.deepcopy(c[k]) for k in claves if k in c} for c in pedidos]
     alargados = []
-    for c in pedidos:
+    for c, viejo in zip(pedidos, antes):
         fin = _primer_corte(c["fin"], min(c["fin"] + c["juez"]["alargar_fin_s"], analisis["duracion"] - 5), analisis)
         if fin - c["fin"] < 3:
             continue
@@ -685,6 +690,10 @@ def _rescatar_finales(a_juzgar, analisis, conf, ctx, fotograma, registro=print, 
             mirar_clip(c, analisis, conf, ctx, fotograma, registro, vueltas=1)
         except Exception as e:  # sin la nueva mirada no se puede saber si ya se ve el final
             registro(f"[vision] no se pudo volver a mirar ({type(e).__name__})")
+            continue
+        if viejo.get("vista") and not c.get("vista"):
+            # Sin la imagen nueva, el juez lo topa en 6 y el clip vuelve a como estaba: no se gasta su llamada
+            registro(f"[vision] {hms(c['inicio'])}: sin imagen nueva del final; se queda como estaba")
             continue
         c["carteles"] = [x for x in (c.get("cartel") or []) if x]
         c["dicho"] = " / ".join(dict.fromkeys(s_["texto"] for s_ in subtitulos_para(analisis, c["inicio"], c["fin"])))

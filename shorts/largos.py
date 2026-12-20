@@ -76,6 +76,25 @@ def comprobar_canal_principal(token, conf):
     return nombre
 
 
+_CANAL = {}
+
+
+def canal_principal(conf, token=None):
+    """Id del canal principal: el de config.json («youtube_canal_principal») o, si no está, el de su clave
+    (comprobando que no sea Directo con Juan y que sea Cacharrear con Juan). None si no se puede saber: así
+    un vídeo de otro canal lanzado a mano no se cuela nunca (auditoría del 20-dic)."""
+    if conf.get("youtube_canal_principal"):
+        return conf["youtube_canal_principal"]
+    if "id" not in _CANAL:
+        try:
+            cid, nombre = youtube.canal_del_token(token or acceso())
+            ok = cid != conf.get("youtube_canal") and "cacharrear" in str(nombre).lower()
+            _CANAL["id"] = cid if ok else None
+        except Exception:                           # (sin clave o sin red: no se cachea, se reintenta luego)
+            return None
+    return _CANAL["id"]
+
+
 def acceso():
     cred = credenciales()
     if not cred:
@@ -348,7 +367,7 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True
         for intento in range(3):
             r = red.pedir(GROQ_AUDIO, timeout=300, datos=cuerpo,
                           cabeceras={"Authorization": "Bearer " + clave, "Content-Type": tipo})
-            if r.status == 429 or r.status >= 500 or r.status == 0:
+            if (r.status == 429 or r.status >= 500 or r.status == 0) and intento < 2:   # (al último, sin esperar)
                 try:
                     espera = min(90.0, float(r.cabecera("retry-after") or 20))
                 except ValueError:
@@ -663,16 +682,28 @@ def proponer(conf, v, frases, ctx, registro=print, gustos=""):
 
 def silencios(lista, t, ancho=1.5):
     """[(a, b)] pausas de al menos 0,25 s en el sonido entre t-ancho y t+ancho (segundos del vídeo), con
-    silencedetect de ffmpeg y sin IA. [] si no hay o si falla (entonces el corte no se toca)."""
+    silencedetect de ffmpeg y sin IA. [] si no hay o si falla (entonces el corte no se toca). Como en el
+    montaje: lista con solo los segmentos que tocan y recorte exacto con atrim (nada de -ss antes de -i sobre
+    una lista HLS, que puede caer en otro segundo; auditoría del 20-dic)."""
     from . import hls  # noqa: WPS433
     desde = max(0.0, t - ancho)
     dura = (t + ancho) - desde
+    fd, ruta = tempfile.mkstemp(suffix=".m3u8")
+    os.close(fd)
     try:
-        p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-nostats", *hls.ENTRADA, "-ss", f"{desde:.2f}",
-                            "-t", f"{dura:.2f}", "-i", lista, "-vn", "-af", "silencedetect=noise=-32dB:d=0.25",
-                            "-f", "null", "-"], capture_output=True, text=True, timeout=90)
-    except (OSError, subprocess.SubprocessError):
+        base = hls.cargar(lista).escribir(desde, desde + dura + 0.5, ruta)
+        d0 = max(0.0, desde - base)
+        p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-nostats", *hls.ENTRADA, "-i", ruta, "-vn", "-af",
+                            f"atrim=start={d0:.3f}:end={d0 + dura:.3f},asetpts=PTS-STARTPTS,"
+                            "silencedetect=noise=-32dB:d=0.25", "-f", "null", "-"],
+                           capture_output=True, text=True, timeout=90)
+    except (hls.FalloHLS, OSError, subprocess.SubprocessError):
         return []
+    finally:
+        try:
+            os.remove(ruta)
+        except OSError:
+            pass
     if p.returncode:
         return []
     out, abierto = [], None
@@ -715,7 +746,8 @@ def mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro=print, gust
     n = cuantas(conf, v, frases)
     dmin, dmax = duraciones(conf)
     revisar = sorted(candidatos, key=lambda c: -c["nota"])[:int(cj.get("revisar_principal", 10))]
-    caidos, sin_vista = set(), 0
+    # (los mismos modelos de visión caídos que el resto del trabajo, no un conjunto aparte: auditoría del 20-dic)
+    caidos, sin_vista = ctx.setdefault("vision_caidos", set()), 0
     for c in revisar:
         c["dicho"] = " ".join(t for a, _, t in frases if c["inicio"] - 0.5 <= a < c["fin"])
         # Lo que se dice justo después del corte: si la idea se cierra ahí, el juez dice dónde (termina_en)
@@ -813,8 +845,8 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
             info = None
         # El registro y la rama «estado» son públicos: un vídeo privado u oculto (o de otro canal) lanzado a
         # mano no deja ni su título ni su id. Se mira ANTES de apuntarlo, y no se guarda nada (Antigravity)
-        canal = conf.get("youtube_canal_principal")
-        if info and (info.get("privacidad") != "public" or (canal and info.get("canal") and info["canal"] != canal)):
+        canal = canal_principal(conf) if info else None
+        if info and (info.get("privacidad") != "public" or not canal or info.get("canal") != canal):
             registro("[largos] ese vídeo no es público o no es del canal principal: no lo toco")
             return None
         if not info and not v:
@@ -933,13 +965,16 @@ def _montar_idea(yt_id, idea, analisis, archivo, registro=print):
     if not fuente.proxy():
         raise montaje.FalloMontaje("el proxy de casa no responde")
     carpeta = tempfile.mkdtemp(prefix="tramo_")
-    lista = fuente.espejo(yt_id, 0.0, carpeta, a - 3, b + 3, registro=registro)
-    if not (analisis or {}).get("subtitulos"):
-        analisis = subtitulos_tramo(lista, carpeta, registro)
-    if not analisis.get("subtitulos"):
-        raise montaje.FalloMontaje("no tengo lo que se dice en ese trozo (ni la caché ni Whisper)")
-    montaje.montar_trozos(lista, idea["trozos"], idea["titulo"],
-                          lambda x, y: seleccion.subtitulos_para(analisis, x, y), archivo, registro, marca="")
+    try:                                            # (el tramo en 1080p y su audio se borran siempre)
+        lista = fuente.espejo(yt_id, 0.0, carpeta, a - 3, b + 3, registro=registro)
+        if not (analisis or {}).get("subtitulos"):
+            analisis = subtitulos_tramo(lista, carpeta, registro)
+        if not analisis.get("subtitulos"):
+            raise montaje.FalloMontaje("no tengo lo que se dice en ese trozo (ni la caché ni Whisper)")
+        montaje.montar_trozos(lista, idea["trozos"], idea["titulo"],
+                              lambda x, y: seleccion.subtitulos_para(analisis, x, y), archivo, registro, marca="")
+    finally:
+        shutil.rmtree(carpeta, ignore_errors=True)
 
 
 def _origen_lista(lista):
@@ -1021,7 +1056,7 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
     analisis = _subtitulos(ruta_estado, clave, v, registro)
     for idea in cola:
         if seleccion.palabras_prohibidas(idea["titulo"]):      # antes de bajar nada
-            idea["estado"] = "frenada"
+            idea["estado"], idea["frenada_por"] = "frenada", "titulo"
             ordenes.mandar(f"⚠️ La {idea['n']} lleva «{seleccion.palabras_prohibidas(idea['titulo'])}» en el título "
                            f"y no la subo. Cámbialo con /titulo {idea['n']} Nuevo título y vuelve a pedirla.")
             est.guardar(e, ruta_estado)

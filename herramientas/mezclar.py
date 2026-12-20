@@ -34,6 +34,13 @@ def mezclar(base, mio, suyo, clave=None):
         return max(mio, suyo)
     if clave in FECHAS_MAX and isinstance(mio, str) and isinstance(suyo, str):
         return max(mio, suyo)
+    # «cola_lote» se borra entera al vaciarse: si un lado la quitó y el otro le añadió vídeos, la que falta cuenta
+    # como vacía (antes ganaba «mio» y se perdían los añadidos del otro o volvían los ya lanzados; auditoría 20-dic)
+    if (clave in LISTAS_CONJUNTO and (mio is FALTA or suyo is FALTA)
+            and isinstance(mio if mio is not FALTA else suyo, list)):
+        res = mezclar(base if isinstance(base, list) else [], [] if mio is FALTA else mio,
+                      [] if suyo is FALTA else suyo, clave)
+        return res if res else FALTA
     if isinstance(mio, dict) and isinstance(suyo, dict):
         b = base if isinstance(base, dict) else {}
         out = {}

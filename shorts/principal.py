@@ -474,8 +474,10 @@ def lote_largos(conf, ruta_estado, pedido):
     e = est.cargar(ruta_estado)
     if ids:                                         # vídeos concretos (p. ej., para probar el juez)
         token = largos.acceso()                     # solo públicos: el registro de Actions es público
+        canal = largos.canal_principal(conf, token)  # …y solo del canal principal (auditoría del 20-dic)
         videos = [x for x in (largos.info_video(token, i) for i in ids[:10])
-                  if x and x.get("privacidad") == "public" and not x.get("directo")]
+                  if x and x.get("privacidad") == "public" and not x.get("directo")
+                  and canal and x.get("canal") == canal]
         lineas = [f"🔧 Me pongo con {len(videos)} vídeo(s) de Cacharrear con Juan, ya con el juez nuevo:"]
     else:
         n, anio = int(m.group(1)), int(m.group(2))
@@ -750,7 +752,7 @@ def _fallo_idea(idea, que, detalle):
     idea["error"] = f"{que}: {detalle}"[:200]
     idea["fallos"] = idea.get("fallos", 0) + 1
     if idea["fallos"] >= 3:
-        idea["estado"] = "frenada"
+        idea["estado"], idea["frenada_por"] = "frenada", "fallos"
         idea.pop("reintentar_en", None)
         ordenes.mandar(f"⚠️ La {idea['n']} «{idea['titulo']}» ha fallado 3 veces ({que}: {detalle}). La dejo parada; "
                        f"cuando quieras, pídela otra vez con /subir {idea['n']} y la hora.")
@@ -790,7 +792,7 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print, ajustar=None
     _alinear_youtube(conf, vod, v, acceso)
     for idea in cola:
         if seleccion.palabras_prohibidas(idea["titulo"]):      # antes de bajar nada
-            idea["estado"] = "frenada"
+            idea["estado"], idea["frenada_por"] = "frenada", "titulo"
             ordenes.mandar(f"⚠️ La {idea['n']} lleva «{seleccion.palabras_prohibidas(idea['titulo'])}» en el título "
                            f"y no la subo. Cámbialo con /titulo {idea['n']} Nuevo título y vuelve a pedirla.")
             est.guardar(e, ruta_estado)
@@ -814,7 +816,7 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print, ajustar=None
         ok, detalle = montaje.revisar_desnudos(archivo, registro=registro)
         idea["filtro"] = detalle
         if ok is False and not idea.get("revisado_a_mano"):
-            idea["estado"] = "frenada"
+            idea["estado"], idea["frenada_por"] = "frenada", "filtro"
             ordenes.mandar(f"⚠️ La {idea['n']} «{idea['titulo']}» la ha frenado el filtro de desnudos: {detalle}.\n"
                            f"Mírala: {ordenes.enlace(vod_id, idea['inicio'], v)}\n"
                            f"Si está bien, escribe /forzar {idea['n']}")
@@ -1130,9 +1132,14 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
                 registro(f"[ideas] {idea['n']}: no se pudo montar ({ex})")
                 continue
             ok, detalle = montaje.revisar_desnudos(archivo, registro=registro)
-            aviso = "" if ok else f"\n⚠️ Filtro de desnudos: {detalle}. Si está bien: /forzar {idea['n']}"
+            idea["filtro"] = detalle
+            # Solo un aviso de verdad (ok False) se puede saltar con /forzar; si el filtro no pudo mirar (None),
+            # se dice, y al subir se vuelve a pasar (auditoría del 20-dic)
+            aviso = ("" if ok else f"\n⚠️ Filtro de desnudos: {detalle}. Si está bien: /forzar {idea['n']}"
+                     if ok is False else f"\n(El filtro de desnudos no ha podido mirarla: {detalle}. "
+                                         "Se vuelve a pasar al subirla.)")
             if ok is False:
-                idea["estado"] = "frenada"
+                idea["estado"], idea["frenada_por"] = "frenada", "filtro"
             dur = sum(b - a for a, b in idea["trozos"])
             ordenes.mandar_video(archivo, f"{idea['n']}. {idea['titulo']} ({dur:.0f} s){aviso}\n"
                                           f"/subir {idea['n']} hoy 19:00 · /no {idea['n']} motivo")
@@ -1530,6 +1537,16 @@ def diagnostico(conf):
               "(hacen falta para subir lo que pidas con /subir)")
         ok = False
     ok &= _probar("YouTube (RSS del canal)", lambda: f"{len(youtube.videos_del_canal(conf['youtube_canal']))} vídeos")
+    if largos.credenciales():
+        def yt_principal():                         # (el id de un canal es público: se puede enseñar)
+            cid, nombre = youtube.canal_del_token(largos.acceso())
+            if cid == conf["youtube_canal"] or "cacharrear" not in nombre.lower():
+                raise RuntimeError(f"la clave del canal principal es de «{nombre}» ({cid})")
+            fijo = conf.get("youtube_canal_principal")
+            if fijo and fijo != cid:
+                raise RuntimeError(f"config.json dice {fijo}, pero la clave es de {cid}")
+            return f"«{nombre}» ({cid})" + ("" if fijo else "; ponlo en config.json → youtube_canal_principal")
+        ok &= _probar("YouTube (canal principal)", yt_principal)
     print("Publicar: solo lo que Juan pide con /subir (el modo que subía solo se quitó el 20-dic)")
     if os.environ.get("TELEGRAM_CHAT_ID"):
         def bot():

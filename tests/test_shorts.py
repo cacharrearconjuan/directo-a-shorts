@@ -48,6 +48,7 @@ class ConRed(unittest.TestCase):
                     return r(url, cab, datos, metodo) if callable(r) else r
             return resp(0, error="URLError: gaierror")
         red.FALSO = falso
+        ia.GOOGLE.update(ultima={}, agotados=set(), enfria={}, clave_mal=False)   # cupos de Google: de cero
         self.sleep = mock.patch("time.sleep", lambda s: None)
         self.sleep.start()
 
@@ -1139,9 +1140,14 @@ class TestLoteYEstrenos(unittest.TestCase):
         ruta = os.path.join(d, "estado.json")
         est.guardar(est.cargar(ruta), ruta)
         lanzados, mensajes = [], []
-        info = {"VeoHzFHckiA": {"id": "VeoHzFHckiA", "titulo": "Router", "vistas": 117083, "privacidad": "public"},
-                "mIJNxNlFCCU": {"id": "mIJNxNlFCCU", "titulo": "HP DV6", "vistas": 84730, "privacidad": "public"},
-                "privadoXXXX": {"id": "privadoXXXX", "titulo": "secreto", "vistas": 1, "privacidad": "private"}}
+        info = {"VeoHzFHckiA": {"id": "VeoHzFHckiA", "titulo": "Router", "vistas": 117083, "privacidad": "public",
+                                "canal": "UCprincipal"},
+                "mIJNxNlFCCU": {"id": "mIJNxNlFCCU", "titulo": "HP DV6", "vistas": 84730, "privacidad": "public",
+                                "canal": "UCprincipal"},
+                "privadoXXXX": {"id": "privadoXXXX", "titulo": "secreto", "vistas": 1, "privacidad": "private",
+                                "canal": "UCprincipal"},
+                "otroCanal01": {"id": "otroCanal01", "titulo": "ajeno", "vistas": 9, "privacidad": "public",
+                                "canal": "UCotro"}}
         viejos = (largos.info_video, largos.acceso, principal.lanzar_directo, o.mandar, _t.sleep)
         largos.info_video = lambda tok, i: info.get(i)
         largos.acceso = lambda: "tok"
@@ -1149,7 +1155,8 @@ class TestLoteYEstrenos(unittest.TestCase):
         o.mandar = mensajes.append
         _t.sleep = lambda s: None
         try:
-            principal.lote_largos({}, ruta, "ids:VeoHzFHckiA,privadoXXXX,mIJNxNlFCCU")
+            principal.lote_largos({"youtube_canal_principal": "UCprincipal"}, ruta,
+                                  "ids:VeoHzFHckiA,privadoXXXX,otroCanal01,mIJNxNlFCCU")
         finally:
             largos.info_video, largos.acceso, principal.lanzar_directo, o.mandar, _t.sleep = viejos
         self.assertEqual(lanzados, [])
@@ -2084,7 +2091,7 @@ class TestJuez(unittest.TestCase):
                   "dicho": "esto es lo que se dice"} for k in range(1, 5)]
         llamadas = []
 
-        def falso(conf, sistema, texto, ctx, validar=None, orden=None, max_tokens=None):
+        def falso(conf, sistema, texto, ctx, validar=None, orden=None, max_tokens=None, **kw):
             ids = [int(x) for x in re.findall(r"^\[(\d+)\]", texto, re.M)]
             llamadas.append((ids, orden))
             out = {"candidatos": [{"id": i, "nota": 9 - i, "decision": "subir", "que_pasa": f"pasa la cosa {i}",
@@ -2101,7 +2108,7 @@ class TestJuez(unittest.TestCase):
 
         partes = []
 
-        def falla_si_muchos(conf, sistema, texto, ctx, validar=None, orden=None, max_tokens=None):
+        def falla_si_muchos(conf, sistema, texto, ctx, validar=None, orden=None, max_tokens=None, **kw):
             ids = [int(x) for x in re.findall(r"^\[(\d+)\]", texto, re.M)]
             partes.append(len(ids))
             if len(ids) > 2:
@@ -2121,7 +2128,7 @@ class TestJuez(unittest.TestCase):
         from shorts import juez, ia
         validar = []
 
-        def falso(conf, sistema, texto, ctx, validar=None, orden=None, max_tokens=None):
+        def falso(conf, sistema, texto, ctx, validar=None, orden=None, max_tokens=None, **kw):
             out = {"candidatos": [{"id": 1, "nota": 8, "decision": "subir",
                                    "que_pasa": "The player escapes from the police and then crashes the car"}]}
             validar(out)
@@ -2858,7 +2865,7 @@ class TestAuditoriaAntigravity(ConRed):
         return {"ideas_vod": "X", "vods": {"X": {"ideas": ideas}}}
 
     def test_forzar_vista_previa_no_publica_al_momento(self):
-        e = self._ideas({"estado": "frenada"})                       # frenada en la vista previa: sin hora
+        e = self._ideas({"estado": "frenada", "frenada_por": "filtro"})   # frenada en la vista previa: sin hora
         r = self.o.atender(e, ["/forzar 1"], self.ahora)
         i = e["vods"]["X"]["ideas"][0]
         self.assertEqual(i["estado"], "propuesta")
@@ -2872,7 +2879,7 @@ class TestAuditoriaAntigravity(ConRed):
 
     def test_forzar_ya_pedida_vuelve_a_la_cola_limpia(self):
         e = self._ideas({"estado": "frenada", "publicar_en": "2026-12-17T18:00:00Z", "fallos": 1, "error": "x",
-                         "reintentar_en": "2026-12-17T14:00:00Z"})
+                         "reintentar_en": "2026-12-17T14:00:00Z", "frenada_por": "filtro"})
         self.o.atender(e, ["/forzar 1"], self.ahora)
         i = e["vods"]["X"]["ideas"][0]
         self.assertEqual(i["estado"], "en_cola")
@@ -2978,7 +2985,7 @@ class TestAuditoriaAntigravity(ConRed):
             run.assert_not_called()
 
     def test_forzar_con_hora_pasada_pide_otra(self):
-        e = self._ideas({"estado": "frenada", "publicar_en": "2026-12-17T13:10:00Z"},    # a 10 min: no da tiempo
+        e = self._ideas({"estado": "frenada", "publicar_en": "2026-12-17T13:10:00Z", "filtro": "aviso"},  # a 10 min
                         {"estado": "propuesta"})
         r = self.o.atender(e, ["/forzar 1", "/forzar 2"], self.ahora)
         a, b = e["vods"]["X"]["ideas"]
@@ -3246,12 +3253,20 @@ class TestGeminiPropio(ConRed):
         modelos = [m for m, _ in self.pedidos]
         self.assertEqual(modelos, ["gemini-4-hydrogen", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-helium"])
         self.assertEqual(ctx["usados"], ["gemini-helium"])
-        self.assertTrue({"gemini-hydrogen", "gemini-38"} <= ctx["caidos"])
+        self.assertIn("gemini-38", ctx["caidos"])               # el del día: fuera hasta mañana
+        self.assertIn("gemini-3.8-flash", ia.GOOGLE["agotados"])  # (también para la visión)
+        # El del minuto, dos veces: solo se aparta 60-90 s, no todo el trabajo (auditoría del 20-dic)
+        self.assertNotIn("gemini-hydrogen", ctx["caidos"])
+        self.assertGreater(ia.GOOGLE["enfria"]["gemini-4-hydrogen"], ia.time.time() + 50)
         self.assertNotIn("gemini-helium", ctx["caidos"])
         self.assertIn(20.0, self.esperas)                      # tras un 429, como poco 20 s (una vez)
         n = len(self.pedidos)
         ia.pedir(CONF, "s", "c", ctx, orden=CONF["juez"]["proveedores"])
-        self.assertEqual([m for m, _ in self.pedidos[n:]], ["gemini-helium"])   # los gastados ya no se piden
+        self.assertEqual([m for m, _ in self.pedidos[n:]], ["gemini-helium"])   # los apartados ya no se piden
+        ia.GOOGLE["enfria"]["gemini-4-hydrogen"] = 0          # pasado el rato, Hydrogen vuelve
+        n = len(self.pedidos)
+        ia.pedir(CONF, "s", "c", ctx, orden=CONF["juez"]["proveedores"])
+        self.assertEqual(self.pedidos[n][0], "gemini-4-hydrogen")
 
     def test_respaldos_de_la_cola_no_esperan_y_clave_mal_aparta_todos(self):
         self.rutas["generativelanguage"] = self._google({m: (401, {"error": {"message": "API key not valid"}}) for m in
@@ -3287,7 +3302,7 @@ class TestGeminiPropio(ConRed):
                  for k in range(30)]
         pedidas = []
 
-        def pedir(conf, sistema, texto, ctx, validar=None, orden=None, max_tokens=None):
+        def pedir(conf, sistema, texto, ctx, validar=None, orden=None, max_tokens=None, **kw):
             pedidas.append(1)
             return {"candidatos": [{"id": k, "nota": 7, "decision": "subir"} for k in range(1, 31)]}
         with mock.patch.object(ia, "pedir", pedir):
@@ -3311,13 +3326,225 @@ class TestGeminiPropio(ConRed):
                                    lambda *_: None)
         self.assertEqual([m for m, _ in self.pedidos], ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite",
                                                         "gemini-3.1-flash-lite", "gemini-3.6-flash"])
-        self.assertEqual(caidos, {"gemini-lite/gemini-3.5-flash-lite", "gemini-lite-31/gemini-3.1-flash-lite"})
+        self.assertEqual(caidos, {"gemini-lite-31/gemini-3.1-flash-lite"})   # el del día
+        self.assertIn("gemini-3.1-flash-lite", ia.GOOGLE["agotados"])           # (y el texto ya no lo pide)
+        self.assertIn("gemini-3.5-flash-lite", ia.GOOGLE["enfria"])             # el del minuto: solo un rato
         self.assertIsNone(r)                                   # (su respuesta de prueba no trae descripción)
+        ia.GOOGLE["enfria"].clear()                           # (pasado el rato)
         self.rutas["generativelanguage"] = resp(200, {"model": "gemini-3.5-flash-lite", "choices": [{"message": {
             "content": '{"descripcion": "Un coche vuela por encima del puente", "accion": 8}'}}]})
         r = vision._probar_modelos(intentos[:1], [{"type": "text", "text": "x"}], {"google"}, set(), 90, None,
                                    lambda *_: None)
         self.assertEqual(r["accion"], 8)                       # a la clave propia sí se le acepta Gemini
+
+
+class TestAuditoriaFc5d52a(ConRed):
+    """Auditoría de Antigravity sobre fc5d52a y plan revisado con Gemini (20-dic)."""
+
+    def setUp(self):
+        super().setUp()
+        self.env = mock.patch.dict(os.environ, {"SUPER_IA_URL": "https://super-ia.example/v1", "SUPER_IA_KEY": "k",
+                                                "GROQ_API_KEY": "g", "GEMINI_API_KEY": "AQ.prueba"}, clear=False)
+        self.env.start()
+        for k in ("OPENROUTER_API_KEY", "SHORTS_IA", "ZAI_API_KEY"):
+            os.environ.pop(k, None)
+        self.pedidos = []
+
+    def tearDown(self):
+        self.env.stop()
+        super().tearDown()
+
+    def _google(self, fallos=None):
+        fallos = {k: list(v) for k, v in (fallos or {}).items()}
+
+        def r(url, cab, datos, metodo):
+            d = json.loads(datos)
+            self.pedidos.append(d["model"])
+            if fallos.get(d["model"]):
+                return resp(*fallos[d["model"]].pop(0))
+            return resp(200, {"model": d["model"], "choices": [{"message": {"content": '{"momentos": []}'}}]})
+        return r
+
+    # 1. «nota»: null no tumba el rescate de finales; sin imagen nueva no se gasta el juez
+    def test_rescate_con_nota_none_y_sin_vista_nueva(self):
+        from shorts import juez
+        a = analisis_falso(600)
+        a["linea_hud"] = "1" * 600
+        sin_nota = {"inicio": 300.0, "fin": 340.0, "vista": "x", "juez": {"nota": None, "alargar_fin_s": 8,
+                                                                         "tiene_final": False}}
+        c = {"inicio": 100.0, "fin": 150.0, "vista": "vuela bajo", "juez": {"nota": 8, "alargar_fin_s": 8,
+                                                                           "tiene_final": False}, "juez_nota": 5}
+        juzgados = []
+
+        def mirar(m, *a_, **k):
+            m["vista"] = ""                                    # la visión no respondió esta vez
+            return False
+        with mock.patch.object(seleccion, "mirar_clip", mirar), \
+                mock.patch.object(juez, "juzgar", lambda *a_, **k: juzgados.append(1) or True):
+            seleccion._rescatar_finales([sin_nota, c], a, CONF, {}, lambda t: None, lambda *_: None)
+        self.assertEqual(juzgados, [])
+        self.assertEqual((c["inicio"], c["fin"], c["vista"], c["juez_nota"]), (100.0, 150.0, "vuela bajo", 5))
+
+    # 2. cola_lote vaciada por un lado mientras el otro añade
+    def test_mezclar_cola_lote_borrada_en_paralelo(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "herramientas"))
+        import mezclar
+        base, vacia, llena = {"cola_lote": ["V1"]}, {}, {"cola_lote": ["V1", "V2", "V3"]}
+        self.assertEqual(mezclar.mezclar(base, vacia, llena), {"cola_lote": ["V2", "V3"]})
+        self.assertEqual(mezclar.mezclar(base, llena, vacia), {"cola_lote": ["V2", "V3"]})   # V1 no vuelve
+        self.assertEqual(mezclar.mezclar(base, vacia, base), {})
+
+    # 4. el juez no sale de su lista
+    def test_pedir_solo_orden(self):
+        self.rutas["generativelanguage"] = self._google({m: [(503, {"error": {}})] * 2 for m in
+                                                        ("gemini-4-hydrogen", "gemini-3.8-flash")})
+        self.rutas["super-ia.example"] = resp(503, {"error": "x"})
+        self.rutas["api.groq.com"] = resp(503, {"error": "x"})
+        with self.assertRaises(ia.FalloIA):
+            ia.pedir(CONF, "s", "c", {}, orden=["gemini-hydrogen", "gemini-38"], solo_orden=True)
+        self.assertEqual(self.pedidos, ["gemini-4-hydrogen", "gemini-3.8-flash"])   # ni Flash-Lite ni nadie más
+        self.pedidos.clear()
+        ia.pedir(CONF, "s", "c", {}, orden=["gemini-hydrogen", "gemini-38"])       # sin el tope: sigue la cola
+        self.assertIn("gemini-3.5-flash-lite", self.pedidos)
+
+    def test_juez_sin_gemini_rehace_en_tandas_para_groq(self):
+        from shorts import juez
+        cands = [{"inicio": k * 100.0, "fin": k * 100.0 + 40, "titulo": f"Idea {k}", "vista": "v", "dicho": "x " * 400}
+                 for k in range(12)]
+        tamanos = []
+
+        def pedir(conf, sistema, texto, ctx, validar=None, orden=None, max_tokens=None, solo_orden=False):
+            self.assertTrue(solo_orden)
+            n = texto.count("\n\n") + 1
+            tamanos.append(n)
+            if len(tamanos) == 1:                              # la tanda grande: los Gemini se quedan sin cupo
+                ctx.setdefault("caidos", set()).update({"gemini-hydrogen", "gemini-38", "gemini-helium", "gemini",
+                                                        "gemini-36"})
+                raise ia.FalloIA("sin cupo")
+            return {"candidatos": [{"id": k, "nota": 7, "decision": "subir"} for k in range(1, 13)]}
+        with mock.patch.object(ia, "pedir", pedir):
+            self.assertTrue(juez.juzgar(CONF, "directo", cands, {}, lambda *_: None))
+        # Se rehace en tandas a la medida de Groq (aquí caben todas en una) en vez de partir 6+6, 3+3…
+        self.assertEqual(tamanos[0], 12, tamanos)
+        self.assertEqual(sum(tamanos[1:]), 12, tamanos)
+        self.assertTrue(all(c.get("juez") for c in cands))     # nadie se queda sin juzgar
+
+    # 3. cupos de Google compartidos entre el texto y la visión
+    def test_cupo_del_dia_en_vision_lo_aparta_tambien_del_texto(self):
+        from shorts import vision
+        intentos, _ = vision._intentos(dict(CONF))
+        dia = (429, {"error": {"message": "Quota exceeded: GenerateRequestsPerDayPerProjectPerModel-FreeTier"}})
+        self.rutas["generativelanguage"] = self._google({"gemini-3.5-flash-lite": [dia]})
+        vision._probar_modelos(intentos[:1], [{"type": "text", "text": "x"}], {"google"}, set(), 90, None,
+                               lambda *_: None)
+        self.pedidos.clear()
+        ia.pedir(CONF, "s", "c", {})                           # el barrido ya no pide 3.5 Flash-Lite hoy
+        self.assertEqual(self.pedidos, ["gemini-3.1-flash-lite"])
+        self.assertTrue(ia.cupo_diario("quota_per_day exceeded"))
+
+    def test_429_de_minuto_respeta_retry_after(self):
+        esperas = []
+        cupo = (429, {"error": {"message": "Resource has been exhausted"}}, {"Retry-After": "41"})
+        self.rutas["generativelanguage"] = self._google({"gemini-3.5-flash-lite": [cupo]})
+        with mock.patch("time.sleep", esperas.append):
+            ia.pedir(CONF, "s", "c", {})
+        self.assertIn(41.0, esperas)
+        self.assertEqual(self.pedidos[:2], ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite"])
+
+    def test_clave_de_google_mal_en_vision_aparta_todos(self):
+        from shorts import vision
+        intentos, _ = vision._intentos(dict(CONF))
+        self.rutas["generativelanguage"] = self._google({"gemini-3.5-flash-lite": [(401, {"error": "mal"})]})
+        vision._probar_modelos(intentos[:4], [{"type": "text", "text": "x"}], {"google"}, set(), 90, None,
+                               lambda *_: None)
+        self.assertEqual(self.pedidos, ["gemini-3.5-flash-lite"])   # los otros Gemini, ni se piden
+        self.assertTrue(ia.GOOGLE["clave_mal"])
+
+    # 11. «panel» repetido en castellano no es inglés
+    def test_vision_panel_en_castellano_vale(self):
+        from shorts import vision
+        intentos, _ = vision._intentos(dict(CONF))
+        d = "En el panel de control se abre el panel lateral y se ajusta el panel de red del router"
+        self.rutas["generativelanguage"] = resp(200, {"model": "gemini-3.5-flash-lite", "choices": [{"message": {
+            "content": json.dumps({"descripcion": d, "accion": 2})}}]})
+        r = vision._probar_modelos(intentos[:1], [{"type": "text", "text": "x"}], {"google"}, set(), 90, None,
+                                   lambda *_: None)
+        self.assertEqual(r["descripcion"], d)
+        self.assertEqual(vision._ingles("Okay, let's see. The user shows the image"), {"okay", "let's", "the",
+                                                                                       "user", "shows", "image"})
+
+    # 6 y 14. racha: nunca más de 59 s ni índices negativos
+    def test_racha_no_pasa_del_maximo(self):
+        a = analisis_falso(2000)
+        a["linea_hud"] = "1" * 2000
+        conf = dict(CONF, duracion={"min": 30, "max": 59}, racha={"antes_s": 11, "max_trozos": 5})
+        r = seleccion.racha([1000, 1014, 1028, 1042, 1056], a, conf)
+        self.assertLessEqual(sum(b - x for x, b in r["trozos"]), 59)
+        r = seleccion.racha([8, 30], dict(a, duracion=2000), conf)
+        self.assertGreaterEqual(r["trozos"][0][0], 0.0) if r else None
+
+    # 8. /subir con «hoy» y con fecha DD/MM en la segunda
+    def test_subir_dos_con_hoy_y_con_barra(self):
+        from shorts import ordenes
+        _, (pedidos, _, _) = ordenes.interpretar("/subir 3 domingo 19:00 y 4 hoy 20:00")
+        self.assertEqual(pedidos, [([3], "domingo 19:00"), ([4], "hoy 20:00")])
+        _, (pedidos, _, _) = ordenes.interpretar("/subir 3 domingo 19:00 y 4 27/12 20:00")
+        self.assertEqual(pedidos, [([3], "domingo 19:00"), ([4], "27/12 20:00")])
+
+    # 5. /forzar tras un freno por el título y un /titulo
+    def test_forzar_tras_freno_por_titulo_no_salta_el_filtro(self):
+        from shorts import ordenes
+        ahora = est.fecha("2026-12-17T13:00:00Z")
+        e = {"ideas_vod": "X", "vods": {"X": {"ideas": [
+            {"n": 1, "titulo": "Vendo drogas en Vice City", "estado": "frenada", "frenada_por": "titulo",
+             "publicar_en": "2026-12-17T18:00:00Z", "trozos": [[1, 30]], "inicio": 1, "fin": 30},
+            {"n": 2, "titulo": "Subida", "estado": "subida", "trozos": [[1, 30]], "inicio": 1, "fin": 30}]}}}
+        with mock.patch.object(ordenes, "mandar", lambda *a, **k: None):
+            ordenes.atender(e, ["/titulo 1 Me escapo por los pelos"], ahora)
+            r = ordenes.atender(e, ["/forzar 1", "/forzar 2"], ahora)
+        a, b = e["vods"]["X"]["ideas"]
+        self.assertEqual(a["estado"], "frenada")
+        self.assertFalse(a.get("revisado_a_mano") or b.get("revisado_a_mano"))
+        self.assertIn("/subir 1", r[0])
+        self.assertIn("ya está subida", r[1])
+
+    # 10. cierre(): la frase dicha antes del corte no para la búsqueda
+    def test_cierre_con_frase_repetida(self):
+        from shorts import juez
+        frases = [(97.0, 99.5, "y ya está listo"), (101.0, 103.0, "lo enchufamos"), (104.0, 106.0, "y ya está listo")]
+        self.assertAlmostEqual(juez.cierre(frases, 50.0, 100.0, "y ya está listo", 120), 106.35, delta=0.01)
+
+    # 9. pausas: la lista copiada (-c copy) de un mp4 que no empieza en 0
+    def test_pausas_con_lista_copiada_que_no_empieza_en_cero(self):
+        import subprocess as sp
+        from shorts import largos
+        d = tempfile.mkdtemp()
+        mp4, lista = os.path.join(d, "v.mp4"), os.path.join(d, "l.m3u8")
+        sp.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                "sine=frequency=300:sample_rate=48000:duration=30", "-f", "lavfi", "-i",
+                "testsrc=size=160x120:rate=25:duration=30", "-af", "volume=enable='between(t,21.0,21.6)':volume=0",
+                "-c:v", "libx264", "-g", "50", "-c:a", "aac", "-output_ts_offset", "1.4", mp4], check=True)
+        sp.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", mp4, "-c", "copy", "-f", "hls",
+                "-hls_time", "4", "-hls_list_size", "0", lista], check=True)
+        pausas = largos.silencios(lista, 21.8)
+        self.assertEqual(len(pausas), 1)
+        (a, b), = pausas
+        self.assertAlmostEqual(a, 21.0, delta=0.25)
+        self.assertAlmostEqual(b, 21.6, delta=0.25)
+        shutil.rmtree(d, ignore_errors=True)
+
+    # 7. un vídeo de otro canal lanzado a mano no se toca
+    def test_canal_principal_por_la_clave(self):
+        from shorts import largos
+        largos._CANAL.clear()
+        with mock.patch.object(youtube, "canal_del_token", lambda t: ("UCprincipal", "Cacharrear con Juan")):
+            self.assertEqual(largos.canal_principal({"youtube_canal": "UCdirectos"}, "tok"), "UCprincipal")
+        largos._CANAL.clear()
+        with mock.patch.object(youtube, "canal_del_token", lambda t: ("UCdirectos", "Directo con Juan")):
+            self.assertIsNone(largos.canal_principal({"youtube_canal": "UCdirectos"}, "tok"))
+        largos._CANAL.clear()
+        self.assertEqual(largos.canal_principal({"youtube_canal_principal": "UCfijo"}), "UCfijo")
+
 
 if __name__ == "__main__":
     unittest.main()

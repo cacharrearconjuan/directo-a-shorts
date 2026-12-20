@@ -301,7 +301,10 @@ def interpretar(texto):
                 sueltos += nums
                 continue
             nums, sueltos = sueltos + nums, []
-            partes = re.split(r"\s+y\s+(?=\d+\s+[^\d\s:./h])", cuando)   # «domingo 19:00 y 4 lunes 20:00»
+            # «domingo 19:00 y 4 lunes 20:00», también «… y 4 hoy 20:00» y «… y 4 27/12 20:00» (antes, «hoy» y las
+            # fechas con barra no partían y daba «1 idea y 2 fechas»; auditoría del 20-dic). La «h» suelta sigue
+            # fuera para no partir «7 y 30 h»
+            partes = re.split(r"\s+y\s+(?=\d+\s+(?:hoy\b|\d{1,2}/\d{1,2}\b|[^\d\s:./h]))", cuando, flags=re.I)
             trozos.append(" ".join(map(str, nums)) + " " + partes[0])
             trozos += partes[1:]
         if sueltos:                                 # sin fecha: luego se le pregunta cuándo
@@ -1034,33 +1037,50 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
             i = idea(n)
             if not i:
                 continue
+            if i.get("estado") in ("subida", "programada", "descartada"):
+                respuestas.append(f"ℹ️ La {n} ya está {i['estado']}: /forzar no le cambia nada.")
+                continue
             if i.get("estado") != "frenada":
                 i["revisado_a_mano"] = True
                 respuestas.append(f"✅ La {n} queda marcada como revisada: si el filtro avisa, no la frena.")
                 continue
             caducada = (i.get("publicar_en") and est.fecha(i["publicar_en"])
                         <= (ahora or est.ahora()) + timedelta(minutes=20))
-            if palabras_prohibidas(i.get("titulo") or ""):
-                respuestas.append(f"⚠️ La {n} no está parada por el filtro sino por el título "
-                                  f"(«{palabras_prohibidas(i['titulo'])}»). Cámbialo con /titulo {n} Nuevo título "
-                                  f"y pídela con /subir {n} y la hora.")
-            elif (i.get("fallos") or 0) >= 3:
+            # Por qué se paró: /forzar solo salta el filtro de desnudos, y solo si fue él. Una idea parada por el
+            # título nunca pasó el filtro: aunque luego se cambie el título, /forzar no la da por revisada
+            # (auditoría del 20-dic). Las ideas de antes, sin «frenada_por»: solo si el filtro dejó su aviso
+            motivo = i.get("frenada_por") or (
+                "titulo" if palabras_prohibidas(i.get("titulo") or "") else
+                "fallos" if (i.get("fallos") or 0) >= 3 else "filtro" if i.get("filtro") else "")
+            if motivo == "titulo":
+                que = palabras_prohibidas(i.get("titulo") or "")
+                respuestas.append(f"⚠️ La {n} no está parada por el filtro sino por el título"
+                                  + (f" («{que}»). Cámbialo con /titulo {n} Nuevo título y" if que else
+                                     " (ya lo has cambiado). Para seguir,")
+                                  + f" pídela con /subir {n} y la hora: pasará el filtro como cualquier otra.")
+            elif motivo == "fallos":
                 respuestas.append(f"⚠️ La {n} no está parada por el filtro sino porque falló 3 veces. "
+                                  f"Pídela otra vez con /subir {n} y la hora.")
+            elif motivo != "filtro":
+                respuestas.append(f"⚠️ La {n} está parada, pero no por el filtro de desnudos. "
                                   f"Pídela otra vez con /subir {n} y la hora.")
             elif caducada:                          # su hora ya pasó: YouTube no acepta programar en pasado
                 i.update(estado="propuesta", revisado_a_mano=True)
+                i.pop("frenada_por", None)
                 for k in ("publicar_en", "fallos", "reintentar_en", "error"):
                     i.pop(k, None)
                 respuestas.append(f"✅ La {n} queda revisada, pero su hora ya pasó. Pídela otra vez con /subir {n} "
                                   f"y la hora nueva.")
             elif "publicar_en" in i:                # ya pedida con /subir («ya» guarda None: ahora mismo)
                 i.update(estado="en_cola", revisado_a_mano=True)
+                i.pop("frenada_por", None)
                 for k in ("fallos", "reintentar_en", "error"):
                     i.pop(k, None)
                 respuestas.append(f"⏳ La {n} va adelante aunque el filtro avisó"
                                   + (f" ({bonito(i['publicar_en'])})." if i.get("publicar_en") else "."))
             else:                                   # vista previa: aprobada, pero sin hora no se publica
                 i.update(estado="propuesta", revisado_a_mano=True)
+                i.pop("frenada_por", None)
                 respuestas.append(f"✅ La {n} queda revisada: el filtro ya no la frena. Pídela cuando quieras "
                                   f"con /subir {n} y la hora (por ejemplo, /subir {n} sábado 19:00).")
 

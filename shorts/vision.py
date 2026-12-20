@@ -3,10 +3,10 @@
 La IA que elige los momentos solo lee subtítulos y números: si un personaje dice «tú te peleas
 con tigres», no sabe si sale un tigre. Aquí se sacan fotogramas del clip y:
 - se lee el cartel de la pantalla roja («ELIMINADO» = te matan; «HAS FALLADO» = misión fallida);
-- se le pide a un modelo con visión que diga qué se ve y si hay acción. Primero super-ia (FreeLLMAPI
-  manda las peticiones con imagen solo a sus modelos con visión: Llama 4 de NVIDIA, GLM-4.6V Flash de
-  Z.ai, Nemotron VL de OpenRouter…), y si no (LXC apagada), GLM-4.6V Flash de Z.ai con su clave
-  (ZAI_API_KEY), Groq u OpenRouter directos. Nunca Google.
+- se le pide a un modelo con visión que diga qué se ve y si hay acción. Primero Gemini con la clave propia
+  de AI Studio (Flash-Lite y Flash: la única excepción a «nada de Google», decisión de Juan del 20-dic);
+  luego super-ia (FreeLLMAPI manda las peticiones con imagen solo a sus modelos con visión), GLM-4.6V Flash
+  de Z.ai con su clave (ZAI_API_KEY), Groq u OpenRouter directos. En esos, nunca Google.
 Si no hay modelo con visión, no pasa nada: el título se hace solo con lo que hay, sin inventar.
 """
 import base64
@@ -317,24 +317,32 @@ def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=N
     if not [x for x in intentos if x[0] + "/" + x[3] not in caidos]:
         registro("[vision] no hay ningún modelo con visión disponible; el título se hace sin mirar la imagen")
         return None
+
     def clave(x):
         return x[0] + "/" + x[3]
+
+    def hasta(x):                                   # (el minuto lleno de un Gemini puede venir del texto)
+        g = ia.GOOGLE["enfria"].get(x[3], 0) if x[0] in PERMITE_GOOGLE else 0
+        return max(_enfriando.get(clave(x), 0), g)
+
+    def gastado(x):
+        return x[0] in PERMITE_GOOGLE and (ia.GOOGLE["clave_mal"] or x[3] in ia.GOOGLE["agotados"])
     for vuelta in range(vueltas):
-        vivos = [x for x in intentos if clave(x) not in caidos]
+        vivos = [x for x in intentos if clave(x) not in caidos and not gastado(x)]
         if not vivos:
             break
-        libres = [x for x in vivos if _enfriando.get(clave(x), 0) <= time.time()]
+        libres = [x for x in vivos if hasta(x) <= time.time()]
         if not libres and vueltas == 1:
             break                                   # modo rápido (tras dos fallos seguidos): sin esperar
         if not libres:
             # Antes se dormía y se gastaba la vuelta sin probar nada (y a la siguiente seguían enfriándose):
             # ahora se espera al primero que se libera y se prueba en esta misma vuelta (lo vio Gemini)
-            falta = min(_enfriando.get(clave(x), 0) for x in vivos) - time.time()
+            falta = min(hasta(x) for x in vivos) - time.time()
             espera = min(90.0, max(1.0, falta))
             registro(f"[vision] ningún modelo libre ahora; espero {espera:.0f} s (vuelta {vuelta + 1} de {vueltas})")
             time.sleep(espera)
-            libres = ([x for x in vivos if _enfriando.get(clave(x), 0) <= time.time()]
-                      or [min(vivos, key=lambda x: _enfriando.get(clave(x), 0))])
+            libres = ([x for x in vivos if hasta(x) <= time.time()]
+                      or [min(vivos, key=lambda x: hasta(x))])
         hecho = _probar_modelos(libres, contenido, excluir, caidos, enfriar, pregunta, registro)
         if hecho:
             return hecho
@@ -344,6 +352,13 @@ def mirar(imagenes, conf, registro=print, caidos=None, pregunta=None, preferir=N
 PERMITE_GOOGLE = set()                              # proveedores con permiso para responder con Gemini
 SEPARACION = {}                                     # segundos mínimos entre llamadas (Gemini Flash: ~5 por minuto)
 _ultima = {}
+# Palabras del razonamiento en inglés de un modelo («Okay, let's see. The user…»). Se cuentan distintas (no
+# repeticiones) y sin «panel», que en los tutoriales en castellano sale mucho (auditoría del 20-dic)
+_INGLES = re.compile(r"\b(the|user|let's|let us|okay|frames?|image|shows?|there is|I need|we see)\b", re.I)
+
+
+def _ingles(texto):
+    return {m.lower() for m in _INGLES.findall(texto or "")}
 
 
 def _probar_modelos(intentos, contenido, excluir, caidos, enfriar, pregunta, registro):
@@ -352,53 +367,69 @@ def _probar_modelos(intentos, contenido, excluir, caidos, enfriar, pregunta, reg
                  "messages": [{"role": "user", "content": contenido}]}
         if lista:
             datos["models"] = lista
-        if nombre in PERMITE_GOOGLE:
+        google = nombre in PERMITE_GOOGLE
+        if google:
             datos["max_tokens"] = 6000              # Gemini cuenta lo que razona dentro del tope
-        espera = SEPARACION.get(nombre, 0) - (time.time() - _ultima.get(nombre, 0))
-        if espera > 0:
-            time.sleep(espera)
-        _ultima[nombre] = time.time()
+            # El cupo de cada modelo es el mismo para el texto y la visión: se mira el registro común de ia.py
+            if not ia.google_libre(modelo):
+                if ia.GOOGLE["clave_mal"] or modelo in ia.GOOGLE["agotados"]:
+                    caidos.add(nombre + "/" + modelo)
+                continue
+            ia.google_turno(modelo, SEPARACION.get(nombre, 0))
+        else:
+            espera = SEPARACION.get(nombre, 0) - (time.time() - _ultima.get(nombre, 0))
+            if espera > 0:
+                time.sleep(espera)
+            _ultima[nombre] = time.time()
         r = red.pedir(url, datos=datos, cabeceras={"Authorization": "Bearer " + clave}, timeout=120, metodo="POST")
         if r.status == 429 and ia.cupo_diario(r.texto):   # sin cupo hasta mañana: ni esperar ni insistir hoy
             registro(f"[vision] {nombre}: sin cupo hasta mañana; no lo vuelvo a pedir en este trabajo")
             caidos.add(nombre + "/" + modelo)
+            if google:
+                ia.google_agotado(modelo)           # (y el texto tampoco lo pide ya)
             continue
         # 429 con código 1305 en Z.ai = ese modelo gratis está saturado: se pasa al siguiente sin esperar
         if r.status == 429 and not (nombre == "zai" and "1305" in r.texto):   # tope por minuto: esperar
             espera = 40.0
-            if nombre in PERMITE_GOOGLE:            # Gemini: lo que diga Retry-After, entre 20 y 65 s
-                try:
-                    espera = float(r.cabecera("retry-after") or 0)
-                except ValueError:
-                    espera = 0.0
-                espera = min(65.0, max(20.0, espera, SEPARACION.get(nombre, 0)))
+            if google:                              # Gemini: lo que diga Retry-After, entre 20 y 65 s
+                espera = ia.espera_429(r.cabecera("retry-after"), SEPARACION.get(nombre, 0))
             registro(f"[vision] {nombre}: cupo por minuto lleno; espero {espera:.0f} s")
             time.sleep(espera)
             _ultima[nombre] = time.time()
+            if google:
+                ia.GOOGLE["ultima"][modelo] = time.time()
             r = red.pedir(url, datos=datos, cabeceras={"Authorization": "Bearer " + clave}, timeout=120, metodo="POST")
-            if r.status == 429 and nombre in PERMITE_GOOGLE:   # otra vez: ese modelo, gastado por hoy
-                registro(f"[vision] {nombre}: sigue sin cupo; paso al siguiente modelo")
-                caidos.add(nombre + "/" + modelo)
+            if r.status == 429 and google:
+                if ia.cupo_diario(r.texto):         # ahora sí dice que es el del día
+                    registro(f"[vision] {nombre}: sin cupo hasta mañana; paso al siguiente modelo")
+                    caidos.add(nombre + "/" + modelo)
+                    ia.google_agotado(modelo)
+                else:                               # otra ráfaga: se aparta 60-90 s (no todo el trabajo)
+                    registro(f"[vision] {nombre}: sigue con el minuto lleno; lo aparto un rato y paso al siguiente")
+                    ia.google_enfriar(modelo)
+                    _enfriar(nombre + "/" + modelo, ia.ENFRIAR_MINUTO)
                 continue
         out, quien = None, ""
         try:
             j = r.json() if r.ok else None
             quien = str((j or {}).get("model") or r.cabecera("x-routed-via") or "")
-            if j and nombre not in PERMITE_GOOGLE and any(
+            if j and not google and any(
                     x in quien.lower() for x in excluir | ({"gemini", "gemma"} if "google" in excluir else set())):
-                raise ValueError("modelo excluido")
+                registro(f"[vision] {nombre}: respondió un modelo excluido ({quien}); no vale")
+                _enfriar(nombre + "/" + modelo, min(enfriar, 60))
+                continue
             msg = j["choices"][0]["message"] if j else {}
             texto = str(msg.get("content") or "")
             out = ia.extraer_json(texto) or ia.extraer_json(msg.get("reasoning_content") or "")
             if out is None and len(texto.strip()) > 20:   # respondió en prosa: vale como descripción
                 prosa = re.sub(r"<think>.*?</think>", "", texto, flags=re.S).strip()
                 # …salvo que sea el razonamiento en inglés del modelo («Okay, let's see. The user…»)
-                if len(re.findall(r"\b(?:the|let's|okay|user|frames?|panel|I need)\b", prosa, re.I)) < 2:
+                if len(_ingles(prosa)) < 2:
                     out = {"descripcion": prosa}
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             out = None
         d = " ".join(str((out or {}).get("descripcion") or "").split())[:700]
-        if d and (idioma.es_ingles(d) or len(re.findall(r"\b(?:the|user|let's|let us|okay|frames?|panel|image|shows?|there is|I need|we see)\b", d, re.I)) >= 3):
+        if d and (idioma.es_ingles(d) or len(_ingles(d)) >= 3):
             registro(f"[vision] {nombre} ({quien or modelo}) describió en inglés o con su razonamiento: no vale")
             d = ""                                  # (y se prueba el siguiente modelo)
         if d:
@@ -422,6 +453,8 @@ def _probar_modelos(intentos, contenido, excluir, caidos, enfriar, pregunta, reg
         registro(f"[vision] {nombre} ({modelo}) no sirvió: {motivo}")
         if r.status in PERMANENTES:                 # clave mal, modelo que no existe, sin modelos con visión…
             caidos.add(nombre + "/" + modelo)
+            if google and r.status in (401, 403):   # la misma clave de AI Studio: fuera todos los Gemini
+                ia.GOOGLE["clave_mal"] = True
         elif not r.ok:                              # pasajero (5xx, tiempo agotado, saturado): unos minutos
             _enfriar(nombre + "/" + modelo, enfriar if r.status != 429 else min(enfriar, 120))
         else:                                       # contestó, pero en inglés o solo su razonamiento

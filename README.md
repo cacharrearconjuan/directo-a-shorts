@@ -71,6 +71,10 @@ GitHub → este repo → **Settings → Secrets and variables → Actions → Ne
 
 Las claves de YouTube solo pueden subir y leer: el bot nunca edita vídeos ya subidos.
 
+En `config.json`, `youtube_canal_principal` es el id (`UC…`) de Cacharrear con Juan: el diagnóstico lo enseña
+(«YouTube (canal principal)»). Si está vacío, se saca de su clave, comprobando que no sea Directo con Juan; con él,
+un vídeo de otro canal lanzado a mano (`largo` o `lote ids:`) no se toca nunca.
+
 ### 2. Google Cloud (una vez, con la cuenta del canal Directo con Juan)
 
 1. En **console.cloud.google.com**, crea un proyecto nuevo (por ejemplo, `directo-a-shorts`).
@@ -226,8 +230,9 @@ casi todo: 4 de 25 ideas en los directos y 13 de 47 en el canal principal. Ahora
    el movimiento y las muertes ya casi no pesan.
 2. **Mirar y juzgar**: los 12 mejores de un directo (10 de un vídeo largo) se miran con visión (9 fotogramas: el
    principio, el medio y tres en los últimos 12 s; en los vídeos largos, sin repetir la misma pantalla quieta) y
-   con lo que se dice. Después, el juez (`shorts/juez.py`) los compara todos en una sola llamada, siempre con el
-   mismo modelo (gpt-oss-120b en Groq; super-ia de respaldo), con los criterios de cada canal, ejemplos reales de
+   con lo que se dice. Después, el juez (`shorts/juez.py`) los compara todos en una sola llamada, con los modelos
+   de su lista en `config.json` y en ese orden (Gemini Flash con la clave propia; luego Groq, freellm y, como
+   último recurso, Flash-Lite; nunca otro), con los criterios de cada canal, ejemplos reales de
    lo que Juan sube y descarta, y sus `/no`. Los topes los pone el código: si no se entiende solo, es relleno o
    está repetido, fuera; «flojo», como mucho un 6; sin final, un 5; en el canal principal, sin gancho en los
    primeros segundos, 2 puntos menos; sin imagen, como mucho un 6 en los directos y un 7 en el canal principal.

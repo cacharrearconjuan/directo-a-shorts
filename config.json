@@ -1,6 +1,7 @@
 {
   "twitch": "cacharrearconjuan",
   "youtube_canal": "UCK4h49E7Bol5DD-szyOgFgQ",
+  "youtube_canal_principal": "",
   "youtube_handle": "@DirectoconJuan",
   "shorts_por_directo": 2,
   "ideas_por_directo": 5,
@@ -241,7 +242,8 @@
       "gemini",
       "gemini-36",
       "groq-directo",
-      "freellm"
+      "freellm",
+      "gemini-lite"
     ],
     "umbral": 7,
     "revisar_principal": 10,
