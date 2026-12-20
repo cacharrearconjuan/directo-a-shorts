@@ -1,7 +1,7 @@
 {
   "twitch": "cacharrearconjuan",
   "youtube_canal": "UCK4h49E7Bol5DD-szyOgFgQ",
-  "youtube_canal_principal": "",
+  "youtube_canal_principal": "UC6efY3r4Oiy0ns4ZEAVw4_A",
   "youtube_handle": "@DirectoconJuan",
   "shorts_por_directo": 2,
   "ideas_por_directo": 5,
@@ -221,6 +221,8 @@
     "duracion_max": 120,
     "ventana_s": 480,
     "candidatos_por_trozo": 4,
+    "titulo_s": 5,
+    "recorte_lateral": 0.08,
     "proveedores": [
       "gemini-lite",
       "gemini-lite-31",

@@ -54,6 +54,7 @@ class ConRed(unittest.TestCase):
 
     def tearDown(self):
         red.FALSO = None
+        ia.GOOGLE.update(ultima={}, agotados=set(), enfria={}, clave_mal=False)
         self.sleep.stop()
 
 
@@ -1863,7 +1864,7 @@ class TestTikTokRonda(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.ruta = os.path.join(self.tmp, "estado.json")
 
-    def _montar(self, yt_id, idea, analisis, archivo, registro=print):
+    def _montar(self, yt_id, idea, analisis, archivo, registro=print, **_):
         os.makedirs(os.path.dirname(archivo), exist_ok=True)
         with open(archivo, "wb") as f:
             f.write(b"mp4")
@@ -2419,7 +2420,7 @@ class TestWhisperDeRespaldo(unittest.TestCase):
                   o.mandar, fuente.proxy)
         largos.subtitulos_del_video = limitado
         largos.bajar_para_mirar = lambda yt_id, carpeta, registro=print: llamadas.append("bajar") or "lista.m3u8"
-        largos.transcribir = lambda lista, carpeta, registro=print: llamadas.append(f"whisper {lista}") or frases
+        largos.transcribir = lambda lista, carpeta, registro=print, **k: llamadas.append(f"whisper {lista}") or frases
         largos.proponer = lambda conf, v, fr, ctx, registro=print, gustos="": llamadas.append(len(fr)) or []
         o.mandar = mensajes.append
         fuente.proxy = lambda: "http://proxy"
@@ -2568,7 +2569,7 @@ class TestGeminiCanalPrincipal(unittest.TestCase):
             f.write("#EXTM3U\n#X-ORIGEN:57.000\n#EXT-X-VERSION:3\n")
         vistos = []
 
-        def montar_trozos(lst, trozos, titulo, subs, archivo, registro, marca=""):
+        def montar_trozos(lst, trozos, titulo, subs, archivo, registro, marca="", **_):
             vistos.append(subs(58, 62))
         with mock.patch.object(fuente, "proxy", lambda: "http://proxy"), \
              mock.patch.object(fuente, "espejo", lambda *a, **k: lista), \
@@ -2617,7 +2618,7 @@ class TestGeminiCanalPrincipal(unittest.TestCase):
         with mock.patch.object(largos, "subtitulos_del_video", lambda *a, **k: frases), \
              mock.patch.object(largos, "proponer", lambda *a, **k: list(nuevos)), \
              mock.patch.object(largos, "bajar_para_mirar", lambda *a, **k: None), \
-             mock.patch.object(largos, "mirar_y_juzgar", lambda conf, v, fr, cands, lista, ctx, reg, g: (cands, False)), \
+             mock.patch.object(largos, "mirar_y_juzgar", lambda conf, v, fr, cands, lista, ctx, reg, g, **k: (cands, False)), \
              mock.patch.object(o, "mandar", mensajes.append), \
              mock.patch("shorts.fuente.proxy", lambda: "http://proxy"):
             largos.procesar({}, ruta, "VKhhkHn636M", tempfile.mkdtemp(), registro=lambda *_: None, base=270)
@@ -2810,7 +2811,7 @@ class TestGeminiParte2(unittest.TestCase):
         llamadas = []
         with mock.patch.object(largos, "transcribir", lambda l, c, r=print, **k: llamadas.append(k) or [(0.0, 2.0, "x")]):
             largos.subtitulos_tramo(os.path.join(tempfile.mkdtemp(), "no.m3u8"), tempfile.mkdtemp(), lambda *_: None)
-        self.assertEqual(llamadas, [{"comprobar_voz": False}])
+        self.assertEqual(llamadas, [{"comprobar_voz": False, "palabras": []}])
 
     def test_no_sube_con_la_clave_del_canal_de_directos(self):
         from shorts import largos
@@ -3544,6 +3545,147 @@ class TestAuditoriaFc5d52a(ConRed):
             self.assertIsNone(largos.canal_principal({"youtube_canal": "UCdirectos"}, "tok"))
         largos._CANAL.clear()
         self.assertEqual(largos.canal_principal({"youtube_canal_principal": "UCfijo"}), "UCfijo")
+
+
+class TestRetencionYCuotas(ConRed):
+    """Plan de Gemini tras la auditoría de fc5d52a, segunda parte (20-dic): cupos del día entre trabajos,
+    subtítulos palabra a palabra, encuadre de los tutoriales, visitas reales y paquete de TikTok."""
+
+    def test_cuota_gemini_del_dia_de_california(self):
+        from datetime import datetime, timezone
+        tarde = datetime(2026, 12, 20, 7, 30, tzinfo=timezone.utc)     # aún 19 en California
+        nueve = datetime(2026, 12, 20, 8, 30, tzinfo=timezone.utc)     # ya 20: se reinician a las 9 en España
+        self.assertEqual((ia.dia_pt(tarde), ia.dia_pt(nueve)), ("2026-12-19", "2026-12-20"))
+        e = {}
+        ia.GOOGLE["agotados"].add("gemini-4-hydrogen")
+        ia.cuota_guardar(e, nueve)
+        self.assertEqual(e["cuota_gemini"], {"dia_pt": "2026-12-20", "agotados": ["gemini-4-hydrogen"]})
+        ia.GOOGLE["agotados"].clear()
+        ia.cuota_cargar(e, nueve)                              # otro trabajo del mismo día: no lo vuelve a pedir
+        self.assertIn("gemini-4-hydrogen", ia.GOOGLE["agotados"])
+        ia.GOOGLE["agotados"].clear()
+        ia.cuota_cargar(e, datetime(2026, 12, 21, 9, 0, tzinfo=timezone.utc))   # al día siguiente, nada
+        self.assertEqual(ia.GOOGLE["agotados"], set())
+        ia.cuota_guardar(e, datetime(2026, 12, 21, 9, 0, tzinfo=timezone.utc))
+        self.assertNotIn("cuota_gemini", e)                    # lo de ayer se borra solo
+        # Por estado.json, de un trabajo a otro
+        d = tempfile.mkdtemp()
+        ruta = os.path.join(d, "estado.json")
+        ia.GOOGLE["agotados"].add("gemini-3.8-flash")
+        est.guardar({"vods": {}}, ruta)
+        ia.GOOGLE["agotados"].clear()
+        est.cargar(ruta)
+        self.assertIn("gemini-3.8-flash", ia.GOOGLE["agotados"])
+        shutil.rmtree(d, ignore_errors=True)
+
+    def test_mezclar_cuota_gemini(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "herramientas"))
+        import mezclar
+        a = {"cuota_gemini": {"dia_pt": "2026-12-20", "agotados": ["a"]}}
+        b = {"cuota_gemini": {"dia_pt": "2026-12-20", "agotados": ["b"]}}
+        viejo = {"cuota_gemini": {"dia_pt": "2026-12-19", "agotados": ["x"]}}
+        self.assertEqual(mezclar.mezclar({}, a, b)["cuota_gemini"]["agotados"], ["a", "b"])
+        self.assertEqual(mezclar.mezclar({}, viejo, b)["cuota_gemini"], b["cuota_gemini"])
+        self.assertEqual(mezclar.mezclar({}, a, viejo)["cuota_gemini"], a["cuota_gemini"])
+
+    def test_transcribir_con_palabras(self):
+        import subprocess as sp
+        from shorts import largos
+        d = tempfile.mkdtemp()
+        video = os.path.join(d, "v.mp4")
+        sp.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+                "-c:a", "aac", video], check=True)
+        datos = []
+
+        def groq(url, cab, cuerpo, metodo):
+            datos.append(cuerpo)
+            return resp(200, {"segments": [{"start": 0.0, "end": 2.0, "text": " Hola router", "no_speech_prob": 0.01},
+                                           {"start": 2.5, "end": 3.0, "text": " ruido", "no_speech_prob": 0.95}],
+                              "words": [{"word": "Hola", "start": 0.1, "end": 0.6},
+                                        {"word": "router", "start": 0.7, "end": 1.4},
+                                        {"word": "ruido", "start": 2.6, "end": 2.9}]})
+        self.rutas["audio/transcriptions"] = groq
+        palabras = []
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": "gsk_prueba"}):
+            frases = largos.transcribir(video, d, lambda *_: None, comprobar_voz=False, palabras=palabras)
+        self.assertEqual(frases, [(0.0, 2.0, "Hola router")])
+        self.assertEqual(palabras, [(0.1, 0.6, "Hola"), (0.7, 1.4, "router")])   # «ruido» no: era inventado
+        self.assertIn(b'name="timestamp_granularities[]"\r\n\r\nword', datos[0])
+        self.assertIn(b'name="timestamp_granularities[]"\r\n\r\nsegment', datos[0])
+        shutil.rmtree(d, ignore_errors=True)
+
+    def test_subtitulos_palabra_a_palabra_y_sin_palabras_como_antes(self):
+        pal = [(0.0, 0.3, "Si"), (0.3, 0.6, "no"), (0.6, 1.0, "arranca,"), (1.0, 1.3, "mira"), (1.3, 1.6, "el"),
+               (1.6, 2.0, "cable"), (2.0, 2.4, "de"), (2.4, 2.8, "red"), (4.0, 4.5, "{raro}")]
+        texto = montaje.ass("Título", [{"t0": 0.0, "t1": 3.0, "texto": "Si no arranca, mira el cable de red"}], 6.0,
+                            marca="", palabras=pal, titulo_s=5)
+        dialogos = [x for x in texto.splitlines() if x.startswith("Dialogue")]
+        self.assertTrue(any(",Pal," in x and r"{\c&H00FFFF&}arranca,{\c&HFFFFFF&}" in x for x in dialogos))
+        self.assertIn(r",Pal,,0,0,0,,{\c&H00FFFF&}mira{\c&HFFFFFF&} el cable de", texto)   # tras la coma, otro golpe
+        self.assertFalse(any(",Sub," in x for x in dialogos))  # (y no los bloques de antes)
+        self.assertIn("0:00:05.00,Titulo", texto)              # título solo los primeros 5 s
+        self.assertNotIn("{raro}", texto)                      # las llaves del texto no se cuelan como etiquetas
+        self.assertTrue(all(len(g) <= 4 for g in montaje.golpes(pal)))
+        viejo = montaje.ass("Título", [{"t0": 0.0, "t1": 3.0, "texto": "Hola"}], 6.0, marca="")
+        self.assertIn(",Sub,", viejo)
+        self.assertIn("0:00:06.00,Titulo", viejo)
+
+    def test_recorte_lateral_en_los_tutoriales(self):
+        f = " ".join(montaje.comando("l.m3u8", 2.0, 30.0, "s.ass", "o.mp4", recorte=0.08))
+        alto, y = montaje.juego(0.08)
+        self.assertIn("crop=iw*0.8400:ih,scale=1080:%d" % alto, f)
+        self.assertIn("overlay=(W-w)/2:%d+" % y, f)
+        self.assertGreater(alto, montaje.ALTO_JUEGO)
+        self.assertNotIn("crop=iw", " ".join(montaje.comando("l.m3u8", 2.0, 30.0, "s.ass", "o.mp4")))
+        self.assertIn(f",{y + alto + 36},1", montaje.ass("T", [], 5.0, marca="", recorte=0.08))   # subtítulos debajo
+        self.assertEqual(montaje.juego(0.5), montaje.juego(0.15))   # nunca más del 15 % por lado
+
+    def test_rendimiento_semanal_y_en_los_gustos(self):
+        from shorts import ordenes
+        ahora = est.fecha("2026-12-20T12:00:00Z")
+        ideas = [{"n": k, "youtube": f"v{k:010d}", "estado": "subida"} for k in range(1, 9)]
+        e = {"vods": {"yt:X": {"ideas": ideas}}}
+        datos = [{"id": f"v{k:010d}", "titulo": f"Truco {k}", "visitas": k * 100, "publico": k != 8,
+                  "publicado": est.iso(ahora - timedelta(days=10 if k != 1 else 2))} for k in range(1, 9)]
+        with mock.patch.object(largos_mod(), "credenciales", lambda: {"x": 1}), \
+                mock.patch.object(largos_mod(), "acceso", lambda: "tok"), \
+                mock.patch.object(youtube, "credenciales", lambda: None), \
+                mock.patch.object(youtube, "estadisticas", lambda tok, ids: datos):
+            principal._rendimiento_semanal(e, ahora)
+            r = e["rendimiento"]["principal"]
+            self.assertEqual(r["medidos"], 6)                  # ni el de 2 días ni el privado
+            self.assertEqual(r["mejores"][0], {"titulo": "Truco 7", "visitas": 700})
+            self.assertEqual(r["peores"][0]["titulo"], "Truco 2")
+            g = ordenes.texto_gustos(e, canal="principal")
+            self.assertIn("MEJOR han funcionado", g)
+            self.assertNotIn("MEJOR", ordenes.texto_gustos(e, canal="directo"))
+            principal._rendimiento_semanal(e, ahora + timedelta(days=3))   # una vez por semana
+            self.assertEqual(e["latido"]["rendimiento"], est.iso(ahora))
+
+    def test_tiktok_con_gancho_y_comentario_del_juez(self):
+        from shorts import juez, ordenes, tiktok
+        v = juez.leer({"candidatos": [{"id": 1, "nota": 8, "decision": "subir",
+                                       "tiktok_gancho": "Así lo haces en 30 segundos",
+                                       "tiktok_comentario": "¿En qué versión tienes tu PS5?"}]}, {1})[1]
+        idea = ordenes.crear_ideas([{"inicio": 1, "fin": 40, "titulo": "Truco del router", "gancho": "El de YouTube",
+                                     "juez": v, "juez_nota": 8}])[0]
+        self.assertIn("Así lo haces en 30 segundos", tiktok.texto(idea))
+        self.assertNotIn("El de YouTube", tiktok.texto(idea))
+        self.assertEqual(idea["titulo"], "Truco del router")   # el título de YouTube no se toca
+        self.assertIn("El de YouTube", tiktok.texto(dict(idea, tiktok_gancho="Hackear la PS5 fácil")))
+        enviados = []
+        with mock.patch.object(tiktok, "para_telegram", lambda r, t: r), \
+                mock.patch.object(ordenes, "mandar_video", lambda *a, **k: True), \
+                mock.patch.object(ordenes, "mandar", lambda t, html=False: enviados.append(t) or True):
+            tiktok.mandar("x.mp4", dict(idea, n=1))
+        self.assertIn("📌 Comentario para fijar", enviados[0])
+        self.assertIn("¿En qué versión tienes tu PS5?", enviados[0])
+        self.assertIn("35 a 65 s", juez.CRITERIOS["principal"])
+
+
+def largos_mod():
+    from shorts import largos
+    return largos
 
 
 if __name__ == "__main__":

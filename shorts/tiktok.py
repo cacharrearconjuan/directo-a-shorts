@@ -64,10 +64,19 @@ def delicadas(texto):
     return _hay(EVITAR, texto), _hay(CUIDADO, texto)
 
 
+def gancho_tiktok(idea):
+    """El gancho para TikTok: el que el juez escribió para TikTok (más directo y sin palabras que TikTok castiga)
+    si lo hay y no trae ninguna de esas; si no, el de YouTube. El título de YouTube no se toca."""
+    propio = " ".join(str(idea.get("tiktok_gancho") or "").split())
+    if propio and not any(delicadas(propio)):
+        return propio
+    return (idea.get("gancho") or "").strip()
+
+
 def texto(idea, v=None):
     """El texto del vídeo en TikTok: título, gancho, llamada al vídeo completo y hashtags."""
     titulo = (idea.get("titulo") or "").strip()
-    gancho = (idea.get("gancho") or "").strip()
+    gancho = gancho_tiktok(idea)
     partes = [titulo]
     if gancho and _normal(gancho) not in _normal(titulo):
         partes.append(gancho[:300])
@@ -117,7 +126,7 @@ def cuando(idea, ahora=None):
 
 
 def avisos(idea, v=None):
-    evitar, cuidado = delicadas(f"{idea.get('titulo', '')} {idea.get('gancho', '')}")
+    evitar, cuidado = delicadas(f"{idea.get('titulo', '')} {gancho_tiktok(idea)}")
     if evitar:
         return (f"⛔ Habla de «{', '.join(evitar)}»: TikTok es estricto con eso y puede borrarlo o castigar la "
                 "cuenta. Mejor no lo subas allí.")
@@ -138,7 +147,12 @@ def mandar(archivo, idea, v=None, tope_mb=TOPE_MB, ahora=None):
     try:
         if not ordenes.mandar_video(ruta, pie, ligero=False):
             return False
-        return ordenes.mandar("<pre>" + html.escape(texto(idea, v)) + "</pre>", html=True)
+        mensaje = "<pre>" + html.escape(texto(idea, v)) + "</pre>"
+        comentario = " ".join(str(idea.get("tiktok_comentario") or "").split())
+        if comentario and not any(delicadas(comentario)):
+            # Fijarlo como primer comentario al subirlo anima a comentar desde el principio (Gemini, 20-dic)
+            mensaje += "\n\n📌 Comentario para fijar:\n<pre>" + html.escape(comentario) + "</pre>"
+        return ordenes.mandar(mensaje, html=True)
     finally:
         if ruta != archivo:
             try:

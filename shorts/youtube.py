@@ -444,3 +444,21 @@ def listar_subidas(acceso, n=20):
                     "emision": (v.get("snippet") or {}).get("liveBroadcastContent", "none"),
                     "publicado": (v.get("snippet") or {}).get("publishedAt")})
     return out
+
+
+def estadisticas(acceso, ids):
+    """[{id, titulo, visitas, publico, publicado}] de esos vídeos (1 unidad de cuota por cada 50). Solo lectura
+    (youtube.readonly): para que el juez aprenda qué Shorts funcionan de verdad."""
+    out = []
+    for k in range(0, len(ids), 50):
+        r = red.pedir(f"{API}/videos?part=snippet,status,statistics&id={','.join(ids[k:k + 50])}",
+                      cabeceras={"Authorization": "Bearer " + acceso}, timeout=30)
+        if not r.ok:
+            raise FalloYouTube(f"no se pudieron leer las visitas ({_motivo(r)})")
+        for v in r.json().get("items") or []:
+            st = v.get("status") or {}
+            out.append({"id": v["id"], "titulo": (v.get("snippet") or {}).get("title", ""),
+                        "visitas": int((v.get("statistics") or {}).get("viewCount") or 0),
+                        "publico": st.get("privacyStatus") == "public",
+                        "publicado": st.get("publishAt") or (v.get("snippet") or {}).get("publishedAt")})
+    return out

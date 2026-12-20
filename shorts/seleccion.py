@@ -447,6 +447,12 @@ def subtitulos_para(analisis, ini, fin):
     return out
 
 
+def palabras_para(analisis, ini, fin):
+    """Las palabras de Whisper (inicio, fin, palabra) que se dicen dentro del clip, en tiempos relativos."""
+    return [(round(max(0.0, a - ini), 2), round(min(fin, b) - ini, 2), w)
+            for a, b, w in (analisis or {}).get("palabras") or [] if ini - 0.05 <= a < fin]
+
+
 def grupos_de_fallos(fallos, desde=0, hueco=420):
     """Fallos seguidos en el mismo sitio (cada uno a menos de `hueco` s del anterior)."""
     grupos = []

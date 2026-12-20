@@ -195,6 +195,10 @@ def leer_ordenes(conf, ruta_estado):
         ordenes.mandar(f"⚠️ /directo {pedido}: algo ha fallado al buscarlo ({type(ex).__name__}). "
                        "Pídelo otra vez en un rato.")
     try:
+        _rendimiento_semanal(e)
+    except Exception as ex:                         # aprender de las visitas nunca tumba las órdenes
+        print(f"[rendimiento] fallo: {type(ex).__name__}: {red.sin_urls(ex)}")
+    try:
         _videos_largos(e, conf)
     except Exception as ex:                         # el canal principal nunca tumba las órdenes
         print(f"[largos] fallo: {type(ex).__name__}: {red.sin_urls(ex)}")
@@ -645,6 +649,43 @@ def _pedidos_colgados(e, minutos=170):
                 ordenes.mandar(f"⚠️ No llegué a sacar las ideas de «{v.get('titulo', vid)}». "
                                + ("Vuelve a pedirlo con /video cuando quieras." if largos.es_largo(vid)
                                   else "Vuelve a pedirlo con /directo cuando quieras."))
+
+
+def _rendimiento_semanal(e, ahora=None):
+    """Una vez por semana: las visitas reales de los Shorts que ha subido el bot (de 7 a 45 días), por canal, y se
+    apuntan los 5 que más y los 5 que menos han funcionado (solo públicos: título y visitas). El juez los ve con
+    los gustos de Juan (Gemini, 20-dic). Solo lectura: 1 unidad de cuota por canal."""
+    ahora = ahora or est.ahora()
+    lat = e.setdefault("latido", {})
+    if (est.fecha(lat.get("rendimiento")) or ahora - timedelta(days=8)) > ahora - timedelta(days=7):
+        return
+    ids = {"directo": [], "principal": []}
+    for k, v in (e.get("vods") or {}).items():
+        for i in v.get("ideas") or []:
+            if i.get("youtube") and i.get("estado") in ("subida", "programada"):
+                ids[ordenes.canal_de(k)].append(i["youtube"])
+    accesos = {"directo": youtube.token_acceso if youtube.credenciales() else None,
+               "principal": largos.acceso if largos.credenciales() else None}
+    rend, caduca = e.setdefault("rendimiento", {}), youtube.CADUCA_EN
+    for canal, lista in ids.items():
+        if not lista or not accesos[canal]:
+            continue
+        try:
+            datos = youtube.estadisticas(accesos[canal](), lista[-150:])
+        except Exception as ex:                     # sin visitas esta semana: no pasa nada
+            print(f"[rendimiento] {canal}: {type(ex).__name__}: {red.sin_urls(ex)}")
+            continue
+        medidos = []
+        for x in datos:
+            f = est.fecha(x.get("publicado"))
+            if x["publico"] and f and timedelta(days=7) <= ahora - f <= timedelta(days=45):
+                medidos.append({"titulo": x["titulo"][:100], "visitas": x["visitas"]})
+        medidos.sort(key=lambda x: -x["visitas"])
+        rend[canal] = {"fecha": est.iso(ahora), "medidos": len(medidos), "mejores": medidos[:5],
+                       "peores": medidos[-5:][::-1] if len(medidos) > 5 else []}
+        print(f"[rendimiento] {canal}: {len(medidos)} Shorts medidos")
+    youtube.CADUCA_EN = caduca                      # (que la clave del principal no tape el aviso de caducidad)
+    lat["rendimiento"] = est.iso(ahora)
 
 
 def _latido(e):

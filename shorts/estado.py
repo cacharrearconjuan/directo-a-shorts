@@ -29,12 +29,17 @@ def fecha(s):
         return None
 
 
+AL_CARGAR, AL_GUARDAR = [], []     # (ia.py apunta aquí lo de los cupos diarios de Gemini)
+
+
 def cargar(ruta):
     try:
         with open(ruta, encoding="utf-8") as f:
             e = json.load(f)
         if isinstance(e, dict):
             e.setdefault("vods", {})
+            for f_ in AL_CARGAR:
+                f_(e)
             return e
     except (OSError, ValueError):
         pass
@@ -42,6 +47,8 @@ def cargar(ruta):
 
 
 def guardar(e, ruta):
+    for f_ in AL_GUARDAR:
+        f_(e)
     os.makedirs(os.path.dirname(os.path.abspath(ruta)), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(ruta)), suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as f:

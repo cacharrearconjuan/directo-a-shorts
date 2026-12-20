@@ -42,6 +42,8 @@ CRITERIOS = {
         "No vale: lo que depende de lo de antes («como os dije», «lo que hicimos antes», «ahora le damos aquí» "
         "sin decir qué), la intro, la despedida o pedir suscripciones, las explicaciones que se quedan a medias, "
         "repetir una idea, o una pantalla que no enseña nada de lo que se dice.\n"
+        "A igual calidad, mejor un clip conciso de 35 a 65 s que resuelve el truco que uno de 100 a 120 s: los "
+        "largos retienen peor en Shorts y en TikTok.\n"
         "Títulos: que digan exactamente lo que se cuenta en el clip, sin clickbait, palabrotas, drogas ni sexo."
     ),
 }
@@ -113,8 +115,13 @@ EXTRA = {
     "principal": (
         "- «termina_en»: solo si la explicación o el resultado se cortan antes de cerrarse y el cierre está en "
         "«Después del corte»: las 5 o 6 últimas palabras exactas donde termina de verdad la idea, copiadas de "
-        "ahí. Si no hace falta, \"\".\n",
-        "\"termina_en\": \"\", "),
+        "ahí. Si no hace falta, \"\".\n"
+        "- «tiktok_gancho»: para TikTok, una frase corta, directa y de tú a tú que invite a verlo (sin las "
+        "palabras exploit, jailbreak, hackear ni piratear: dilo de forma informativa, p. ej. «cómo se hace», "
+        "«en tu consola»).\n"
+        "- «tiktok_comentario»: una pregunta técnica breve para fijarla como primer comentario en TikTok (p. ej. "
+        "«¿En qué versión tienes tu PS5 ahora?»).\n",
+        "\"termina_en\": \"\", \"tiktok_gancho\": \"...\", \"tiktok_comentario\": \"...\", "),
     "directo": (
         "- «alargar_fin_s»: 8 o 15 solo si el clip es bueno (nota 7 o más) pero se corta antes del desenlace "
         "(lo último que se ve aún es la acción a medias); si no, 0.\n",
@@ -230,6 +237,8 @@ def leer(out, ids):
                   "titulo": " ".join(str(x.get("titulo") or "").split())[:95],
                   "empieza_en": " ".join(str(x.get("empieza_en") or "").split())[:80],
                   "termina_en": " ".join(str(x.get("termina_en") or "").split())[:80],
+                  "tiktok_gancho": " ".join(str(x.get("tiktok_gancho") or "").split())[:150],
+                  "tiktok_comentario": " ".join(str(x.get("tiktok_comentario") or "").split())[:120],
                   "alargar_fin_s": _segundos_mas(x.get("alargar_fin_s")),
                   "motivo": " ".join(str(x.get("motivo") or "").split())[:200]}
     return res
@@ -432,24 +441,20 @@ def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2
     return sorted(elegidos, key=lambda c: c["inicio"]), resto, son_flojas
 
 
-def gancho(frases, ini, fin, empieza_en, dmin, max_recorte=10.0, margen=0.35):
+def gancho(frases, ini, fin, empieza_en, dmin, max_recorte=10.0, margen=0.35, palabras=None):
     """Nuevo inicio si el juez dice que el clip arranca con muletillas: donde empiezan las palabras de
     `empieza_en` (aunque crucen de una línea de los subtítulos a la siguiente), en los primeros `max_recorte`
     segundos, menos un margen. None si no se encuentra, si el clip quedaría corto o si la nueva primera frase
-    es una referencia ciega («esto», «aquí», «como os dije»…), que sin lo de antes no se entiende."""
+    es una referencia ciega («esto», «aquí», «como os dije»…), que sin lo de antes no se entiende. Con `palabras`
+    (inicio, fin, palabra) de Whisper, el instante es el exacto y no uno repartido por la línea."""
     buscadas = _palabras(empieza_en)[:6]
     if len(buscadas) < 3:
         return None
     clave = buscadas[:3]
-    plano = []                                      # (palabra, instante estimado) de todas las líneas cercanas
-    for t0, t1, texto in frases:
-        if t1 < ini - 1 or t0 > ini + max_recorte + 8:
-            continue
-        pal = _palabras(texto)
-        plano += [(p, t0 + (t1 - t0) * i / max(1, len(pal))) for i, p in enumerate(pal)]
-    palabras = [p for p, _ in plano]
+    plano = _plano(frases, palabras, ini - 1, ini + max_recorte + 8, al_final=False)
+    lista = [p for p, _ in plano]
     for i in range(len(plano) - 2):
-        if palabras[i:i + 3] != clave:
+        if lista[i:i + 3] != clave:
             continue
         inicio = plano[i][1]
         if inicio < ini - 0.5:
@@ -459,14 +464,14 @@ def gancho(frases, ini, fin, empieza_en, dmin, max_recorte=10.0, margen=0.35):
         if inicio <= ini + 0.5:
             return None                             # ya empieza ahí: no hay nada que recortar
         if re.match(r"(esto|eso|esta|este|ese|esa|aqui|ahi|alli|como os dije|como os he dicho|lo de antes|"
-                    r"ahora le damos|le damos aqui)\b", " ".join(palabras[i:i + 8])):
+                    r"ahora le damos|le damos aqui)\b", " ".join(lista[i:i + 8])):
             return None
         nuevo = max(ini, round(inicio - margen, 2))
         return nuevo if fin - nuevo >= dmin else None
     return None
 
 
-def cierre(frases, ini, fin, termina_en, dmax, max_extra=20.0, margen=0.35):
+def cierre(frases, ini, fin, termina_en, dmax, max_extra=20.0, margen=0.35, palabras=None):
     """Nuevo final si el juez dice que la idea se cierra un poco después del corte: donde acaban las
     palabras de `termina_en` (aunque crucen de una línea a otra), entre 2 s antes del corte y `max_extra` s
     después, más un margen. None si no se encuentra, si ya acaba ahí o si pasaría de `dmax`."""
@@ -474,15 +479,10 @@ def cierre(frases, ini, fin, termina_en, dmax, max_extra=20.0, margen=0.35):
     if len(buscadas) < 3:
         return None
     clave = buscadas[-3:]
-    plano = []                                      # (palabra, instante en que acaba) de las líneas cercanas
-    for t0, t1, texto in frases:
-        if t1 < fin - 4 or t0 > fin + max_extra + 2:
-            continue
-        pal = _palabras(texto)
-        plano += [(p, t0 + (t1 - t0) * (i + 1) / max(1, len(pal))) for i, p in enumerate(pal)]
-    palabras = [p for p, _ in plano]
+    plano = _plano(frases, palabras, fin - 4, fin + max_extra + 2, al_final=True)
+    lista = [p for p, _ in plano]
     for i in range(len(plano) - 2):
-        if palabras[i:i + 3] != clave:
+        if lista[i:i + 3] != clave:
             continue
         final = plano[i + 2][1]
         if final < fin - 2 or final > fin + max_extra:
@@ -494,6 +494,24 @@ def cierre(frases, ini, fin, termina_en, dmax, max_extra=20.0, margen=0.35):
         nuevo = round(final + margen, 2)
         return nuevo if nuevo - ini <= dmax else None
     return None
+
+
+def _plano(frases, palabras, desde, hasta, al_final):
+    """[(palabra normalizada, instante)] entre `desde` y `hasta`: el instante en que empieza cada palabra (o en que
+    acaba, `al_final`). Con las palabras de Whisper, el exacto; si no, repartido por la línea de subtítulos."""
+    plano = []
+    if palabras:
+        for a, b, w in palabras:
+            if b < desde or a > hasta:
+                continue
+            plano += [(p, b if al_final else a) for p in _palabras(w)]
+        return plano
+    for t0, t1, texto in frases:
+        if t1 < desde or t0 > hasta:
+            continue
+        pal = _palabras(texto)
+        plano += [(p, t0 + (t1 - t0) * (i + (1 if al_final else 0)) / max(1, len(pal))) for i, p in enumerate(pal)]
+    return plano
 
 
 def _palabras(t):

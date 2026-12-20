@@ -335,11 +335,13 @@ def _multipart(campos, archivo):
     return cuerpo, "multipart/form-data; boundary=" + limite
 
 
-def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True):
+def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True, palabras=None):
     """Lo que se dice, con Whisper (whisper-large-v3-turbo en Groq, gratis), del vídeo ya bajado: para cuando
     YouTube no da los subtítulos (el 19-dic limitó la conexión de casa; por la API harían falta permisos de
     editar vídeos, y Juan no los da). Audio mono a 16 kHz y 32 kbit/s en trozos de 20 min (Groq gratis: 25 MB por
-    archivo y 2 h de audio por hora). [] si no hay clave o falla algún trozo (a medias despistaría)."""
+    archivo y 2 h de audio por hora). [] si no hay clave o falla algún trozo (a medias despistaría). Si se pasa la
+    lista `palabras`, se llena con (inicio, fin, palabra) de cada palabra dicha (para los subtítulos palabra a
+    palabra y para cortar a la décima; Gemini, 20-dic). Si Groq no las da, se queda vacía y todo sigue igual."""
     import time
     clave = os.environ.get("GROQ_API_KEY", "").strip()
     if not clave or not lista:
@@ -363,7 +365,8 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True
     for k, archivo in enumerate(trozos):
         desde = inicios[k]
         cuerpo, tipo = _multipart([("model", "whisper-large-v3-turbo"), ("language", "es"), ("temperature", "0"),
-                                   ("response_format", "verbose_json")], archivo)
+                                   ("response_format", "verbose_json"), ("timestamp_granularities[]", "word"),
+                                   ("timestamp_granularities[]", "segment")], archivo)
         for intento in range(3):
             r = red.pedir(GROQ_AUDIO, timeout=300, datos=cuerpo,
                           cabeceras={"Authorization": "Bearer " + clave, "Content-Type": tipo})
@@ -380,15 +383,26 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True
             registro(f"[largos] Whisper: HTTP {r.status} en el trozo {k + 1} de {len(trozos)}")
             return []
         try:
-            segmentos = r.json().get("segments") or []
-        except ValueError:
-            segmentos = []
+            j = r.json() or {}
+            segmentos, sueltas = j.get("segments") or [], j.get("words") or []
+        except (ValueError, AttributeError):
+            segmentos, sueltas = [], []
+        validos = []
         for s in segmentos:
             texto = " ".join(str(s.get("text") or "").split())
             if not texto or INVENTADAS.search(texto) or float(s.get("no_speech_prob") or 0) > 0.8:
                 continue
-            frases += _partir(round(desde + float(s.get("start") or 0), 2), round(desde + float(s.get("end") or 0), 2),
-                              texto)
+            a_, b_ = float(s.get("start") or 0), float(s.get("end") or 0)
+            validos.append((a_, b_))
+            frases += _partir(round(desde + a_, 2), round(desde + b_, 2), texto)
+        if palabras is not None:                    # solo las de los trozos que valen (nada inventado)
+            for w in sueltas:
+                try:
+                    a_, b_, p_ = float(w.get("start")), float(w.get("end")), str(w.get("word") or "").strip()
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                if p_ and any(x - 0.3 <= a_ <= y + 0.3 for x, y in validos):
+                    palabras.append((round(desde + a_, 2), round(desde + max(a_, b_), 2), p_))
     hablado = sum(b - a for a, b, _ in frases)
     palabras = sum(len(t.split()) for _, _, t in frases)
     minutos = max(0.1, sum(reales) / 60)           # lo medido: un fallo de ffprobe no inventa 20 min
@@ -737,7 +751,7 @@ def ajustar_a_pausas(lista, ini, fin, dmin, dmax, ancho=1.5):
     return nuevo_ini, nuevo_fin
 
 
-def mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro=print, gustos=""):
+def mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro=print, gustos="", palabras=None):
     """(momentos, son_flojos): a los mejores candidatos se les mira la imagen (sin repetir la misma pantalla
     quieta) y el juez los compara con los gustos de Juan. Recorta las muletillas del principio si el juez
     lo pide. Sin juez (no responde ninguna IA), como antes: los n de más nota."""
@@ -778,7 +792,8 @@ def mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro=print, gust
     for c in revisar:
         if c.get("titulo_juez"):
             c["titulo"] = acortar_titulo(c["titulo_juez"])
-        nuevo = juez.gancho(frases, c["inicio"], c["fin"], (c.get("juez") or {}).get("empieza_en", ""), dmin)
+        nuevo = juez.gancho(frases, c["inicio"], c["fin"], (c.get("juez") or {}).get("empieza_en", ""), dmin,
+                            palabras=palabras)
         if nuevo is not None:
             registro(f"[juez] {seleccion.hms(c['inicio'])}: empieza en {seleccion.hms(nuevo)}, sin las muletillas")
             c["inicio"] = nuevo
@@ -788,7 +803,8 @@ def mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro=print, gust
                 c["juez_nota"] = juez.nota_final(v_j, "principal", bool(c.get("vista")))
         # Si la idea se cierra un poco después del corte, se alarga hasta ahí en vez de tirar el clip por
         # «sin final» (Gemini, 20-dic)
-        final = juez.cierre(frases, c["inicio"], c["fin"], (c.get("juez") or {}).get("termina_en", ""), dmax)
+        final = juez.cierre(frases, c["inicio"], c["fin"], (c.get("juez") or {}).get("termina_en", ""), dmax,
+                            palabras=palabras)
         if final is not None:
             registro(f"[juez] {seleccion.hms(c['inicio'])}: acaba en {seleccion.hms(final)}, donde se cierra la idea")
             c["fin"] = final
@@ -860,7 +876,7 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
         return _esperar(e, v, ruta_estado, "sin proxy", "el proxy de casa no responde y sin él no puedo bajarlo.")
     registro(f"[largos] {yt_id} «{v.get('titulo')}» ({v.get('segundos', 0) // 60} min), ideas desde {base + 1}")
     carpeta = tempfile.mkdtemp(prefix=f"largo_{yt_id}_")
-    limitado, bajado, lista = False, False, None
+    limitado, bajado, lista, palabras = False, False, None, []
     try:
         frases = subtitulos_del_video(yt_id, carpeta, registro)
     except AunNoSale:
@@ -870,7 +886,7 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
     if not frases:                                  # YouTube no los da: lo que dices, con Whisper del propio vídeo
         lista, bajado = bajar_para_mirar(yt_id, carpeta, registro), True
         try:
-            frases = transcribir(lista, carpeta, registro) if lista else []
+            frases = transcribir(lista, carpeta, registro, palabras=palabras) if lista else []
         except SinVoz as ex:
             registro(f"[largos] sin voz: {ex}")
             est.marcar(v, "sin_voz")
@@ -889,6 +905,8 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
         return _esperar(e, v, ruta_estado, "sin subtítulos",
                         "no tengo lo que dices: YouTube aún no da los subtítulos y Whisper no ha respondido.")
     analisis = {"subtitulos": eventos(frases), "duracion": v.get("segundos") or frases[-1][1]}
+    if palabras:
+        analisis["palabras"] = [list(x) for x in palabras]
     est.guardar_analisis(ruta_estado, clave, analisis)
     ctx = {}
     gustos = ordenes.texto_gustos(e, maximo=8, canal="principal")
@@ -900,7 +918,7 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
         return v
     if not bajado:
         lista = bajar_para_mirar(yt_id, carpeta, registro)
-    momentos, flojas = mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro, gustos)
+    momentos, flojas = mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro, gustos, palabras=palabras)
     if not momentos:
         est.marcar(v, "sin_momentos")
         est.guardar(e, ruta_estado)
@@ -935,8 +953,11 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
         for idea in nuevas:
             archivo = os.path.join(trabajo, "salida", f"idea_{yt_id}_{idea['n']}.mp4")
             try:
+                cp = conf.get("principal") or {}       # (igual que saldrá: palabra a palabra, título breve)
                 montaje.montar_trozos(lista, idea["trozos"], idea["titulo"],
-                                      lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro, marca="")
+                                      lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro, marca="",
+                                      palabras_de=lambda a, b: seleccion.palabras_para(analisis, a, b),
+                                      titulo_s=cp.get("titulo_s"), recorte=cp.get("recorte_lateral", 0))
             except montaje.FalloMontaje as ex:
                 registro(f"[largos] {idea['n']}: no se pudo montar ({ex})")
                 continue
@@ -957,7 +978,7 @@ def descripcion(v, idea):
                       "", "#Shorts"])
 
 
-def _montar_idea(yt_id, idea, analisis, archivo, registro=print):
+def _montar_idea(yt_id, idea, analisis, archivo, registro=print, conf=None):
     """Baja por el proxy solo el tramo de la idea (1080p) y monta el Short vertical con sus subtítulos. Si la
     caché del vídeo no viene en esta ronda (solo cabe una), lo que se dice sale con Whisper del propio tramo:
     sin volver a pedirle los subtítulos a YouTube, que los limita (lo vio Gemini el 19-dic)."""
@@ -971,8 +992,11 @@ def _montar_idea(yt_id, idea, analisis, archivo, registro=print):
             analisis = subtitulos_tramo(lista, carpeta, registro)
         if not analisis.get("subtitulos"):
             raise montaje.FalloMontaje("no tengo lo que se dice en ese trozo (ni la caché ni Whisper)")
+        cp = (conf or {}).get("principal") or {}
         montaje.montar_trozos(lista, idea["trozos"], idea["titulo"],
-                              lambda x, y: seleccion.subtitulos_para(analisis, x, y), archivo, registro, marca="")
+                              lambda x, y: seleccion.subtitulos_para(analisis, x, y), archivo, registro, marca="",
+                              palabras_de=lambda x, y: seleccion.palabras_para(analisis, x, y),
+                              titulo_s=cp.get("titulo_s"), recorte=cp.get("recorte_lateral", 0))
     finally:
         shutil.rmtree(carpeta, ignore_errors=True)
 
@@ -990,9 +1014,13 @@ def _origen_lista(lista):
 def subtitulos_tramo(lista, carpeta, registro=print):
     """Los subtítulos de un tramo ya bajado, con Whisper, en tiempos del vídeo entero. Sin mirar si hay voz:
     un Short de más de 1 min con una espera (una barra de progreso) habla poco y vale igual (Gemini)."""
-    frases = transcribir(lista, carpeta, registro, comprobar_voz=False)
+    palabras = []
+    frases = transcribir(lista, carpeta, registro, comprobar_voz=False, palabras=palabras)
     origen = _origen_lista(lista)
-    return {"subtitulos": eventos([(round(origen + t0, 2), round(origen + t1, 2), t) for t0, t1, t in frases])}
+    out = {"subtitulos": eventos([(round(origen + t0, 2), round(origen + t1, 2), t) for t0, t1, t in frases])}
+    if palabras:
+        out["palabras"] = [[round(origen + a, 2), round(origen + b, 2), p] for a, b, p in palabras]
+    return out
 
 
 def _subtitulos(ruta_estado, clave, v, registro=print):
@@ -1026,7 +1054,7 @@ def paquetes_tiktok(conf, ruta_estado, trabajo, registro=print):
         archivo = os.path.join(trabajo, "salida", f"tiktok_{v['youtube_largo']}_{idea['n']}.mp4")
         try:
             analisis = _subtitulos(ruta_estado, clave, v, registro)
-            _montar_idea(v["youtube_largo"], idea, analisis, archivo, registro)
+            _montar_idea(v["youtube_largo"], idea, analisis, archivo, registro, conf=conf)
             ok = tiktok.mandar(archivo, idea, v, tk.get("mb_telegram", tiktok.TOPE_MB))
         except Exception as ex:
             print(f"[tiktok] {idea['n']}: {type(ex).__name__}: {red.sin_urls(ex)}")
@@ -1063,7 +1091,7 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
             continue
         archivo = os.path.join(trabajo, "salida", f"idea_{yt_id}_{idea['n']}.mp4")
         try:
-            _montar_idea(yt_id, idea, analisis, archivo, registro)
+            _montar_idea(yt_id, idea, analisis, archivo, registro, conf=conf)
         except Exception as ex:                     # (red, ffmpeg, YouTube…): se reintenta con espera
             fallo(idea, "montar", ex)
             est.guardar(e, ruta_estado)

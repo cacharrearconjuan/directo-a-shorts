@@ -520,6 +520,9 @@ def crear_ideas(momentos, maximo=7):
         if m.get("juez_nota") is not None:          # lo que vio el juez, para que Juan decida antes
             idea["nota_juez"] = m["juez_nota"]
             idea["que_pasa"] = str((m.get("juez") or {}).get("que_pasa") or "")[:200]
+        for k in ("tiktok_gancho", "tiktok_comentario"):   # (el juez del canal principal los da en la misma llamada)
+            if (m.get("juez") or {}).get(k):
+                idea[k] = m["juez"][k]
         if m.get("floja"):
             idea["floja"] = True
         ideas.append(idea)
@@ -554,6 +557,14 @@ def texto_gustos(e, maximo=12, canal="directo"):
     if g.get("no"):
         partes.append("Ideas que Juan ha DESCARTADO y por qué (no propongas nada parecido): "
                       + "; ".join(g["no"][-maximo:]))
+    r = (e.get("rendimiento") or {}).get(canal) or {}
+    if int(r.get("medidos") or 0) >= 6:             # con pocos datos, no se saca nada
+        def lista(xs):
+            return "; ".join(f"«{x['titulo']}» ({x['visitas']} visitas)" for x in xs)
+        partes.append("Shorts del bot que MEJOR han funcionado en visitas reales (de 1 semana a mes y medio): "
+                      + lista(r.get("mejores") or []))
+        if r.get("peores"):
+            partes.append("Y los que PEOR han funcionado: " + lista(r["peores"]))
     return "\n".join(partes)
 
 

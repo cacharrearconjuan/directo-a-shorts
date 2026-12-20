@@ -12,6 +12,7 @@ import os
 import re
 import time
 
+from . import estado as _estado
 from . import red
 
 
@@ -27,6 +28,35 @@ class FalloIA(Exception):
 # «ultima»: cuándo se pidió por última vez (para respetar la separación).
 GOOGLE = {"ultima": {}, "agotados": set(), "enfria": {}, "clave_mal": False}
 ENFRIAR_MINUTO = 75.0                               # tras un segundo 429 del minuto: 60-90 s, no todo el trabajo
+
+
+def dia_pt(ahora=None):
+    """El día de las cuotas de Google: se reinician a medianoche de California (las 9:00 en España)."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    return (ahora or datetime.now(timezone.utc)).astimezone(ZoneInfo("America/Los_Angeles")).date().isoformat()
+
+
+def cuota_cargar(e, ahora=None):
+    """Al cargar estado.json: los modelos que otro trabajo ya gastó hoy no se vuelven a pedir (antes cada trabajo
+    del mismo día los volvía a golpear, esperaba el reintento del 429 y los descartaba otra vez)."""
+    c = (e or {}).get("cuota_gemini") or {}
+    if c.get("dia_pt") == dia_pt(ahora):
+        GOOGLE["agotados"].update(x for x in c.get("agotados") or [] if isinstance(x, str))
+
+
+def cuota_guardar(e, ahora=None):
+    """Al guardar estado.json: apunta los gastados de hoy (los de otro día se borran solos)."""
+    if not isinstance(e, dict):
+        return
+    hoy = dia_pt(ahora)
+    c = e.get("cuota_gemini") or {}
+    previos = set(c.get("agotados") or []) if c.get("dia_pt") == hoy else set()
+    todos = previos | GOOGLE["agotados"]
+    if todos:
+        e["cuota_gemini"] = {"dia_pt": hoy, "agotados": sorted(todos)}
+    elif c:
+        e.pop("cuota_gemini", None)
 
 
 def google_libre(modelo):
@@ -313,3 +343,8 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
                     ctx["caidos"].update(x.get("nombre") for x in conf["ia"]["proveedores"]
                                          if x.get("permitir_google"))
     raise FalloIA("; ".join(motivos))
+
+
+# Los gastados del día pasan de un trabajo a otro por estado.json («cuota_gemini», día de California)
+_estado.AL_CARGAR.append(cuota_cargar)
+_estado.AL_GUARDAR.append(cuota_guardar)

@@ -34,6 +34,12 @@ def mezclar(base, mio, suyo, clave=None):
         return max(mio, suyo)
     if clave in FECHAS_MAX and isinstance(mio, str) and isinstance(suyo, str):
         return max(mio, suyo)
+    # Gemini gastados del día de California: si los dos lados son del mismo día, se juntan; si no, el más nuevo
+    if clave == "cuota_gemini" and isinstance(mio, dict) and isinstance(suyo, dict):
+        dm, ds = str(mio.get("dia_pt") or ""), str(suyo.get("dia_pt") or "")
+        if dm != ds:
+            return mio if dm > ds else suyo
+        return {"dia_pt": dm, "agotados": sorted(set(mio.get("agotados") or []) | set(suyo.get("agotados") or []))}
     # «cola_lote» se borra entera al vaciarse: si un lado la quitó y el otro le añadió vídeos, la que falta cuenta
     # como vacía (antes ganaba «mio» y se perdían los añadidos del otro o volvían los ya lanzados; auditoría 20-dic)
     if (clave in LISTAS_CONJUNTO and (mio is FALTA or suyo is FALTA)
