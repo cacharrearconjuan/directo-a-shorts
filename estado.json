@@ -1,13 +1,6 @@
 {
  "avisos_choque": [],
  "avisos_yt": [],
- "cola_lote": [
-  {
-   "id": "v583zxT0Kfs",
-   "segundos": 924,
-   "titulo": "¡PS5 Jailbreak 100% OFFLINE y en 2 Seg! SIN WiFi ni Cable: Webkit y Y2JB Autoloader (FW 3.00-13.60)"
-  }
- ],
  "desde": "2026-12-16T15:10:51Z",
  "gustos": {
   "no": [
@@ -50,7 +43,7 @@
  "ideas_vod": "ytd-RC7-XlRIX98",
  "ideas_vod_principal": "yt:YpwLJ3B73JA",
  "latido": {
-  "cron": "2026-12-20T15:31:14Z",
+  "cron": "2026-12-20T16:01:15Z",
   "principal": "2026-12-20T15:51:14Z",
   "rendimiento": "2026-12-20T15:31:15Z",
   "youtube": "2026-12-20T15:31:15Z"
@@ -102,6 +95,10 @@
    "280": {
     "en": "2026-12-19T21:45:11Z",
     "id": "YpwLJ3B73JA"
+   },
+   "290": {
+    "en": "2026-12-20T16:01:15Z",
+    "id": "v583zxT0Kfs"
    }
   },
   "vistos": [
@@ -2175,6 +2172,17 @@
    "segundos": 921,
    "titulo": "¡PS5 CON MAGIA EN 1 CLIC! (Digital y Lector hasta 12.40) ✨ P2JB-Y2JB Autoloader sin LUA ni Blu-ray",
    "youtube_largo": "ugkQ7Z8KWI4"
+  },
+  "yt:v583zxT0Kfs": {
+   "actualizado": "2026-12-20T16:01:16Z",
+   "base": 290,
+   "canal": "principal",
+   "estado": "pedido",
+   "intentos": 0,
+   "pedido_en": "2026-12-20T16:01:16Z",
+   "segundos": 924,
+   "titulo": "¡PS5 Jailbreak 100% OFFLINE y en 2 Seg! SIN WiFi ni Cable: Webkit y Y2JB Autoloader (FW 3.00-13.60)",
+   "youtube_largo": "v583zxT0Kfs"
   },
   "yt:voaX6Ba3go8": {
    "actualizado": "2026-12-18T22:31:25Z",
