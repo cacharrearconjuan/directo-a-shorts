@@ -44,7 +44,7 @@
  "ideas_vod_principal": "yt:v583zxT0Kfs",
  "latido": {
   "cron": "2026-12-20T23:20:49Z",
-  "principal": "2026-12-20T23:20:50Z",
+  "principal": "2026-12-20T23:50:33Z",
   "rendimiento": "2026-12-20T15:31:15Z",
   "youtube": "2026-12-20T23:41:02Z"
  },
@@ -102,11 +102,11 @@
    }
   },
   "vistos": [
-   "v583zxT0Kfs",
    "f59UaZeTAdE",
-   "qBd27RUu-D4",
    "zCOyte5qQhw",
-   "nzVgYBsbrl0"
+   "nzVgYBsbrl0",
+   "v583zxT0Kfs",
+   "qBd27RUu-D4"
   ]
  },
  "rendimiento": {
