@@ -44,7 +44,7 @@
  "ideas_vod_principal": "yt:v583zxT0Kfs",
  "latido": {
   "cron": "2026-12-21T21:11:00Z",
-  "principal": "2026-12-21T20:50:56Z",
+  "principal": "2026-12-21T21:20:54Z",
   "rendimiento": "2026-12-20T15:31:15Z",
   "youtube": "2026-12-21T20:40:55Z"
  },
@@ -106,12 +106,12 @@
    }
   },
   "vistos": [
-   "f59UaZeTAdE",
-   "nzVgYBsbrl0",
-   "qBd27RUu-D4",
    "zCOyte5qQhw",
+   "qBd27RUu-D4",
    "v583zxT0Kfs",
-   "e2QwCWMDXDg"
+   "nzVgYBsbrl0",
+   "e2QwCWMDXDg",
+   "f59UaZeTAdE"
   ]
  },
  "rendimiento": {
@@ -1915,12 +1915,12 @@
    "youtube_largo": "dFLM0ZtEPJU"
   },
   "yt:e2QwCWMDXDg": {
-   "actualizado": "2026-12-21T18:21:00Z",
+   "actualizado": "2026-12-21T21:20:53Z",
    "base": 300,
    "canal": "principal",
-   "estado": "pedido",
+   "error": "el trabajo de /directo no terminó",
+   "estado": "error",
    "intentos": 0,
-   "pedido_en": "2026-12-21T18:21:00Z",
    "segundos": 416,
    "titulo": "Recuperé 8,5 GB de un USB de 4 GB Formateado: Cómo Recuperar Archivos Borrados (Fotos y Vídeos)",
    "youtube_largo": "e2QwCWMDXDg"
