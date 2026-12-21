@@ -44,7 +44,7 @@
  "ideas_vod_principal": "yt:v583zxT0Kfs",
  "latido": {
   "cron": "2026-12-21T17:51:11Z",
-  "principal": "2026-12-21T17:51:12Z",
+  "principal": "2026-12-21T18:20:59Z",
   "rendimiento": "2026-12-20T15:31:15Z",
   "youtube": "2026-12-21T17:41:11Z"
  },
@@ -99,14 +99,19 @@
    "290": {
     "en": "2026-12-20T16:01:15Z",
     "id": "v583zxT0Kfs"
+   },
+   "300": {
+    "en": "2026-12-21T18:20:59Z",
+    "id": "e2QwCWMDXDg"
    }
   },
   "vistos": [
-   "v583zxT0Kfs",
-   "f59UaZeTAdE",
    "zCOyte5qQhw",
+   "f59UaZeTAdE",
+   "qBd27RUu-D4",
    "nzVgYBsbrl0",
-   "qBd27RUu-D4"
+   "e2QwCWMDXDg",
+   "v583zxT0Kfs"
   ]
  },
  "rendimiento": {
@@ -1908,6 +1913,17 @@
    "segundos": 564,
    "titulo": "🚀 ACTUALIZA TUS Juegos ORIGINALES de PS5 SIN Subir Firmware | PatchDL 1.00 - 13.60",
    "youtube_largo": "dFLM0ZtEPJU"
+  },
+  "yt:e2QwCWMDXDg": {
+   "actualizado": "2026-12-21T18:21:00Z",
+   "base": 300,
+   "canal": "principal",
+   "estado": "pedido",
+   "intentos": 0,
+   "pedido_en": "2026-12-21T18:21:00Z",
+   "segundos": 416,
+   "titulo": "Recuperé 8,5 GB de un USB de 4 GB Formateado: Cómo Recuperar Archivos Borrados (Fotos y Vídeos)",
+   "youtube_largo": "e2QwCWMDXDg"
   },
   "yt:kC1Z8rCfjIg": {
    "actualizado": "2026-12-18T22:33:00Z",
