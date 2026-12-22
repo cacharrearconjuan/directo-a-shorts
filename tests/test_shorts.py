@@ -4228,6 +4228,8 @@ class TestMejoras22Dic(ConRed):
         with open(os.path.join(trabajo, "_estado", "estado.json"), "w") as f:
             json.dump({"a": 1}, f)
         self.assertEqual(sh("guardar").returncode, 0, )
+        estado_sh = _leer_repo("herramientas", "estado.sh")
+        self.assertIn('GIT_CONFIG_VALUE_0=""', estado_sh)    # (borra la cabecera de actions/checkout: no dos)
         config = open(os.path.join(trabajo, "_estado", ".git", "config")).read()
         self.assertNotIn("SECRETO", config)
         self.assertNotIn("x-access-token", config)
