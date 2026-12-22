@@ -1,6 +1,12 @@
 {
  "avisos_choque": [],
  "avisos_yt": [],
+ "cuota_gemini": {
+  "agotados": [
+   "gemini-3.8-flash"
+  ],
+  "dia_pt": "2026-12-21"
+ },
  "desde": "2026-12-16T15:10:51Z",
  "gustos": {
   "no": [
@@ -41,7 +47,7 @@
   ]
  },
  "ideas_vod": "ytd-RC7-XlRIX98",
- "ideas_vod_principal": "yt:v583zxT0Kfs",
+ "ideas_vod_principal": "yt:e2QwCWMDXDg",
  "latido": {
   "cron": "2026-12-22T03:50:52Z",
   "principal": "2026-12-22T03:50:52Z",
@@ -1891,10 +1897,34 @@
    "youtube_largo": "dFLM0ZtEPJU"
   },
   "yt:e2QwCWMDXDg": {
-   "actualizado": "2026-12-22T04:01:23Z",
+   "actualizado": "2026-12-22T04:05:11Z",
    "base": 310,
    "canal": "principal",
-   "estado": "pedido",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 198.47,
+     "floja": true,
+     "gancho": "Recuperar más gigas de los que tiene el USB",
+     "inicio": 164.44,
+     "n": 311,
+     "nota_juez": 5,
+     "que_pasa": "Anuncia que va a recuperar más de 8,5 GB de un pendrive formateado y se queda eligiendo la carpeta donde guardar los archivos.",
+     "tiktok_comentario": "¿Has perdido alguna vez fotos importantes en un pendrive?",
+     "tiktok_gancho": "Mira cuántos gigas puede esconder un USB que dabas por vacío.",
+     "tipo": "largo",
+     "titulo": "Más de 8,5 GB detectados en un USB de 4 GB formateado",
+     "trozos": [
+      [
+       164.44,
+       198.47
+      ]
+     ],
+     "vista": "Se ve la interfaz de un programa de recuperación de datos en un ordenador, donde se seleccionan y guardan los archivos recuperados en una carpeta."
+    }
+   ],
    "intentos": 0,
    "pedido_en": "2026-12-22T04:01:23Z",
    "segundos": 416,
