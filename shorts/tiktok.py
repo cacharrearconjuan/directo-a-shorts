@@ -15,6 +15,7 @@ import html
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unicodedata
@@ -100,16 +101,21 @@ def para_telegram(ruta, tope_mb=TOPE_MB):
     if os.path.getsize(ruta) <= tope:
         return ruta
     dur = _duracion(ruta) or 120.0
-    salida = os.path.join(tempfile.mkdtemp(prefix="tiktok_"), os.path.basename(ruta))
-    for factor in (0.92, 0.75):                 # margen: la tasa media no es exacta
-        kbps = max(300, int(tope * factor * 8 / dur / 1000) - 128)
-        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", ruta, "-c:v", "libx264",
-                        "-preset", "veryfast", "-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{2 * kbps}k",
-                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", salida],
-                       capture_output=True, timeout=1800, check=True)
-        if os.path.getsize(salida) <= tope:
-            return salida
-    raise RuntimeError(f"el vídeo no baja de {tope_mb} MB")
+    carpeta = tempfile.mkdtemp(prefix="tiktok_")
+    salida = os.path.join(carpeta, os.path.basename(ruta))
+    try:
+        for factor in (0.92, 0.75):                 # margen: la tasa media no es exacta
+            kbps = max(300, int(tope * factor * 8 / dur / 1000) - 128)
+            subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", ruta, "-c:v", "libx264",
+                            "-preset", "veryfast", "-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{2 * kbps}k",
+                            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", salida],
+                           capture_output=True, timeout=1800, check=True)
+            if os.path.getsize(salida) <= tope:
+                return salida
+        raise RuntimeError(f"el vídeo no baja de {tope_mb} MB")
+    except BaseException:                           # (si no sale, la carpeta tiktok_* se borra entera)
+        shutil.rmtree(carpeta, ignore_errors=True)
+        raise
 
 
 def cuando(idea, ahora=None):
@@ -154,11 +160,8 @@ def mandar(archivo, idea, v=None, tope_mb=TOPE_MB, ahora=None):
             mensaje += "\n\n📌 Comentario para fijar:\n<pre>" + html.escape(comentario) + "</pre>"
         return ordenes.mandar(mensaje, html=True)
     finally:
-        if ruta != archivo:
-            try:
-                os.remove(ruta)
-            except OSError:
-                pass
+        if ruta != archivo:                         # (la carpeta tiktok_* entera, no solo el vídeo)
+            shutil.rmtree(os.path.dirname(ruta), ignore_errors=True)
 
 
 def apuntar(idea, ok, maximo=3):
@@ -177,3 +180,6 @@ def apuntar(idea, ok, maximo=3):
     else:
         idea["tiktok"] = "pedido"
         idea["tiktok_reintentar"] = est.iso(est.ahora() + timedelta(minutes=30))
+        if idea["tiktok_fallos"] == 1:              # (avisa ya en el primero, no en silencio hasta el tercero)
+            ordenes.mandar(f"⚠️ No he podido mandarte para TikTok la {idea['n']} «{idea.get('titulo', '')}». "
+                           f"Lo reintento en 30 min.")

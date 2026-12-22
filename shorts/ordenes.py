@@ -385,15 +385,15 @@ def token_ordenes():
 
 
 def _api(metodo, datos=None, timeout=30, token=None):
-    token = token or token_ordenes() or os.environ.get("TELEGRAM_TOKEN", "")
+    token = token or token_ordenes()               # (solo el bot de órdenes: el de moderación no se toca)
     return red.pedir(f"https://api.telegram.org/bot{token}/{metodo}", datos=datos or {}, metodo="POST",
                      timeout=timeout)
 
 
 def mandar(texto, html=False):
     """Manda un mensaje al chat. Con html=True, el texto va en HTML (p. ej. un <pre> que se copia de un toque)."""
-    if not ((token_ordenes() or os.environ.get("TELEGRAM_TOKEN")) and os.environ.get("TELEGRAM_CHAT_ID")):
-        print("[telegram] sin token de Telegram o sin TELEGRAM_CHAT_ID; no se manda:\n" + texto)
+    if not (token_ordenes() and os.environ.get("TELEGRAM_CHAT_ID")):
+        print("[telegram] sin TELEGRAM_ORDENES_TOKEN o sin TELEGRAM_CHAT_ID; no se manda:\n" + texto)
         return False
     ok = True
     for i in range(0, len(texto), 3900):                     # Telegram corta en 4096
@@ -435,22 +435,25 @@ def aviso_fallo(tipo, registro=None):
 def mandar_video(ruta, texto, ligero=True):
     """Manda el Short al chat: por defecto una versión ligera (para verlo en el móvil antes de decidir); con
     ligero=False, el archivo tal cual (para subirlo a TikTok; tiene que caber en los 50 MB de los bots)."""
+    import shutil
     import subprocess
     import tempfile
-    chat, token = os.environ.get("TELEGRAM_CHAT_ID", ""), token_ordenes() or os.environ.get("TELEGRAM_TOKEN", "")
+    chat, token = os.environ.get("TELEGRAM_CHAT_ID", ""), token_ordenes()
     if not (chat and token and os.path.exists(ruta)):
         return False
-    previa = os.path.join(tempfile.mkdtemp(prefix="tg_"), "previa.mp4")
+    carpeta = tempfile.mkdtemp(prefix="tg_") if ligero else ""   # (sin carpeta si va el archivo tal cual)
+    previa = os.path.join(carpeta, "previa.mp4") if ligero else ""
     envio = previa if ligero else ruta
     try:
         if ligero:
             subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", ruta, "-vf", "scale=540:-2",
                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "30", "-c:a", "aac", "-b:a", "96k",
                             "-movflags", "+faststart", previa], capture_output=True, timeout=600, check=True)
-        p = subprocess.run(["curl", "-sS", "-m", "600", "-o", "/dev/null", "-w", "%{http_code}",
+        # (la URL lleva el token: va por la entrada estándar con --config, no en los argumentos del proceso)
+        p = subprocess.run(["curl", "-sS", "-m", "600", "-o", "/dev/null", "-w", "%{http_code}", "--config", "-",
                             "--form-string", f"chat_id={chat}", "--form-string", f"caption={texto[:1000]}",
-                            "--form-string", "supports_streaming=true", "-F", f"video=@{envio};type=video/mp4",
-                            f"https://api.telegram.org/bot{token}/sendVideo"],
+                            "--form-string", "supports_streaming=true", "-F", f"video=@{envio};type=video/mp4"],
+                           input=f'url = "https://api.telegram.org/bot{token}/sendVideo"\n',
                            capture_output=True, text=True, timeout=630)
         ok = p.stdout.strip() == "200"
         if not ok:
@@ -460,10 +463,8 @@ def mandar_video(ruta, texto, ligero=True):
         print(f"[telegram] el vídeo no se pudo preparar ({type(ex).__name__})")
         return False
     finally:
-        try:
-            os.remove(previa)
-        except OSError:
-            pass
+        if carpeta:
+            shutil.rmtree(carpeta, ignore_errors=True)
 
 
 def _administradores(chat):
@@ -504,7 +505,9 @@ def mensajes_nuevos(offset):
         if otro != chat:
             # Para cambiar de canal: «/vincular» en el canal nuevo (con el bot de administrador) y el bot
             # contesta allí mismo con su id, sin dejarlo en los registros públicos.
-            if ((msg.get("text") or "").strip().lower().startswith("/vincular")
+            # Solo con HABILITAR_VINCULAR=1 (si no, el bot no contesta nada a chats ajenos)
+            if (os.environ.get("HABILITAR_VINCULAR") == "1"
+                    and (msg.get("text") or "").strip().lower().startswith("/vincular")
                     and (msg.get("chat") or {}).get("type") in ("group", "supergroup", "channel")):
                 _api("sendMessage", {"chat_id": otro, "text": f"El id de este canal es {otro}\nPonlo en el secreto "
                                      "TELEGRAM_CHAT_ID de directo-a-shorts y los Shorts pasarán a llegar aquí."},

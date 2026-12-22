@@ -136,7 +136,7 @@ def leer_ordenes(conf, ruta_estado):
     ideas que montar y subir (eso necesita ffmpeg y va en otro paso)."""
     e = est.cargar(ruta_estado)
     tg = e.setdefault("telegram", {})
-    if not ((ordenes.token_ordenes() or os.environ.get("TELEGRAM_TOKEN")) and os.environ.get("TELEGRAM_CHAT_ID")):
+    if not (ordenes.token_ordenes() and os.environ.get("TELEGRAM_CHAT_ID")):
         print("[ordenes] sin Telegram configurado")
         salida_github("montar", "no")
         return
@@ -151,6 +151,10 @@ def leer_ordenes(conf, ruta_estado):
         if lat["fallos_ordenes"] == 6:
             ordenes.mandar(f"⚠️ Llevo una hora sin poder leer las órdenes de Telegram ({red.sin_urls(ex)[:120]}). "
                            "Lo sigo intentando; lo que escribas no se pierde.")
+        try:                                        # (un fallo de Telegram no congela los vídeos nuevos ni los reintentos)
+            _videos_largos(e, conf)
+        except Exception as ex2:  # noqa: BLE001
+            print(f"[largos] fallo: {type(ex2).__name__}: {red.sin_urls(ex2)}")
         est.guardar(e, ruta_estado)
         salida_github("montar", "no")
         return
@@ -358,8 +362,14 @@ def _lanzar_largo(e, video, aviso):
     if lanzado is False:
         est.marcar(v, "esperando", motivo="no se pudo lanzar")
         est.reintento_en(v, 30)
+        v["fallos_lanzar"] = int(v.get("fallos_lanzar") or 0) + 1
         print(f"[largos] no pude lanzar {video['id']}: se reintenta en 30 min")
+        if v["fallos_lanzar"] == 2:                 # (una vez, al segundo: no en silencio)
+            ordenes.mandar(f"⚠️ 🔧 GitHub no me deja lanzar el trabajo de «{video.get('titulo') or video['id']}» "
+                           f"(2 intentos). Lo sigo intentando cada 30 min; si corre prisa, pídelo con "
+                           f"/video https://youtu.be/{video['id']}")
         return False
+    v.pop("fallos_lanzar", None)
     est.marcar(v, "pedido", pedido_en=est.iso(est.ahora()))
     if aviso:
         ordenes.mandar(aviso)
@@ -392,6 +402,10 @@ def _videos_largos(e, conf=None):
             ordenes.mandar("⚠️ /video: falta la clave de YouTube del canal principal (YT_REFRESH_TOKEN_PRINCIPAL).")
         return
     lat = e.setdefault("latido", {})
+    try:
+        largos.reenviar_avisos(e)                   # (ideas que Telegram no aceptó en su momento)
+    except Exception as ex:  # noqa: BLE001
+        print(f"[largos] reenviar ideas: {type(ex).__name__}")
     pedido = e.pop("pedido_video", None)
     toca = (est.fecha(lat.get("principal")) or est.ahora() - timedelta(days=1)) < est.ahora() - timedelta(minutes=29)
     esperando = [k for k, v in e["vods"].items() if largos.es_largo(k) and v.get("estado") == "esperando" and est.toca(v)]
@@ -409,7 +423,7 @@ def _videos_largos(e, conf=None):
     if pedido:
         try:
             if ordenes._sin_tildes(pedido).strip().startswith("ultimo"):
-                todos = [x for x in youtube.listar_subidas(token, n=25)   # sin directos ni Shorts (≤ 3 min)
+                todos = [x for x in youtube.listar_subidas(token, n=50)   # sin directos ni Shorts (≤ 3 min)
                          if not x.get("directo") and x["segundos"] > 180 and x["privacidad"] == "public"
                          and x.get("emision", "none") == "none"]
                 elegido = todos[0] if todos else None
@@ -1437,10 +1451,10 @@ def _probar(nombre, f):
         print(f"✅ {nombre}: {res}")
         return True
     except AvisoDiag as e:
-        print(f"⚠️ {nombre}: {str(e)[:300]}")
+        print(f"⚠️ {nombre}: {red.sin_urls(e)[:300]}")
         return True
     except Exception as e:  # el diagnóstico enseña el fallo y sigue
-        print(f"❌ {nombre}: {type(e).__name__}: {str(e)[:300]}")
+        print(f"❌ {nombre}: {type(e).__name__}: {red.sin_urls(e)[:300]}")
         return False
 
 
@@ -1628,7 +1642,7 @@ def diagnostico(conf):
                     por_que = ""
                 raise RuntimeError(f"@{yo.get('username')} no ve el canal de avisos (HTTP {c.status}: {por_que[:120]}); "
                                    "comprueba que sigue de administrador")
-            titulo = ((c.json().get("result") or {}).get("title") or "?") if c.ok else "?"
-            return f"bot @{yo.get('username')} listo para leer órdenes en «{titulo}» (/subir, /no…)"
+            tipo = ((c.json().get("result") or {}).get("type") or "?") if c.ok else "?"   # (no el nombre del grupo privado)
+            return f"bot @{yo.get('username')} listo para leer órdenes en el chat de avisos ({tipo}) (/subir, /no…)"
         _probar("Telegram (órdenes)", bot)
     return ok

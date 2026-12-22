@@ -451,7 +451,9 @@ def _probar_modelos(intentos, contenido, excluir, caidos, enfriar, pregunta, reg
             motivo += ": " + " ".join(r.texto.split())[:160]
         if r.status == 422 and "vision" in r.texto:
             motivo = "la pasarela no tiene ningún modelo con visión activado (no_vision_model)"
-        registro(f"[vision] {nombre} ({modelo}) no sirvió: {motivo}")
+        registro(f"[vision] {nombre} ({modelo}) no sirvió: {red.sin_urls(motivo)}")   # (sin direcciones)
+        if google and r.status == 503:
+            ia.google_enfriar(modelo, 85)           # saturado: ni visión ni texto lo vuelven a pedir en 85 s
         if r.status in PERMANENTES:                 # clave mal, modelo que no existe, sin modelos con visión…
             caidos.add(nombre + "/" + modelo)
             if google and r.status in (401, 403):   # la misma clave de AI Studio: fuera todos los Gemini

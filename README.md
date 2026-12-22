@@ -230,7 +230,8 @@ canal: si cron-job.org lleva más de 90 min sin lanzar rondas, si YouTube rechaz
 en la rama `estado`, y si dos trabajos lo guardan a la vez se mezcla (`herramientas/mezclar.py`). Hace falta un bot
 **propio** para leerlas (`TELEGRAM_ORDENES_TOKEN`), administrador del canal: el de
 `TELEGRAM_TOKEN` es el bot de moderación de la comunidad, que ya lee sus mensajes desde Render, y
-dos programas leyendo con el mismo token se quitan los mensajes. Twitch guarda los directos 7 días;
+dos programas leyendo con el mismo token se quitan los mensajes: este repo ya no lo usa para nada (ni para mandar).
+`/vincular` en un grupo nuevo solo contesta con su id si el trabajo lleva `HABILITAR_VINCULAR=1`. Twitch guarda los directos 7 días;
 después se sacan de su copia en YouTube.
 
 ## El juez (desde el 19-dic)

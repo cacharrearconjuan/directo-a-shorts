@@ -126,8 +126,8 @@ class TestYouTube(ConRed):
         tmp = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
         tmp.write(b"x" * 1000)
         tmp.close()
-        self.rutas["upload/youtube/v3/videos"] = resp(200, b"", {"Location": "https://upload.example/sesion"})
-        self.rutas["upload.example/sesion"] = resp(200, {"id": "abcdefghijk"})
+        self.rutas["upload/youtube/v3/videos"] = resp(200, b"", {"Location": "https://www.googleapis.com/subida/sesion"})
+        self.rutas["googleapis.com/subida/sesion"] = resp(200, {"id": "abcdefghijk"})
         meta = youtube.metadatos("Título", "desc", ["GTA 6"], publicar_en="2026-12-16T20:00:00Z")
         self.assertEqual(meta["status"]["privacyStatus"], "private")
         self.assertEqual(meta["status"]["publishAt"], "2026-12-16T20:00:00Z")
@@ -570,9 +570,9 @@ class FlujoBase(ConRed):
 
         def inicio_subida(url, cab, datos, metodo):
             self.subidas.append(json.loads(datos))
-            return resp(200, b"", {"Location": "https://upload.example/s"})
+            return resp(200, b"", {"Location": "https://www.googleapis.com/subida/s"})
         self.rutas["upload/youtube/v3/videos"] = inicio_subida
-        self.rutas["upload.example/s"] = lambda u, c, d, m: resp(200, {"id": f"vid{len(self.subidas):08d}"})
+        self.rutas["googleapis.com/subida/s"] = lambda u, c, d, m: resp(200, {"id": f"vid{len(self.subidas):08d}"})
 
     def tearDown(self):
         for p in self.parches + [self.p_analisis, self.p_montar, self.p_desnudos]:
@@ -1816,7 +1816,8 @@ class TestTikTok(unittest.TestCase):
             tiktok.apuntar(i, False)
             tiktok.apuntar(i, False)
         self.assertEqual(i["tiktok"], "fallo")
-        self.assertIn("/tiktok 192", avisos[0])
+        self.assertIn("Lo reintento en 30 min", avisos[0])
+        self.assertIn("/tiktok 192", avisos[-1])
         tiktok.apuntar(i, True)
         self.assertEqual(i["tiktok"], "mandado")
         self.assertNotIn("tiktok_fallos", i)
@@ -1943,7 +1944,7 @@ class TestSoloAdministradores(unittest.TestCase):
         self.assertEqual(siguiente, 8)
         avisos = [d for m, d in self.llamadas if m == "sendMessage"]
         self.assertTrue(any("administradores" in d["text"] and d["chat_id"] == "-100" for d in avisos))
-        self.assertTrue(any(d["chat_id"] == "555" for d in avisos))           # /vincular sigue contestando en un grupo
+        self.assertFalse(any(d["chat_id"] == "555" for d in avisos))          # /vincular no contesta sin HABILITAR_VINCULAR
         self.assertFalse(any(d["chat_id"] == "777" for d in avisos))          # por privado, no
 
     def test_si_telegram_no_da_la_lista_no_se_atiende_a_nadie(self):
@@ -2721,7 +2722,7 @@ class TestGeminiOrdenes(unittest.TestCase):
                 mock.patch.object(principal, "_videos_largos", lambda e, conf=None: None), \
                 mock.patch.object(principal.ordenes, "mandar", mandados.append), \
                 mock.patch.object(principal, "salida_github", lambda *a: None), \
-                mock.patch.dict(os.environ, {"TELEGRAM_TOKEN": "t", "TELEGRAM_CHAT_ID": "-100"}):
+                mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "t", "TELEGRAM_CHAT_ID": "-100"}):
             principal.leer_ordenes({}, ruta)
         return est.cargar(ruta), llamadas, mandados
 
@@ -3997,7 +3998,7 @@ class TestAvisoFalloEInstalar(unittest.TestCase):
         self.assertIn('grep -q "packages.microsoft.com"', sh)
         self.assertLess(sh.index("packages.microsoft.com"), sh.index("apt-get update"))
         self.assertNotRegex(sh, r"apt-get update[^\n]*&&")              # (un update con errores no impide instalar)
-        self.assertIn("bgutil-ytdlp-pot-provider", sh)
+        self.assertIn("bgutil-ytdlp-pot-provider==2.0.2", sh)
 
 
 
@@ -4023,6 +4024,321 @@ class TestDiagnosticoSinVods(unittest.TestCase):
         self.assertEqual(len(avisos), 2)
         self.assertTrue(all("sin VODs ahora mismo" in x for x in avisos))
         self.assertFalse(any(x.startswith("❌") for x in impresas))
+
+
+
+# --- Mejoras del 22-dic (seguridad, aislamiento y estabilidad) ---------------------------------
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _leer_repo(*partes):
+    with open(os.path.join(RAIZ, *partes), encoding="utf-8-sig") as f:
+        return f.read()
+
+
+class TestMejoras22Dic(ConRed):
+    def test_vistos_en_orden_y_ventana_de_50(self):
+        from shorts import largos
+        self.assertEqual(largos._apuntar_vistos(["a", "b", "c"], ["b", "d", "d"]), ["a", "c", "b", "d"])
+        self.assertEqual(largos._apuntar_vistos([str(i) for i in range(200)], ["nuevo"])[-1], "nuevo")
+        self.assertEqual(len(largos._apuntar_vistos([str(i) for i in range(200)], ["nuevo"])), 200)
+        pedidas = []
+        e = {"vods": {}, "principal": {"vistos": ["viejo"], "desde": "2026-12-01T00:00:00Z"}}
+        nuevo = {"id": "abcdefghijk", "privacidad": "public", "segundos": 600, "titulo": "Nuevo",
+                 "publicado": "2026-12-21T18:00:00Z", "emision": "none"}
+        with mock.patch.object(youtube, "listar_subidas", lambda t, n=20: pedidas.append(n) or [nuevo]), \
+                mock.patch.object(largos.ordenes, "mandar", lambda *a, **k: True):
+            self.assertEqual([x["id"] for x in largos.nuevos(e, CONF, token="t")], ["abcdefghijk"])
+        self.assertEqual(pedidas, [50])
+        self.assertEqual(e["principal"]["vistos"], ["viejo", "abcdefghijk"])
+
+    def test_fallo_de_telegram_no_congela_los_videos_largos(self):
+        ruta = os.path.join(tempfile.mkdtemp(), "estado.json")
+        est.guardar(est.cargar(ruta), ruta)
+        llamados = []
+
+        def falla(offset):
+            raise RuntimeError("getUpdates falló (502)")
+        with mock.patch.object(principal.ordenes, "mensajes_nuevos", falla), \
+                mock.patch.object(principal, "_videos_largos", lambda e, conf=None: llamados.append(1)), \
+                mock.patch.object(principal.ordenes, "mandar", lambda *a, **k: True), \
+                mock.patch.object(principal, "salida_github", lambda *a: None), \
+                mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "t", "TELEGRAM_CHAT_ID": "-100"}):
+            principal.leer_ordenes({}, ruta)
+        self.assertEqual(llamados, [1])
+
+    def test_lanzar_largo_avisa_al_segundo_fallo(self):
+        e = est.cargar(os.path.join(tempfile.mkdtemp(), "estado.json"))
+        mandados = []
+        video = {"id": "abcdefghijk", "titulo": "Truco", "segundos": 600}
+        with mock.patch.object(principal, "lanzar_directo", lambda *a, **k: False), \
+                mock.patch.object(principal.ordenes, "mandar", lambda t, **k: mandados.append(t) or True):
+            self.assertFalse(principal._lanzar_largo(e, video, "aviso"))
+            self.assertEqual(mandados, [])
+            self.assertFalse(principal._lanzar_largo(e, video, "aviso"))
+            self.assertEqual(len(mandados), 1)
+            self.assertIn("2 intentos", mandados[0])
+            self.assertFalse(principal._lanzar_largo(e, video, "aviso"))
+        self.assertEqual(len(mandados), 1)                 # (una sola vez)
+
+    def test_ideas_que_no_llegaron_se_reenvian(self):
+        from shorts import largos
+        e = {"vods": {largos.PREFIJO + "abcdefghijk": {"titulo": "Truco", "aviso_pendiente": True, "ideas": [
+            {"n": 101, "titulo": "Uno", "trozos": [[10, 40]], "inicio": 10, "fin": 40}]}}}
+        resultados = [False, True]
+        with mock.patch.object(largos.ordenes, "mandar", lambda t, **k: resultados.pop(0)):
+            self.assertFalse(largos.reenviar_avisos(e))
+            self.assertTrue(e["vods"][largos.PREFIJO + "abcdefghijk"]["aviso_pendiente"])
+            self.assertTrue(largos.reenviar_avisos(e))
+        self.assertNotIn("aviso_pendiente", e["vods"][largos.PREFIJO + "abcdefghijk"])
+
+    def test_tiktok_avisa_en_el_primer_fallo(self):
+        from shorts import tiktok
+        idea, mandados = {"n": 7, "titulo": "Truco"}, []
+        with mock.patch.object(tiktok.ordenes, "mandar", lambda t, **k: mandados.append(t) or True):
+            tiktok.apuntar(idea, False)
+            self.assertEqual(len(mandados), 1)
+            self.assertIn("30 min", mandados[0])
+            tiktok.apuntar(idea, False)
+            self.assertEqual(len(mandados), 1)
+            tiktok.apuntar(idea, False)
+        self.assertEqual(len(mandados), 2)
+        self.assertEqual(idea["tiktok"], "fallo")
+
+    def test_telegram_solo_con_el_bot_de_ordenes(self):
+        from shorts import ordenes
+        self.rutas["api.telegram.org"] = resp(200, {"ok": True})
+        with mock.patch.dict(os.environ, {"TELEGRAM_TOKEN": "moderacion", "TELEGRAM_ORDENES_TOKEN": "",
+                                          "TELEGRAM_CHAT_ID": "-100"}):
+            self.assertFalse(ordenes.mandar("hola"))
+            ordenes._api("getMe")
+        self.assertFalse(any("moderacion" in u for _, u, _ in self.peticiones))
+        self.assertNotIn("secrets.TELEGRAM_TOKEN", _leer_repo(".github", "workflows", "shorts.yml"))
+
+    def test_vincular_solo_si_se_habilita(self):
+        from shorts import ordenes
+        llamadas = []
+
+        def api(metodo, datos=None, timeout=30, token=None):
+            llamadas.append((metodo, datos))
+            if metodo == "getUpdates":
+                return resp(200, {"ok": True, "result": [{"update_id": 1, "message": {
+                    "chat": {"id": 555, "type": "supergroup"}, "from": {"id": 2}, "text": "/vincular"}}]})
+            return resp(200, {"ok": True, "result": []})
+        for valor, espera in (("", False), ("1", True)):
+            llamadas.clear()
+            with mock.patch.object(ordenes, "_api", api), mock.patch.dict(os.environ, {
+                    "TELEGRAM_ORDENES_TOKEN": "t", "TELEGRAM_CHAT_ID": "-100", "HABILITAR_VINCULAR": valor}):
+                ordenes.mensajes_nuevos(0)
+            self.assertEqual(any(m == "sendMessage" and d["chat_id"] == "555" for m, d in llamadas), espera)
+
+    def test_workflow_endurecido(self):
+        wf = _leer_repo(".github", "workflows", "shorts.yml")
+        accion = _leer_repo(".github", "actions", "yt-proxy", "action.yml")
+        self.assertEqual(wf.count("uses: ./.github/actions/yt-proxy"), 5)
+        self.assertNotIn("omv-yt-proxy 2>/dev/null | head -1)\n          if [ -z \"$IP\" ]; then echo \"sin proxy", wf)
+        for x in ("::add-mask::$IP", "for i in 1 2 3 4", "sleep 6", ":4416/ping", "YT_POT_URL", "tag:github"):
+            self.assertIn(x, accion)
+        self.assertIn('--momento="$MOMENTO" --solo="$SOLO"', wf)
+        mirar = wf.split("\n  mirar:")[1].split("\n  procesar:")[0]
+        self.assertIn("contents: read", mirar)
+        self.assertNotIn("contents: write", mirar)
+        self.assertNotIn("estado.sh guardar", mirar)
+        proxy = wf.split("\n  proxy:")[1].split("\n  diagnostico:")[0]
+        self.assertLess(proxy.index("packages.microsoft.com"), proxy.index("apt-get install -y -qq ffmpeg"))
+        self.assertIn("sudo apt-get update", proxy)
+
+    def test_sin_urls_tapa_ipv6(self):
+        t = red.sin_urls("fallo desde 2001:db8:85a3::8a2e:370:7334 y addr:fe80:0:0:0:1:2:3:4, a las 01:23:45 en x.py:12:")
+        self.assertNotIn("2001:db8", t)
+        self.assertNotIn("fe80", t)
+        self.assertIn("01:23:45", t)
+        self.assertIn("x.py:12:", t)
+
+    def test_diagnostico_sin_direcciones_ni_nombre_del_grupo(self):
+        impresas = []
+        with mock.patch("builtins.print", lambda *a, **k: impresas.append(" ".join(map(str, a)))):
+            principal._probar("x", lambda: (_ for _ in ()).throw(RuntimeError("falló http://100.64.1.2:8888/a")))
+        self.assertNotIn("100.64.1.2", impresas[0])
+        pruebas = {}
+        with mock.patch.object(principal, "_probar", lambda n, f: pruebas.setdefault(n, f) and True), \
+                mock.patch.dict(os.environ, {"TELEGRAM_CHAT_ID": "-100"}):
+            principal.diagnostico(copy.deepcopy(CONF))
+        self.rutas["getMe"] = resp(200, {"ok": True, "result": {"username": "bot"}})
+        self.rutas["getWebhookInfo"] = resp(200, {"ok": True, "result": {"url": ""}})
+        self.rutas["getChat"] = resp(200, {"ok": True, "result": {"title": "Grupo secreto", "type": "supergroup"}})
+        with mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "t", "TELEGRAM_CHAT_ID": "-100"}):
+            texto = pruebas["Telegram (órdenes)"]()
+        self.assertNotIn("Grupo secreto", texto)
+        self.assertIn("supergroup", texto)
+
+    def test_vision_503_enfria_y_tapa_direcciones(self):
+        from shorts import vision
+        self.rutas["generativelanguage"] = resp(503, "saturado, mira http://100.64.1.2:4416/x")
+        registro = []
+        with mock.patch.object(vision, "PERMITE_GOOGLE", {"g"}), mock.patch.object(vision, "SEPARACION", {}):
+            vision._probar_modelos([("g", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                                     "k", "gemini-x", None)], "hola", set(), set(), 60, False, registro.append)
+        self.assertGreater(ia.GOOGLE["enfria"].get("gemini-x", 0), __import__("time").time() + 80)
+        self.assertFalse(any("100.64.1.2" in x for x in registro))
+
+    def test_texto_503_de_google_enfria_85_s(self):
+        self.rutas["generativelanguage"] = resp(503, {"error": "overloaded"})
+        conf = copy.deepcopy(CONF)
+        conf["ia"]["proveedores"] = [{"nombre": "g", "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+                                      "key_env": "GEMINI_API_KEY", "modelo": "gemini-y", "permitir_google": True}]
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
+            with self.assertRaises(ia.FalloIA):
+                ia.pedir(conf, "s", "c", {})
+        self.assertGreater(ia.GOOGLE["enfria"].get("gemini-y", 0), __import__("time").time() + 80)
+
+    def test_mandar_video_sin_token_en_argv_y_sin_carpeta_de_mas(self):
+        from shorts import ordenes
+        archivo = os.path.join(tempfile.mkdtemp(), "v.mp4")
+        open(archivo, "wb").write(b"x")
+        llamadas = []
+
+        class P:
+            stdout, stderr, returncode = "200", "", 0
+        with mock.patch("subprocess.run", lambda c, **k: llamadas.append((c, k)) or P()), \
+                mock.patch("tempfile.mkdtemp", lambda *a, **k: self.fail("no debía crear carpeta")), \
+                mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "123:SECRETO", "TELEGRAM_CHAT_ID": "-100"}):
+            self.assertTrue(ordenes.mandar_video(archivo, "hola", ligero=False))
+        cmd, k = llamadas[-1]
+        self.assertFalse(any("SECRETO" in x for x in cmd))
+        self.assertIn("--config", cmd)
+        self.assertIn("SECRETO", k["input"])
+
+    def test_estado_sh_sin_token_en_la_config_y_sube_lo_pendiente(self):
+        import subprocess
+        d = tempfile.mkdtemp()
+        remoto = os.path.join(d, "remoto.git")
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "estado", remoto], check=True)
+        trabajo = os.path.join(d, "t")
+        os.makedirs(trabajo)
+        shutil.copytree(os.path.join(RAIZ, "herramientas"), os.path.join(trabajo, "herramientas"))
+        env = dict(os.environ, ESTADO_REMOTO=remoto, GH_TOKEN="ghs_SECRETO123", GIT_AUTHOR_NAME="x",
+                   GIT_COMMITTER_NAME="x", GIT_AUTHOR_EMAIL="x@x", GIT_COMMITTER_EMAIL="x@x")
+
+        def sh(*a):
+            return subprocess.run(["bash", "herramientas/estado.sh", *a], cwd=trabajo, env=env,
+                                  capture_output=True, text=True)
+        self.assertEqual(sh("traer").returncode, 0)
+        with open(os.path.join(trabajo, "_estado", "estado.json"), "w") as f:
+            json.dump({"a": 1}, f)
+        self.assertEqual(sh("guardar").returncode, 0, )
+        config = open(os.path.join(trabajo, "_estado", ".git", "config")).read()
+        self.assertNotIn("SECRETO", config)
+        self.assertNotIn("x-access-token", config)
+        # Un commit local que no llegó a subirse: el siguiente «guardar» lo sube aunque no haya cambios
+        with open(os.path.join(trabajo, "_estado", "estado.json"), "w") as f:
+            json.dump({"a": 2}, f)
+        subprocess.run(["git", "-C", os.path.join(trabajo, "_estado"), "commit", "-qam", "estado"], check=True, env=env)
+        self.assertEqual(sh("guardar").returncode, 0)
+        ultimo = subprocess.run(["git", "--git-dir", remoto, "show", "estado:estado.json"], capture_output=True,
+                                text=True).stdout
+        self.assertEqual(json.loads(ultimo), {"a": 2})
+        shutil.rmtree(d, ignore_errors=True)
+
+    def test_autorizar_principal_por_id_y_portapapeles(self):
+        ps = _leer_repo("herramientas", "autorizar_youtube.ps1")
+        self.assertIn("$canalEsperado = 'UC6efY3r4Oiy0ns4ZEAVw4_A'", ps)
+        self.assertNotIn("-like '*Cacharrear*'", ps)
+        self.assertIn("Set-Clipboard -Value ' '", ps)
+
+    def test_ids_validados(self):
+        from shorts import fuente, largos
+        self.assertTrue(youtube._es_de_google("https://www.googleapis.com/upload/youtube/v3/videos?upload_id=1"))
+        self.assertTrue(youtube._es_de_google("https://youtube.googleapis.com/x"))
+        for mal in ("https://evil.com/x", "http://www.googleapis.com/x", "https://googleapis.com.evil.com/x",
+                    "https://evil.com/?h=.googleapis.com", "https://www.googleapis.com@evil.com/x"):
+            self.assertFalse(youtube._es_de_google(mal), mal)
+        self.assertIsNone(youtube.directo_por_id("t", "abc&part=x"))
+        self.assertIsNone(largos.info_video("t", "../../x"))
+        self.rutas["youtube/v3/videos"] = resp(200, {"items": []})
+        youtube.estadisticas("t", ["abcdefghijk", "x&y=1", "abcdefghij"])
+        self.assertTrue(all("x&y" not in u and "abcdefghij," not in u for _, u, _ in self.peticiones))
+        with self.assertRaises(fuente.FalloFuente):
+            fuente.espejo("--exec=rm", 0.0, tempfile.mkdtemp())
+
+    def test_ytdlp_url_tras_guiones_y_puente_estricto(self):
+        import urllib.error
+        import urllib.request
+        from shorts import fuente
+        cmds = []
+
+        class P:
+            returncode, stdout, stderr = 0, "", ""
+        with mock.patch.object(fuente.shutil, "which", lambda x: "/usr/bin/" + x), \
+                mock.patch.object(fuente.subprocess, "run", lambda c, **k: cmds.append(c) or P()), \
+                mock.patch.dict(os.environ, {"YT_PROXY": "http://100.1.2.3:8888", "YT_POT_URL": ""}):
+            fuente._ytdlp(["-f", "b", "https://www.youtube.com/watch?v=abcdefghijk"], timeout=10)
+        self.assertEqual(cmds[0][-2:], ["--", "https://www.youtube.com/watch?v=abcdefghijk"])
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with fuente._puente_pot("http://127.0.0.1:9", {}) as local:
+            with self.assertRaises(urllib.error.HTTPError) as c1:
+                op.open(local + "/otra_cosa", timeout=10)
+            import http.client
+            con = http.client.HTTPConnection("127.0.0.1", int(local.rsplit(":", 1)[1]), timeout=10)
+            con.putrequest("POST", "/get_pot")
+            con.putheader("Content-Length", str(1024 * 1024 + 1))   # (anuncia más de 1 MB: ni lo lee)
+            con.endheaders()
+            codigo = con.getresponse().status
+            con.close()
+        self.assertEqual((c1.exception.code, codigo), (404, 413))
+
+    def test_twitch_ids_solo_cifras_ascii(self):
+        import re as _re
+        fuente_tw = _leer_repo("shorts", "twitch.py")
+        self.assertNotIn(".isdigit()", fuente_tw)
+        self.assertIsNone(_re.fullmatch(r"[0-9]+", "١٢٣"))
+        with self.assertRaises(twitch.FalloTwitch):
+            twitch.urls_hls("١٢٣")
+
+    def test_subtitulos_sin_espera_tras_el_ultimo_intento(self):
+        from shorts import fuente, largos
+        dormidos = []
+        with mock.patch.object(fuente, "_ytdlp", lambda *a, **k: None), mock.patch("time.sleep", dormidos.append):
+            self.assertEqual(largos.subtitulos_del_video("abcdefghijk", tempfile.mkdtemp(), lambda *a: None,
+                                                         intentos=2), [])
+        self.assertEqual(dormidos, [30])
+
+    def test_tiktok_borra_su_carpeta(self):
+        from shorts import tiktok
+        grande = os.path.join(tempfile.mkdtemp(), "v.mp4")
+        open(grande, "wb").write(b"x" * 3000)
+        creadas = []
+        real = tempfile.mkdtemp
+
+        def mk(*a, **k):
+            creadas.append(real(*a, **k))
+            return creadas[-1]
+
+        def ffmpeg(c, **k):
+            open(c[-1], "wb").write(b"y" * 5000)        # (no baja del tope)
+        with mock.patch.object(tiktok.tempfile, "mkdtemp", mk), mock.patch.object(tiktok.subprocess, "run", ffmpeg), \
+                mock.patch.object(tiktok, "_duracion", lambda r: 10.0):
+            with self.assertRaises(RuntimeError):
+                tiktok.para_telegram(grande, tope_mb=1 / 1024)
+        self.assertFalse(os.path.exists(creadas[0]))
+
+    def test_volumen_borra_su_carpeta(self):
+        from shorts import senales
+        creadas = []
+        real = tempfile.mkdtemp
+
+        def mk(*a, **k):
+            creadas.append(real(*a, **k))
+            return creadas[-1]
+
+        class Lista:
+            def escribir(self, *a):
+                raise RuntimeError("roto")
+        with mock.patch.object(senales.tempfile, "mkdtemp", mk), mock.patch.object(senales.hls, "cargar", lambda u: Lista()):
+            with self.assertRaises(RuntimeError):
+                senales.volumen("u", 100, lambda *a: None)
+        self.assertFalse(os.path.exists(creadas[0]))
 
 
 if __name__ == "__main__":

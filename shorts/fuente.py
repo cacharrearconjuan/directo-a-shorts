@@ -98,14 +98,37 @@ def _puente_pot(destino, stats=None):
             self.end_headers()
             self.wfile.write(datos)
 
+        def _ruta_valida(self):
+            if self.path.split("?")[0] in ("/ping", "/get_pot"):
+                return True
+            self.send_response(404)                 # (solo lo que usa el plugin)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return False
+
         def do_GET(self):
+            if not self._ruta_valida():
+                return
             if self.path.startswith("/ping"):           # (el plugin cargó y llegó al puente)
                 with candado:
                     stats["pings"] += 1
             self._reenviar()
 
         def do_POST(self):
-            cuerpo = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if not self._ruta_valida():
+                return
+            try:
+                largo = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                largo = -1
+            if not 0 <= largo <= 1024 * 1024:       # (como mucho 1 MB)
+                self.close_connection = True
+                self.send_response(413)
+                self.send_header("Connection", "close")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            cuerpo = self.rfile.read(largo)
             try:
                 datos = json.loads(cuerpo or b"null")
             except ValueError:
@@ -156,7 +179,10 @@ def _ytdlp(args, timeout, stats_pot=None):
         with _puente_pot(pot_url(), stats_pot) as pot_local:
             if pot_local:
                 cmd += ["--extractor-args", f"youtubepot-bgutilhttp:base_url={pot_local}"]
-            p = subprocess.run(cmd + list(args), capture_output=True, text=True, timeout=timeout)
+            args = list(args)
+            if args and args[-1].startswith("https://"):   # (la dirección, tras «--»: nunca se lee como opción)
+                args = args[:-1] + ["--", args[-1]]
+            p = subprocess.run(cmd + args, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise FalloFuente("tiempo agotado en yt-dlp") from None
     if p.returncode:
@@ -220,6 +246,8 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
     """Baja de YouTube (entero o el tramo [desde, hasta) en tiempo de Twitch) y devuelve la lista local.
     `respaldo`: clientes de YouTube que probar si el normal no deja porque YouTube limita la conexión de casa
     («no eres un bot»; el 19-dic «mweb» aún bajaba, en 360p). Solo para mirar, no para el Short que se sube."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", str(yt_id or "")):
+        raise FalloFuente("eso no es un id de vídeo de YouTube")
     os.makedirs(carpeta, exist_ok=True)
     alto = alto or (1080 if desde is not None else 720)
     formato = (f"bv*[height<={alto}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={alto}]+ba/b[height<={alto}]/bv*+ba/b")

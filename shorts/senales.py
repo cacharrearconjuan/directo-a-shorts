@@ -378,55 +378,57 @@ def volumen(url, duracion, registro=print):
         return datos
     carpeta = tempfile.mkdtemp(prefix="audio_")
     ruta = os.path.join(carpeta, "audio.m3u8")
-    while inicio < duracion - 1 and intentos < 3:
-        try:
-            base = lista.escribir(inicio, duracion + 60, ruta)
-        except hls.FalloHLS as e:
-            registro(f"[analisis] audio: {e}")
-            break
-        cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", *hls.ENTRADA, "-i", ruta,
-               "-vn", "-af", "aresample=16000,asetnsamples=n=16000:p=0,astats=metadata=1:reset=1,"
-               "ametadata=mode=print:file=-", "-f", "null", "-"]
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=1,
-                             universal_newlines=True, encoding="utf-8", errors="replace")
-        cola = queue.Queue()
-        threading.Thread(target=lambda: ([cola.put(x) for x in p.stdout], cola.put(None)), daemon=True).start()
-        actual, valores, ok = None, {}, False
-        try:
-            while True:
-                try:
-                    linea = cola.get(timeout=VIGILANTE)
-                except queue.Empty:
-                    raise FalloAnalisis("audio sin datos")
-                if linea is None:
-                    break
-                m = RE_META.search(linea)
-                if not m:
-                    continue
-                if m.group(1) is not None:
-                    actual, valores = int(round(base + float(m.group(1)))), {}
-                elif actual is not None:
+    try:                                            # (la carpeta temporal se borra pase lo que pase)
+        while inicio < duracion - 1 and intentos < 3:
+            try:
+                base = lista.escribir(inicio, duracion + 60, ruta)
+            except hls.FalloHLS as e:
+                registro(f"[analisis] audio: {e}")
+                break
+            cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", *hls.ENTRADA, "-i", ruta,
+                   "-vn", "-af", "aresample=16000,asetnsamples=n=16000:p=0,astats=metadata=1:reset=1,"
+                   "ametadata=mode=print:file=-", "-f", "null", "-"]
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=1,
+                                 universal_newlines=True, encoding="utf-8", errors="replace")
+            cola = queue.Queue()
+            threading.Thread(target=lambda: ([cola.put(x) for x in p.stdout], cola.put(None)), daemon=True).start()
+            actual, valores, ok = None, {}, False
+            try:
+                while True:
                     try:
-                        v = float(m.group(3))
-                    except ValueError:
-                        v = -120.0
-                    valores[m.group(2)] = max(-120.0, v) if math.isfinite(v) else -120.0
-                    if len(valores) == 2:          # llegan en cualquier orden
-                        datos[actual] = (round(valores["RMS_level"], 1), round(valores["Peak_level"], 1))
-            p.wait(timeout=60)
-            ok = p.returncode == 0
-        except FalloAnalisis as e:
-            registro(f"[analisis] audio: {e}")
-        finally:
-            if p.poll() is None:
-                p.kill()
-                p.wait(timeout=30)
-        if ok:
-            break
-        intentos += 1
-        inicio = float(max(datos) + 1) if datos else inicio
-        registro(f"[analisis] audio: reintento desde {inicio:.0f} s")
-    shutil.rmtree(carpeta, ignore_errors=True)
+                        linea = cola.get(timeout=VIGILANTE)
+                    except queue.Empty:
+                        raise FalloAnalisis("audio sin datos")
+                    if linea is None:
+                        break
+                    m = RE_META.search(linea)
+                    if not m:
+                        continue
+                    if m.group(1) is not None:
+                        actual, valores = int(round(base + float(m.group(1)))), {}
+                    elif actual is not None:
+                        try:
+                            v = float(m.group(3))
+                        except ValueError:
+                            v = -120.0
+                        valores[m.group(2)] = max(-120.0, v) if math.isfinite(v) else -120.0
+                        if len(valores) == 2:          # llegan en cualquier orden
+                            datos[actual] = (round(valores["RMS_level"], 1), round(valores["Peak_level"], 1))
+                p.wait(timeout=60)
+                ok = p.returncode == 0
+            except FalloAnalisis as e:
+                registro(f"[analisis] audio: {e}")
+            finally:
+                if p.poll() is None:
+                    p.kill()
+                    p.wait(timeout=30)
+            if ok:
+                break
+            intentos += 1
+            inicio = float(max(datos) + 1) if datos else inicio
+            registro(f"[analisis] audio: reintento desde {inicio:.0f} s")
+    finally:
+        shutil.rmtree(carpeta, ignore_errors=True)
     return datos
 
 

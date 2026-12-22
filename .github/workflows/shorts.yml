@@ -60,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
-      contents: write
+      contents: read                      # (cada 10 min: solo lee; lo de «ideas» lo apunta el trabajo «procesar»)
     outputs:
       vod: ${{ steps.mirar.outputs.vod }}
     steps:
@@ -74,11 +74,6 @@ jobs:
         env:
           FORZAR: ${{ inputs.modo == 'ideas' && inputs.vod || '' }}
         run: python3 -m shorts mirar --estado _estado/estado.json --vod="$FORZAR"
-      - name: Guardar el estado (solo si se fuerza un directo con «ideas»)
-        if: inputs.modo == 'ideas'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash herramientas/estado.sh guardar
 
   procesar:
     needs: mirar
@@ -106,6 +101,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh traer
+      - name: Volver a empezar el directo forzado con «ideas» (se guarda con el intento)
+        if: inputs.modo == 'ideas'
+        run: python3 -m shorts mirar --estado _estado/estado.json --vod="$VOD"
       - name: Contar el intento
         id: marcar
         run: python3 -m shorts marcar --vod="$VOD" --estado _estado/estado.json
@@ -122,40 +120,15 @@ jobs:
         if: steps.marcar.outputs.seguir == 'si'
         timeout-minutes: 20
         run: bash herramientas/instalar.sh
-      - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte)
+      - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte; si no responde, se usa Twitch)
         id: tsproxy
         if: steps.marcar.outputs.seguir == 'si'
         continue-on-error: true
-        timeout-minutes: 4
-        uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade  # v3.3.0
+        timeout-minutes: 6
+        uses: ./.github/actions/yt-proxy
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: tag:github
-      - name: Dirección del proxy y prueba de que responde (si no, se usa Twitch)
-        if: steps.marcar.outputs.seguir == 'si' && steps.tsproxy.outcome == 'success'
-        run: |
-          IP=$(tailscale ip -4 omv-yt-proxy 2>/dev/null | head -1)
-          if [ -z "$IP" ]; then echo "sin proxy (no aparece en la tailnet)"; exit 0; fi
-          echo "::add-mask::$IP"
-          if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
-            echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
-            # PO tokens (bgutil-ytdlp-pot-provider, contenedor yt-proxy-pot): si no está, se sigue sin ellos
-            POT=""
-            for j in 1 2; do
-              if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$IP:4416/ping")" = "200" ]; then
-                POT=1; break
-              fi
-              [ "$j" = 2 ] || sleep 3
-            done
-            if [ -n "$POT" ]; then
-              echo "YT_POT_URL=http://$IP:4416" >> "$GITHUB_ENV"; echo "pot-provider listo"
-            else
-              echo "pot-provider no responde (sigo sin PO token)"
-            fi
-          else
-            echo "el proxy no responde"
-          fi
       - name: Procesar el directo
         if: steps.marcar.outputs.seguir == 'si'
         timeout-minutes: 220
@@ -169,7 +142,6 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
         run: python -m shorts procesar --vod="$VOD" --estado _estado/estado.json --trabajo trabajo
@@ -185,7 +157,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
       - name: Salir de la tailnet (el nodo efímero no se queda esperando a caducar)
-        if: always() && steps.tsproxy.outcome == 'success'
+        if: always() && steps.tsproxy.outcome != 'skipped'
         run: sudo tailscale logout || true
 
   # Órdenes de Juan por Telegram (/subir, /no, /titulo…), después de cada ronda.
@@ -203,7 +175,6 @@ jobs:
     env:
       PYTHONUNBUFFERED: "1"
       SHORTS_CACHE: _cache
-      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
       RONDA_DE: ${{ github.event_name == 'schedule' && 'schedule' || inputs.modo }}
@@ -244,40 +215,15 @@ jobs:
         if: steps.leer.outputs.montar == 'si' || steps.leer.outputs.procesar != ''
         timeout-minutes: 20
         run: bash herramientas/instalar.sh
-      - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte)
+      - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte; si no responde, se usa Twitch)
         id: tsproxy
         if: (steps.leer.outputs.montar == 'si' || steps.leer.outputs.procesar != '')
         continue-on-error: true
-        timeout-minutes: 4
-        uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade  # v3.3.0
+        timeout-minutes: 6
+        uses: ./.github/actions/yt-proxy
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: tag:github
-      - name: Dirección del proxy y prueba de que responde (si no, se usa Twitch)
-        if: (steps.leer.outputs.montar == 'si' || steps.leer.outputs.procesar != '') && steps.tsproxy.outcome == 'success'
-        run: |
-          IP=$(tailscale ip -4 omv-yt-proxy 2>/dev/null | head -1)
-          if [ -z "$IP" ]; then echo "sin proxy (no aparece en la tailnet)"; exit 0; fi
-          echo "::add-mask::$IP"
-          if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
-            echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
-            # PO tokens (bgutil-ytdlp-pot-provider, contenedor yt-proxy-pot): si no está, se sigue sin ellos
-            POT=""
-            for j in 1 2; do
-              if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$IP:4416/ping")" = "200" ]; then
-                POT=1; break
-              fi
-              [ "$j" = 2 ] || sleep 3
-            done
-            if [ -n "$POT" ]; then
-              echo "YT_POT_URL=http://$IP:4416" >> "$GITHUB_ENV"; echo "pot-provider listo"
-            else
-              echo "pot-provider no responde (sigo sin PO token)"
-            fi
-          else
-            echo "el proxy no responde"
-          fi
       - name: Sacar ideas del directo pedido (/directo)
         if: steps.leer.outputs.procesar != ''
         timeout-minutes: 120
@@ -321,7 +267,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
       - name: Salir de la tailnet (el nodo efímero no se queda esperando a caducar)
-        if: always() && steps.tsproxy.outcome == 'success'
+        if: always() && steps.tsproxy.outcome != 'skipped'
         run: sudo tailscale logout || true
 
   # /directo N: ideas de un directo concreto, aparte de las rondas (las órdenes no esperan).
@@ -355,39 +301,14 @@ jobs:
         id: instalar
         timeout-minutes: 20
         run: bash herramientas/instalar.sh
-      - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte)
+      - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte; si no responde, se usa Twitch)
         id: tsproxy
         continue-on-error: true
-        timeout-minutes: 4
-        uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade  # v3.3.0
+        timeout-minutes: 6
+        uses: ./.github/actions/yt-proxy
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: tag:github
-      - name: Dirección del proxy y prueba de que responde (si no, se usa Twitch)
-        if: steps.tsproxy.outcome == 'success'
-        run: |
-          IP=$(tailscale ip -4 omv-yt-proxy 2>/dev/null | head -1)
-          if [ -z "$IP" ]; then echo "sin proxy (no aparece en la tailnet)"; exit 0; fi
-          echo "::add-mask::$IP"
-          if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
-            echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
-            # PO tokens (bgutil-ytdlp-pot-provider, contenedor yt-proxy-pot): si no está, se sigue sin ellos
-            POT=""
-            for j in 1 2; do
-              if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$IP:4416/ping")" = "200" ]; then
-                POT=1; break
-              fi
-              [ "$j" = 2 ] || sleep 3
-            done
-            if [ -n "$POT" ]; then
-              echo "YT_POT_URL=http://$IP:4416" >> "$GITHUB_ENV"; echo "pot-provider listo"
-            else
-              echo "pot-provider no responde (sigo sin PO token)"
-            fi
-          else
-            echo "el proxy no responde"
-          fi
       - name: Preparar el directo (sin perder sus ideas de antes)
         run: python3 -m shorts preparar --vod="$VOD" --estado _estado/estado.json
       - name: Sacar ideas del directo pedido
@@ -402,14 +323,12 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
         run: python -m shorts procesar --vod="$VOD" --estado _estado/estado.json --trabajo trabajo
       - name: Si falla, avisar por Telegram
         if: failure()
         env:
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
           INSTALAR: ${{ steps.instalar.outcome }}
@@ -426,7 +345,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
       - name: Salir de la tailnet (el nodo efímero no se queda esperando a caducar)
-        if: always() && steps.tsproxy.outcome == 'success'
+        if: always() && steps.tsproxy.outcome != 'skipped'
         run: sudo tailscale logout || true
 
   # Vídeo largo nuevo de Cacharrear con Juan (o /video): ideas de Shorts, aparte de las rondas.
@@ -465,39 +384,14 @@ jobs:
         id: instalar
         timeout-minutes: 20
         run: bash herramientas/instalar.sh
-      - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte)
+      - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte; si no responde, se usa Twitch)
         id: tsproxy
         continue-on-error: true
-        timeout-minutes: 4
-        uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade  # v3.3.0
+        timeout-minutes: 6
+        uses: ./.github/actions/yt-proxy
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: tag:github
-      - name: Dirección del proxy y prueba de que responde (si no, se usa Twitch)
-        if: steps.tsproxy.outcome == 'success'
-        run: |
-          IP=$(tailscale ip -4 omv-yt-proxy 2>/dev/null | head -1)
-          if [ -z "$IP" ]; then echo "sin proxy (no aparece en la tailnet)"; exit 0; fi
-          echo "::add-mask::$IP"
-          if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
-            echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
-            # PO tokens (bgutil-ytdlp-pot-provider, contenedor yt-proxy-pot): si no está, se sigue sin ellos
-            POT=""
-            for j in 1 2; do
-              if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$IP:4416/ping")" = "200" ]; then
-                POT=1; break
-              fi
-              [ "$j" = 2 ] || sleep 3
-            done
-            if [ -n "$POT" ]; then
-              echo "YT_POT_URL=http://$IP:4416" >> "$GITHUB_ENV"; echo "pot-provider listo"
-            else
-              echo "pot-provider no responde (sigo sin PO token)"
-            fi
-          else
-            echo "el proxy no responde"
-          fi
       - name: Sacar ideas del vídeo largo
         timeout-minutes: 120
         env:
@@ -511,14 +405,12 @@ jobs:
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
         run: python -m shorts largo --vod="$VOD" --base="$BASE" --estado _estado/estado.json --trabajo trabajo
       - name: Si falla, avisar por Telegram
         if: failure()
         env:
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
           INSTALAR: ${{ steps.instalar.outcome }}
@@ -535,7 +427,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
       - name: Salir de la tailnet (el nodo efímero no se queda esperando a caducar)
-        if: always() && steps.tsproxy.outcome == 'success'
+        if: always() && steps.tsproxy.outcome != 'skipped'
         run: sudo tailscale logout || true
 
   # Lote a mano: los N vídeos largos más vistos de un año (vod=top7-2026) → un trabajo «largo» por vídeo.
@@ -547,7 +439,6 @@ jobs:
       contents: write                     # (ya no lanza trabajos: solo apunta la cola del lote)
     env:
       PYTHONUNBUFFERED: "1"
-      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
     steps:
@@ -577,7 +468,6 @@ jobs:
     timeout-minutes: 10
     env:
       PYTHONUNBUFFERED: "1"
-      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
     steps:
@@ -616,39 +506,14 @@ jobs:
       - name: Instalar ffmpeg, tesseract y librerías
         timeout-minutes: 20
         run: bash herramientas/instalar.sh
-      - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte)
+      - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte; si no responde, se usa Twitch)
         id: tsproxy
         continue-on-error: true
-        timeout-minutes: 4
-        uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade  # v3.3.0
+        timeout-minutes: 6
+        uses: ./.github/actions/yt-proxy
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: tag:github
-      - name: Dirección del proxy y prueba de que responde (si no, se usa Twitch)
-        if: steps.tsproxy.outcome == 'success'
-        run: |
-          IP=$(tailscale ip -4 omv-yt-proxy 2>/dev/null | head -1)
-          if [ -z "$IP" ]; then echo "sin proxy (no aparece en la tailnet)"; exit 0; fi
-          echo "::add-mask::$IP"
-          if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
-            echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
-            # PO tokens (bgutil-ytdlp-pot-provider, contenedor yt-proxy-pot): si no está, se sigue sin ellos
-            POT=""
-            for j in 1 2; do
-              if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$IP:4416/ping")" = "200" ]; then
-                POT=1; break
-              fi
-              [ "$j" = 2 ] || sleep 3
-            done
-            if [ -n "$POT" ]; then
-              echo "YT_POT_URL=http://$IP:4416" >> "$GITHUB_ENV"; echo "pot-provider listo"
-            else
-              echo "pot-provider no responde (sigo sin PO token)"
-            fi
-          else
-            echo "el proxy no responde"
-          fi
       - name: Prueba (no toca el estado; solo publica en privado si se pide)
         timeout-minutes: 220
         env:
@@ -665,7 +530,7 @@ jobs:
           EXTRA=""
           if [ "$PRIVADO" = "true" ]; then EXTRA="--privado"; fi
           if [ "$PUBLICO" = "true" ]; then EXTRA="--publico"; fi
-          python -m shorts prueba --vod="$VOD" --momento "$MOMENTO" --solo "$SOLO" --trabajo trabajo $EXTRA
+          python -m shorts prueba --vod="$VOD" --momento="$MOMENTO" --solo="$SOLO" --trabajo trabajo $EXTRA
       - name: "Shorts de la prueba (artefacto de 1 día, el repositorio es público)"
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
@@ -675,7 +540,7 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
       - name: Salir de la tailnet (el nodo efímero no se queda esperando a caducar)
-        if: always() && steps.tsproxy.outcome == 'success'
+        if: always() && steps.tsproxy.outcome != 'skipped'
         run: sudo tailscale logout || true
 
   # Prueba del proxy solo-YouTube del OMV (tailnet aparte): una web cualquiera debe dar 403 y YouTube
@@ -716,8 +581,13 @@ jobs:
         env:
           P: ${{ steps.proxy.outputs.url }}
         run: |
+          # (como herramientas/instalar.sh: fuera el repositorio de Microsoft, que tumba «apt-get update»)
+          for f in /etc/apt/sources.list.d/*; do
+            if [ -f "$f" ] && grep -q "packages.microsoft.com" "$f"; then sudo rm -f "$f"; fi
+          done
+          sudo apt-get update -qq || echo "apt-get update con errores; pruebo a instalar igual"
           sudo apt-get install -y -qq ffmpeg >/dev/null
-          pip install -q -U "yt-dlp[default,curl-cffi]" bgutil-ytdlp-pot-provider
+          pip install -q -U "yt-dlp[default,curl-cffi]" "bgutil-ytdlp-pot-provider==2.0.2"
           URL="https://www.youtube.com/@DirectoconJuan/videos"
           yt-dlp --proxy "$P" --js-runtimes node --playlist-items 1 -f "bv*[height<=360]+ba/b[height<=360]" \
                  --download-sections "*00:10:00-00:10:10" -o "trozo.%(ext)s" "$URL" 2>&1 \
@@ -788,7 +658,6 @@ jobs:
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
         run: python -m shorts diagnostico

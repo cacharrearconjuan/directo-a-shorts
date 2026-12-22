@@ -153,8 +153,25 @@ def _ficha(v):
                        and st.get("privacyStatus") == "public"}
 
 
+def es_id(video_id):
+    """¿Un id de vídeo de YouTube (11 caracteres de [A-Za-z0-9_-])?"""
+    return bool(re.fullmatch(r"[A-Za-z0-9_-]{11}", str(video_id or "")))
+
+
+def _es_de_google(url):
+    import urllib.parse
+    try:
+        p = urllib.parse.urlsplit(str(url or ""))
+    except ValueError:
+        return False
+    host = (p.hostname or "").lower()
+    return p.scheme == "https" and (host == "www.googleapis.com" or host.endswith(".googleapis.com"))
+
+
 def directo_por_id(acceso, video_id):
     """Ficha de un vídeo (1 unidad de cuota), o None si no existe o no se ve."""
+    if not es_id(video_id):
+        return None
     r = red.pedir(f"{API}/videos?part=snippet,status,contentDetails,liveStreamingDetails&id={video_id}",
                   cabeceras={"Authorization": "Bearer " + acceso}, timeout=30)
     if not r.ok:
@@ -359,7 +376,8 @@ def subir(acceso, ruta, meta, timeout=600):
                                      "X-Upload-Content-Length": str(tam)},
                   datos=meta, metodo="POST", timeout=60)
     destino = r.cabecera("Location")
-    if not r.ok or not destino.startswith("https://"):
+    # (el token solo viaja a Google: https y un servidor *.googleapis.com)
+    if not r.ok or not _es_de_google(destino):
         raise FalloYouTube(f"no se pudo empezar la subida ({_motivo(r)})")
     with open(ruta, "rb") as f:
         datos = f.read()
@@ -450,6 +468,7 @@ def estadisticas(acceso, ids):
     """[{id, titulo, visitas, publico, publicado}] de esos vídeos (1 unidad de cuota por cada 50). Solo lectura
     (youtube.readonly): para que el juez aprenda qué Shorts funcionan de verdad."""
     out = []
+    ids = [i for i in ids if es_id(i)]               # (nada raro en la dirección)
     for k in range(0, len(ids), 50):
         r = red.pedir(f"{API}/videos?part=snippet,status,statistics&id={','.join(ids[k:k + 50])}",
                       cabeceras={"Authorization": "Bearer " + acceso}, timeout=30)

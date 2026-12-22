@@ -349,6 +349,8 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
                 # Segundo 429 del minuto: un modelo de 500 al día no se da por gastado por una ráfaga;
                 # se aparta 60-90 s (también para la visión) y luego vuelve
                 google_enfriar(p["modelo"])
+            elif google and str(e) == "HTTP 503":
+                google_enfriar(p["modelo"], 85)         # saturado: ni texto ni visión lo vuelven a pedir en 85 s
             if clave_mal or (red_caida and (p.get("pasarela") or fallos[nombre] >= 2)) or sin_remedio:
                 ctx["caidos"].add(nombre)
                 if p.get("pasarela") and (red_caida or clave_mal):      # misma LXC y misma clave

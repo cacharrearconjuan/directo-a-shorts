@@ -4,7 +4,14 @@
 #   bash herramientas/estado.sh traer
 #   bash herramientas/estado.sh guardar
 set -euo pipefail
-REMOTO="${ESTADO_REMOTO:-https://x-access-token:${GH_TOKEN:-}@github.com/${GITHUB_REPOSITORY:-}.git}"   # (ESTADO_REMOTO: solo para pruebas)
+REMOTO="${ESTADO_REMOTO:-https://github.com/${GITHUB_REPOSITORY:-}.git}"   # (ESTADO_REMOTO: solo para pruebas)
+# El token va en una cabecera solo por variables de entorno de esta orden: ni en la dirección del remoto, ni en
+# _estado/.git/config, ni en los argumentos de los procesos.
+if [ -n "${GH_TOKEN:-}" ]; then
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+  GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+  export GIT_CONFIG_VALUE_0
+fi
 # Que git nunca se quede colgado 5 minutos (pasó 3 veces el 18-dic): corta si va a menos de 1 kB/s
 # durante 20 s, y cada orden tiene además su propio tope.
 export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=20 GIT_TERMINAL_PROMPT=0
@@ -56,10 +63,12 @@ guardar() {
   git add estado.json
   # El análisis (con los subtítulos del juego) va a la caché de Actions, no a esta rama pública.
   git rm -r -q --cached --ignore-unmatch analisis >/dev/null
-  if git rev-parse -q --verify HEAD >/dev/null; then
-    git diff --cached --quiet && exit 0
+  # Sin cambios nuevos: nada que hacer… salvo que quedara un commit sin subir (un guardado anterior que falló)
+  if git rev-parse -q --verify HEAD >/dev/null && git diff --cached --quiet; then
+    [ "$(git rev-parse HEAD)" = "$(git rev-parse -q --verify origin/estado 2>/dev/null || true)" ] && exit 0
+  else
+    git commit -q -m "estado"
   fi
-  git commit -q -m "estado"
   for i in $(seq 1 12); do
     if salida=$(timeout 90 git push -q origin HEAD:estado 2>&1); then
       cp estado.json .base.json

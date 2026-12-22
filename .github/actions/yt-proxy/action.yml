@@ -1,0 +1,43 @@
+name: "Proxy solo-YouTube de casa"
+description: >-
+  Entra en la tailnet aparte (tag:github), busca omv-yt-proxy, tapa su IP en el registro, prueba el proxy
+  (puerto 8888, 4 intentos) y, si responde, deja YT_PROXY y, si también responde el servidor de PO tokens
+  (puerto 4416), YT_POT_URL. Si el proxy no responde, no deja nada (lo de YouTube espera o va por Twitch).
+inputs:
+  oauth-client-id:
+    description: "TS_OAUTH_CLIENT_ID"
+    required: true
+  oauth-secret:
+    description: "TS_OAUTH_SECRET"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Entrar en la tailnet aparte
+      uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade  # v3.3.0
+      with:
+        oauth-client-id: ${{ inputs.oauth-client-id }}
+        oauth-secret: ${{ inputs.oauth-secret }}
+        tags: tag:github
+    - name: Dirección del proxy y prueba de que responde
+      shell: bash
+      run: |
+        IP=$(tailscale ip -4 omv-yt-proxy 2>/dev/null | head -1)
+        if [ -z "$IP" ]; then echo "sin proxy (no aparece en la tailnet)"; exit 0; fi
+        echo "::add-mask::$IP"
+        # (el túnel recién abierto a veces tarda: 4 intentos, 6 s entre ellos)
+        for i in 1 2 3 4; do
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
+            echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
+            # PO tokens (bgutil-ytdlp-pot-provider, contenedor yt-proxy-pot): si no está, se sigue sin ellos
+            for j in 1 2; do
+              if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$IP:4416/ping")" = "200" ]; then
+                echo "YT_POT_URL=http://$IP:4416" >> "$GITHUB_ENV"; echo "pot-provider listo"; exit 0
+              fi
+              [ "$j" = 2 ] || sleep 3
+            done
+            echo "pot-provider no responde (sigo sin PO token)"; exit 0
+          fi
+          [ "$i" = 4 ] || sleep 6
+        done
+        echo "el proxy no responde"

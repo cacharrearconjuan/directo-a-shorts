@@ -71,7 +71,7 @@ def canal(login, n=10):
     vods = []
     for e in (d.get("videos") or {}).get("edges") or []:
         nodo = e.get("node") or {}
-        if not str(nodo.get("id") or "").isdigit():
+        if not re.fullmatch(r"[0-9]+", str(nodo.get("id") or "")):
             continue
         vods.append({"id": str(nodo["id"]), "titulo": str(nodo.get("title") or "").strip(),
                      "segundos": int(nodo.get("lengthSeconds") or 0),
@@ -84,7 +84,7 @@ def canal(login, n=10):
 
 def vod(vod_id):
     """Datos de un VOD concreto (para las pruebas con uno que ya no está entre los últimos)."""
-    if not str(vod_id).isdigit():
+    if not re.fullmatch(r"[0-9]+", str(vod_id or "")):
         raise FalloTwitch("id de VOD no válido")
     q = 'query { video(id:"%s") { id title lengthSeconds createdAt game { name } } }' % vod_id
     nodo = gql(q).get("video")
@@ -103,7 +103,7 @@ def chat_vod(vod_id, timeout_total=90, max_paginas=400):
     guardada de la web, página a página y con un tope de tiempo. Lanza FalloTwitch si Twitch no lo da (pide
     a veces una comprobación de integridad que fuera del navegador no se puede pasar). Los textos solo se
     cuentan: no se guardan ni salen en el registro."""
-    if not str(vod_id).isdigit():
+    if not re.fullmatch(r"[0-9]+", str(vod_id or "")):
         raise FalloTwitch("id de VOD no válido")
     out, cursor, t_fin = [], None, time.time() + timeout_total
     for _ in range(max_paginas):
@@ -218,7 +218,7 @@ def _urls_ytdlp(vod_id):
 
 def urls_hls(vod_id):
     """URLs HLS del VOD: {"video": …, "audio": …}. Primero la API de la web; si falla, yt-dlp."""
-    if not str(vod_id).isdigit():
+    if not re.fullmatch(r"[0-9]+", str(vod_id or "")):
         raise FalloTwitch("id de VOD no válido")
     errores = []
     for f in (_urls_gql, _urls_ytdlp):

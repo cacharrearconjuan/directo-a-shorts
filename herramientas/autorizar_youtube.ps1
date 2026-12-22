@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 $canalEsperado = 'UCK4h49E7Bol5DD-szyOgFgQ'   # Directo con Juan
 $nombreEsperado = 'Directo con Juan'
 $secreto = 'YT_REFRESH_TOKEN'
-if ($Principal) { $canalEsperado = ''; $nombreEsperado = 'Cacharrear con Juan'; $secreto = 'YT_REFRESH_TOKEN_PRINCIPAL' }
+if ($Principal) { $canalEsperado = 'UC6efY3r4Oiy0ns4ZEAVw4_A'; $nombreEsperado = 'Cacharrear con Juan'; $secreto = 'YT_REFRESH_TOKEN_PRINCIPAL' }
 # PowerShell 5.1 en algunos equipos no usa TLS 1.2 por defecto, y Google lo exige
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
@@ -116,7 +116,7 @@ $respuesta = Invoke-RestMethod -Uri 'https://www.googleapis.com/youtube/v3/chann
 $id = $respuesta.items[0].id
 $nombre = $respuesta.items[0].snippet.title
 Write-Host ''
-$valido = if ($canalEsperado) { $id -eq $canalEsperado } else { $nombre -like '*Cacharrear*' }
+$valido = $id -eq $canalEsperado   # (por el id exacto del canal, nunca por el nombre)
 if (-not $valido) {
   Write-Host "OJO: has autorizado el canal «$nombre» ($id), que NO es $nombreEsperado." -ForegroundColor Red
   Write-Host "Repite y, al entrar, elige la cuenta o el canal de $nombreEsperado. No guardes este token." -ForegroundColor Red
@@ -127,3 +127,7 @@ Write-Host "Canal autorizado: $nombre" -ForegroundColor Green
 Write-Host 'El token de refresco ya está en el portapapeles.' -ForegroundColor Green
 Write-Host 'Pégalo en GitHub > directo-a-shorts > Settings > Secrets and variables > Actions > New repository secret,'
 Write-Host "con el nombre $secreto. No lo pegues en ningún chat."
+Write-Host ''
+Read-Host 'Cuando lo hayas guardado en GitHub, pulsa Intro para vaciar el portapapeles' | Out-Null
+Set-Clipboard -Value ' '
+Write-Host 'Portapapeles vaciado.' -ForegroundColor Green
