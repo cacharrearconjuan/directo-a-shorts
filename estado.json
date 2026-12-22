@@ -52,34 +52,6 @@
   "desde": "2026-12-18T23:41:01Z",
   "mover": [],
   "reservas": {
-   "170": {
-    "en": "2026-12-19T00:07:41Z",
-    "id": "HTYCXKcycYM"
-   },
-   "180": {
-    "en": "2026-12-19T00:07:42Z",
-    "id": "VMCEpp2b09k"
-   },
-   "190": {
-    "en": "2026-12-19T00:07:43Z",
-    "id": "3vFmtU2TPR0"
-   },
-   "200": {
-    "en": "2026-12-19T00:07:44Z",
-    "id": "NPWbb1R4Z3s"
-   },
-   "210": {
-    "en": "2026-12-19T00:07:46Z",
-    "id": "-AMV7ZAM4Ys"
-   },
-   "220": {
-    "en": "2026-12-19T00:07:47Z",
-    "id": "rnUfgH8GoO0"
-   },
-   "230": {
-    "en": "2026-12-19T00:07:48Z",
-    "id": "dFLM0ZtEPJU"
-   },
    "250": {
     "en": "2026-12-19T20:38:33Z",
     "id": "VeoHzFHckiA"
@@ -102,6 +74,10 @@
    },
    "300": {
     "en": "2026-12-21T18:20:59Z",
+    "id": "e2QwCWMDXDg"
+   },
+   "310": {
+    "en": "2026-12-22T04:01:22Z",
     "id": "e2QwCWMDXDg"
    }
   },
@@ -129,7 +105,7 @@
   }
  },
  "telegram": {
-  "offset": 166282933
+  "offset": 166282935
  },
  "version": 1,
  "vods": {
@@ -1915,12 +1891,12 @@
    "youtube_largo": "dFLM0ZtEPJU"
   },
   "yt:e2QwCWMDXDg": {
-   "actualizado": "2026-12-21T21:20:53Z",
-   "base": 300,
+   "actualizado": "2026-12-22T04:01:23Z",
+   "base": 310,
    "canal": "principal",
-   "error": "el trabajo de /directo no terminó",
-   "estado": "error",
+   "estado": "pedido",
    "intentos": 0,
+   "pedido_en": "2026-12-22T04:01:23Z",
    "segundos": 416,
    "titulo": "Recuperé 8,5 GB de un USB de 4 GB Formateado: Cómo Recuperar Archivos Borrados (Fotos y Vídeos)",
    "youtube_largo": "e2QwCWMDXDg"
