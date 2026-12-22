@@ -43,9 +43,8 @@
  "ideas_vod": "ytd-RC7-XlRIX98",
  "ideas_vod_principal": "yt:e2QwCWMDXDg",
  "latido": {
-  "cron": "2026-12-22T12:40:58Z",
-  "fallos_ordenes": 1,
-  "principal": "2026-12-22T12:51:00Z",
+  "cron": "2026-12-22T13:20:58Z",
+  "principal": "2026-12-22T13:20:58Z",
   "rendimiento": "2026-12-20T15:31:15Z",
   "youtube": "2026-12-22T12:41:00Z"
  },
@@ -83,11 +82,11 @@
    }
   },
   "vistos": [
-   "nzVgYBsbrl0",
    "qBd27RUu-D4",
+   "nzVgYBsbrl0",
    "zCOyte5qQhw",
-   "v583zxT0Kfs",
    "e2QwCWMDXDg",
+   "v583zxT0Kfs",
    "f59UaZeTAdE"
   ]
  },
