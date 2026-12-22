@@ -140,6 +140,19 @@ jobs:
           echo "::add-mask::$IP"
           if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
             echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
+            # PO tokens (bgutil-ytdlp-pot-provider, contenedor yt-proxy-pot): si no está, se sigue sin ellos
+            POT=""
+            for j in 1 2; do
+              if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$IP:4416/ping")" = "200" ]; then
+                POT=1; break
+              fi
+              [ "$j" = 2 ] || sleep 3
+            done
+            if [ -n "$POT" ]; then
+              echo "YT_POT_URL=http://$IP:4416" >> "$GITHUB_ENV"; echo "pot-provider listo"
+            else
+              echo "pot-provider no responde (sigo sin PO token)"
+            fi
           else
             echo "el proxy no responde"
           fi
@@ -249,6 +262,19 @@ jobs:
           echo "::add-mask::$IP"
           if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
             echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
+            # PO tokens (bgutil-ytdlp-pot-provider, contenedor yt-proxy-pot): si no está, se sigue sin ellos
+            POT=""
+            for j in 1 2; do
+              if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$IP:4416/ping")" = "200" ]; then
+                POT=1; break
+              fi
+              [ "$j" = 2 ] || sleep 3
+            done
+            if [ -n "$POT" ]; then
+              echo "YT_POT_URL=http://$IP:4416" >> "$GITHUB_ENV"; echo "pot-provider listo"
+            else
+              echo "pot-provider no responde (sigo sin PO token)"
+            fi
           else
             echo "el proxy no responde"
           fi
@@ -345,6 +371,19 @@ jobs:
           echo "::add-mask::$IP"
           if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
             echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
+            # PO tokens (bgutil-ytdlp-pot-provider, contenedor yt-proxy-pot): si no está, se sigue sin ellos
+            POT=""
+            for j in 1 2; do
+              if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$IP:4416/ping")" = "200" ]; then
+                POT=1; break
+              fi
+              [ "$j" = 2 ] || sleep 3
+            done
+            if [ -n "$POT" ]; then
+              echo "YT_POT_URL=http://$IP:4416" >> "$GITHUB_ENV"; echo "pot-provider listo"
+            else
+              echo "pot-provider no responde (sigo sin PO token)"
+            fi
           else
             echo "el proxy no responde"
           fi
@@ -440,6 +479,19 @@ jobs:
           echo "::add-mask::$IP"
           if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
             echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
+            # PO tokens (bgutil-ytdlp-pot-provider, contenedor yt-proxy-pot): si no está, se sigue sin ellos
+            POT=""
+            for j in 1 2; do
+              if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$IP:4416/ping")" = "200" ]; then
+                POT=1; break
+              fi
+              [ "$j" = 2 ] || sleep 3
+            done
+            if [ -n "$POT" ]; then
+              echo "YT_POT_URL=http://$IP:4416" >> "$GITHUB_ENV"; echo "pot-provider listo"
+            else
+              echo "pot-provider no responde (sigo sin PO token)"
+            fi
           else
             echo "el proxy no responde"
           fi
@@ -577,6 +629,19 @@ jobs:
           echo "::add-mask::$IP"
           if [ "$(curl -s -o /dev/null -w '%{http_code}' -x "http://$IP:8888" --max-time 20 https://www.youtube.com/generate_204)" = "204" ]; then
             echo "YT_PROXY=http://$IP:8888" >> "$GITHUB_ENV"; echo "proxy listo"
+            # PO tokens (bgutil-ytdlp-pot-provider, contenedor yt-proxy-pot): si no está, se sigue sin ellos
+            POT=""
+            for j in 1 2; do
+              if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$IP:4416/ping")" = "200" ]; then
+                POT=1; break
+              fi
+              [ "$j" = 2 ] || sleep 3
+            done
+            if [ -n "$POT" ]; then
+              echo "YT_POT_URL=http://$IP:4416" >> "$GITHUB_ENV"; echo "pot-provider listo"
+            else
+              echo "pot-provider no responde (sigo sin PO token)"
+            fi
           else
             echo "el proxy no responde"
           fi
@@ -616,7 +681,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Entrar en la tailnet aparte (solo puede tocar el puerto 8888 del OMV)
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Entrar en la tailnet aparte (solo puede tocar los puertos 8888 y 4416 del OMV)
         uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade  # v3.3.0
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
@@ -629,6 +699,7 @@ jobs:
           if [ -z "$IP" ]; then echo "::error::No veo omv-yt-proxy en la tailnet"; exit 1; fi
           echo "::add-mask::$IP"
           echo "url=http://$IP:8888" >> "$GITHUB_OUTPUT"
+          echo "pot=http://$IP:4416" >> "$GITHUB_OUTPUT"
           echo "proxy encontrado en la tailnet"
       - name: Una web que no es YouTube tiene que dar 403
         env:
@@ -642,7 +713,7 @@ jobs:
           P: ${{ steps.proxy.outputs.url }}
         run: |
           sudo apt-get install -y -qq ffmpeg >/dev/null
-          pip install -q -U "yt-dlp[default,curl-cffi]"
+          pip install -q -U "yt-dlp[default,curl-cffi]" bgutil-ytdlp-pot-provider
           URL="https://www.youtube.com/@DirectoconJuan/videos"
           yt-dlp --proxy "$P" --js-runtimes node --playlist-items 1 -f "bv*[height<=360]+ba/b[height<=360]" \
                  --download-sections "*00:10:00-00:10:10" -o "trozo.%(ext)s" "$URL" 2>&1 \
@@ -673,6 +744,16 @@ jobs:
             else BAJA="❌ no baja: $(grep -m1 ERROR d.txt | sed -E 's#https?://[^ ]+#[enlace]#g' | cut -c1-120)"; fi
             echo "$C: $N formatos, máx ${ALTO:-?}p, avc1=$AVC ${ERR:+| $ERR} | $BAJA"
           done
+      - name: "PO tokens: /ping, un token de verdad y yt-dlp sin descargar (mweb, -v filtrado), sin escribir IP ni token"
+        env:
+          P: ${{ steps.proxy.outputs.url }}
+          POT: ${{ steps.proxy.outputs.pot }}
+          VID: ${{ inputs.vod }}
+        run: |
+          export YT_PROXY="$P"
+          [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$POT/ping")" = "200" ] && export YT_POT_URL="$POT"
+          VID="${VID##*[=/]}"
+          python -c 'import os, sys; from shorts import fuente; sys.exit(0 if fuente.comprobar_pot(os.environ.get("VID", "")) else 1)'
       - name: Salir de la tailnet
         if: always()
         run: sudo tailscale logout || true

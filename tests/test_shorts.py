@@ -3824,5 +3824,153 @@ def largos_mod():
     return largos
 
 
+
+class TestPuentePot(unittest.TestCase):
+    def _servidor(self, recibidos):
+        import http.server
+        import threading
+
+        class Falso(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _responder(self, codigo, datos):
+                self.send_response(codigo)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(datos)))
+                self.end_headers()
+                self.wfile.write(datos)
+
+            def do_GET(self):
+                recibidos.append(("GET", self.path, None))
+                self._responder(200, b'{"version": "1"}')
+
+            def do_POST(self):
+                cuerpo = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                recibidos.append(("POST", self.path, cuerpo))
+                self._responder(200, b'{"poToken": "TOK", "contentBinding": "abc"}')
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Falso)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        return srv
+
+    def test_puente_quita_el_proxy_y_cuenta(self):
+        import urllib.request
+        from shorts import fuente
+        recibidos = []
+        srv = self._servidor(recibidos)
+        destino = f"http://127.0.0.1:{srv.server_address[1]}"
+        stats = {}
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with fuente._puente_pot(destino, stats) as local:
+                self.assertTrue(local.startswith("http://127.0.0.1:"))
+                self.assertNotEqual(local, destino)
+                with op.open(local + "/ping", timeout=10) as r:
+                    self.assertEqual((r.status, json.loads(r.read())), (200, {"version": "1"}))
+                pet = urllib.request.Request(local + "/get_pot", method="POST", headers={"Content-Type": "application/json"},
+                                             data=json.dumps({"content_binding": "abc",
+                                                              "proxy": "http://100.64.0.1:8888"}).encode())
+                with op.open(pet, timeout=10) as r:
+                    self.assertEqual(json.loads(r.read())["poToken"], "TOK")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(recibidos[0], ("GET", "/ping", None))
+        self.assertEqual(recibidos[1], ("POST", "/get_pot", {"content_binding": "abc"}))   # sin «proxy»
+        self.assertEqual(stats, {"pings": 1, "pedidos": 1, "proxy_quitado": 1, "tokens_ok": 1})
+        with fuente._puente_pot("") as local:
+            self.assertEqual(local, "")
+
+    def test_puente_con_el_omv_caido_da_502(self):
+        import urllib.error
+        import urllib.request
+        from shorts import fuente
+        stats = {}
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with fuente._puente_pot("http://127.0.0.1:9", stats) as local:
+            pet = urllib.request.Request(local + "/get_pot", method="POST", data=b'{"proxy": "x"}',
+                                         headers={"Content-Type": "application/json"})
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                op.open(pet, timeout=20)
+        self.assertEqual(ctx.exception.code, 502)
+        self.assertEqual(stats, {"pings": 0, "pedidos": 1, "proxy_quitado": 1, "tokens_ok": 0})
+
+    def test_ytdlp_con_y_sin_pot_y_tiempo_agotado_sin_fugas(self):
+        from shorts import fuente
+        cmds = []
+
+        class P:
+            returncode, stdout, stderr = 0, "", ""
+        with mock.patch.object(fuente.shutil, "which", lambda x: "/usr/bin/" + x), \
+                mock.patch.object(fuente.subprocess, "run", lambda c, **k: cmds.append(c) or P()):
+            with mock.patch.dict(os.environ, {"YT_PROXY": "http://100.1.2.3:8888", "YT_POT_URL": "http://100.1.2.3:4416"}):
+                fuente._ytdlp(["x"], timeout=10)
+            with mock.patch.dict(os.environ, {"YT_PROXY": "http://100.1.2.3:8888", "YT_POT_URL": ""}):
+                fuente._ytdlp(["x"], timeout=10)
+            with mock.patch.dict(os.environ, {"YT_PROXY": "", "YT_POT_URL": "http://100.1.2.3:4416"}):
+                with self.assertRaises(fuente.FalloFuente):        # (sin proxy, nunca)
+                    fuente._ytdlp(["x"], timeout=10)
+        arg = cmds[0][cmds[0].index("--extractor-args") + 1]
+        self.assertTrue(arg.startswith("youtubepot-bgutilhttp:base_url=http://127.0.0.1:"))
+        self.assertNotIn("100.1.2.3", arg)
+        self.assertEqual(cmds[0][cmds[0].index("--proxy") + 1], "http://100.1.2.3:8888")
+        self.assertNotIn("--extractor-args", cmds[1])
+        self.assertEqual(len(cmds), 2)
+
+        def lento(c, **k):
+            raise fuente.subprocess.TimeoutExpired(c, 1)
+        with mock.patch.object(fuente.shutil, "which", lambda x: "/usr/bin/" + x), \
+                mock.patch.object(fuente.subprocess, "run", lento), \
+                mock.patch.dict(os.environ, {"YT_PROXY": "http://100.1.2.3:8888", "YT_POT_URL": "http://100.1.2.3:4416"}):
+            with self.assertRaises(fuente.FalloFuente) as ctx:
+                fuente._ytdlp(["x"], timeout=10)
+        self.assertNotIn("100.1.2.3", str(ctx.exception))
+        self.assertNotIn("8888", str(ctx.exception))
+        self.assertIsNone(ctx.exception.__cause__)
+        self.assertTrue(ctx.exception.__suppress_context__)
+
+    def test_lineas_pot_sin_direcciones_ni_tokens(self):
+        from shorts import fuente
+        tok = "MnQxAbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abc"
+        salida = "\n".join([
+            "[debug] [youtube] [pot] PO Token Providers: bgutil:http-2.0.2 (external)",
+            "[debug] [youtube] [pot:bgutil:http] Using base_url http://127.0.0.1:41234 via proxy http://100.64.0.1:8888",
+            f"[debug] [youtube] [pot] Fetched gvs PO Token for mweb client: {tok}",
+            "[youtube] abcdefghijk: Downloading webpage",
+        ])
+        juntas = " ".join(fuente.lineas_pot(salida))
+        self.assertIn("PO Token Providers: bgutil:http-2.0.2", juntas)
+        self.assertIn("<token>", juntas)
+        for x in (tok, "100.64.0.1", "127.0.0.1", "http://", "Downloading webpage"):
+            self.assertNotIn(x, juntas)
+
+    def test_comprobar_pot_con_servidor_simulado(self):
+        from shorts import fuente
+        recibidos = []
+        srv = self._servidor(recibidos)
+        lineas = []
+
+        class P:
+            returncode, stdout = 0, ""
+            stderr = "[debug] [youtube] [pot] PO Token Providers: bgutil:http-2.0.2 (external)"
+
+        def ytdlp(args, timeout, stats_pot=None):
+            self.assertIn("youtube:player_client=mweb", args)
+            stats_pot.update(pings=1, pedidos=1, proxy_quitado=1, tokens_ok=1)
+            return P()
+        try:
+            with mock.patch.dict(os.environ, {"YT_POT_URL": f"http://127.0.0.1:{srv.server_address[1]}"}), \
+                    mock.patch.object(fuente, "_ytdlp", ytdlp):
+                self.assertTrue(fuente.comprobar_pot("abcdefghijk", registro=lineas.append))
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertIn(("POST", "/get_pot", {}), recibidos)
+        self.assertTrue(lineas[0].startswith("✅ PO tokens: pot-provider listo"))
+        self.assertIn("pings: 1, PO tokens pedidos: 1, proxy quitado: 1, obtenidos: 1", lineas[1])
+        self.assertNotIn("TOK", " ".join(lineas))
+        self.assertNotIn("127.0.0.1", " ".join(lineas))
+
+
 if __name__ == "__main__":
     unittest.main()

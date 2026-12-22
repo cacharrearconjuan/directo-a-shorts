@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 
 from . import red, twitch, youtube
 
@@ -38,18 +39,131 @@ def proxy():
     return os.environ.get("YT_PROXY", "").strip()
 
 
-def _ytdlp(args, timeout):
+def pot_url():
+    """El servidor de PO tokens (bgutil-ytdlp-pot-provider) junto al proxy de casa, si respondió."""
+    return os.environ.get("YT_POT_URL", "").strip()
+
+
+@contextlib.contextmanager
+def _puente_pot(destino, stats=None):
+    """Puente HTTP en 127.0.0.1 hacia el servidor de PO tokens, solo mientras corre yt-dlp. Quita del cuerpo de cada
+    POST el campo «proxy» que el plugin le añade siempre (el --proxy de yt-dlp): en el OMV esa dirección no se alcanza
+    desde el contenedor y el tinyproxy solo deja pasar a YouTube; el servidor sale directo por la conexión de casa.
+    Hacia el OMV va directo por Tailscale (sin proxy). Nunca registra el token ni la dirección. Da "" si no hay
+    `destino`; si no, la URL local que hay que pasarle a yt-dlp. `stats` (dict): pings, pedidos, proxy_quitado,
+    tokens_ok."""
+    if not destino:
+        yield ""
+        return
+    import http.server
+    import urllib.error
+    import urllib.request
+    if stats is None:
+        stats = {}
+    for k in ("pings", "pedidos", "proxy_quitado", "tokens_ok"):
+        stats.setdefault(k, 0)
+    base = destino.rstrip("/")
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    candado = threading.Lock()
+
+    class Puente(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):                  # (nada a stderr: ni rutas ni direcciones)
+            pass
+
+        def _reenviar(self, cuerpo=None):
+            es_pot = self.path.startswith("/get_pot")
+            if es_pot:
+                with candado:
+                    stats["pedidos"] += 1
+            cab = {"Content-Type": self.headers.get("Content-Type") or "application/json"} if cuerpo is not None else {}
+            pet = urllib.request.Request(base + self.path, data=cuerpo, headers=cab, method=self.command)
+            try:
+                with op.open(pet, timeout=45) as r:
+                    codigo, datos, tipo = r.status, r.read(), r.headers.get("Content-Type")
+            except urllib.error.HTTPError as ex:
+                codigo, datos, tipo = ex.code, ex.read() or b"{}", ex.headers.get("Content-Type") if ex.headers else None
+            except Exception:  # noqa: BLE001  (OMV inalcanzable: yt-dlp sigue sin PO token)
+                codigo, datos, tipo = 502, b"{}", "application/json"
+            if es_pot and codigo == 200:
+                try:
+                    token = (json.loads(datos) or {}).get("poToken")
+                except (ValueError, AttributeError):
+                    token = None
+                if isinstance(token, str) and token.strip():
+                    with candado:
+                        stats["tokens_ok"] += 1
+            self.send_response(codigo)
+            self.send_header("Content-Type", tipo or "application/json")
+            self.send_header("Content-Length", str(len(datos)))
+            self.end_headers()
+            self.wfile.write(datos)
+
+        def do_GET(self):
+            if self.path.startswith("/ping"):           # (el plugin cargó y llegó al puente)
+                with candado:
+                    stats["pings"] += 1
+            self._reenviar()
+
+        def do_POST(self):
+            cuerpo = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            try:
+                datos = json.loads(cuerpo or b"null")
+            except ValueError:
+                datos = None
+            if isinstance(datos, dict) and "proxy" in datos:
+                datos.pop("proxy")
+                with candado:
+                    stats["proxy_quitado"] += 1
+                cuerpo = json.dumps(datos).encode("utf-8")
+            self._reenviar(cuerpo)
+
+    class Servidor(http.server.ThreadingHTTPServer):
+        daemon_threads = True
+
+    srv = Servidor(("127.0.0.1", 0), Puente)
+    hilo = threading.Thread(target=srv.serve_forever, daemon=True)
+    hilo.start()
+    try:
+        yield f"http://127.0.0.1:{srv.server_address[1]}"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def lineas_pot(texto, maximo=6):
+    """De la salida de `yt-dlp -v`, solo las líneas de PO tokens, sin direcciones ni nada con pinta de token."""
+    out = []
+    for linea in (texto or "").splitlines():
+        if "PO Token Providers:" in linea or "[pot" in linea:
+            linea = re.sub(r"[A-Za-z0-9_-]{32,}", "<token>", red.sin_urls(linea.strip()))
+            out.append(linea[:200])
+            if len(out) >= maximo:
+                break
+    return out
+
+
+def _ytdlp(args, timeout, stats_pot=None):
+    """yt-dlp siempre por el proxy de casa (y, si está, con PO tokens por el puente local); el proceso terminado.
+    FalloFuente si falla, sin el comando (lleva el proxy y el servidor de PO tokens)."""
     if not shutil.which("yt-dlp"):
         raise FalloFuente("no hay yt-dlp")
     if not proxy():                                 # nunca a YouTube desde GitHub sin pasar por casa
         raise FalloFuente("falta el proxy de casa (YT_PROXY): no llamo a YouTube sin él")
     cmd = ["yt-dlp", "--proxy", proxy(), "--js-runtimes", "node", "--no-warnings", "--no-progress",
-           "--retries", "5", "--fragment-retries", "10", "--concurrent-fragments", "4", *args]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+           "--retries", "5", "--fragment-retries", "10", "--concurrent-fragments", "4"]
+    try:
+        # (PO tokens por el puente local, que quita el «proxy» del cuerpo; yt-dlp sigue con --proxy para YouTube)
+        with _puente_pot(pot_url(), stats_pot) as pot_local:
+            if pot_local:
+                cmd += ["--extractor-args", f"youtubepot-bgutilhttp:base_url={pot_local}"]
+            p = subprocess.run(cmd + list(args), capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise FalloFuente("tiempo agotado en yt-dlp") from None
     if p.returncode:
         lineas = ((p.stderr or "") + "\n" + (p.stdout or "")).splitlines()
         errores = [x for x in lineas if x.startswith("ERROR") or "rror" in x[:20]]
         raise FalloFuente(red.sin_urls(" | ".join(errores[-3:])[:600] or (lineas[-1] if lineas else f"código {p.returncode}"))[:400])
+    return p
 
 
 def _codec(archivo):
@@ -211,3 +325,69 @@ def urls(conf, vod, v, desde=None, hasta=None, registro=print):
         raise FalloFuente("el proxy de YouTube de casa no responde, y Twitch ya borró este directo")
     u = twitch.urls_hls(vod["id"])
     return dict(u, fuente="twitch")
+
+
+def _pot_directo(ruta, cuerpo=None, timeout=10):
+    """(código HTTP, cuerpo) del servidor de PO tokens, directo por Tailscale (sin proxy). Sin la dirección en los
+    errores: solo el tipo."""
+    import urllib.error
+    import urllib.request
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    pet = urllib.request.Request(pot_url().rstrip("/") + ruta, data=cuerpo, method="POST" if cuerpo is not None else "GET",
+                                 headers={"Content-Type": "application/json"} if cuerpo is not None else {})
+    try:
+        with op.open(pet, timeout=timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as ex:
+        return ex.code, ex.read() or b""
+    except Exception as ex:  # noqa: BLE001
+        return type(ex).__name__, b""
+
+
+def comprobar_pot(video="", registro=print):
+    """Prueba de los PO tokens (modo «proxy» del workflow): /ping, un token de verdad con POST /get_pot {} y, por el
+    proxy, yt-dlp sin descargar con el cliente mweb (que sí pide token) y -v filtrado. Nunca escribe la dirección ni
+    el token. True si todo bien (o solo avisos)."""
+    if not pot_url():
+        registro("⚠️ PO tokens: el servidor (puerto 4416) no respondió al entrar; se sigue sin PO token")
+        return True
+    codigo = None
+    for intento in range(2):
+        codigo, _ = _pot_directo("/ping")
+        if codigo == 200:
+            break
+        if intento == 0:
+            time.sleep(5)
+    if codigo != 200:
+        registro(f"❌ PO tokens: /ping no responde ({codigo})")
+        return False
+    codigo, cuerpo = _pot_directo("/get_pot", b"{}", timeout=30)
+    try:
+        token = (json.loads(cuerpo or b"{}") or {}).get("poToken") if codigo == 200 else None
+    except (ValueError, AttributeError):
+        token = None
+    if not (isinstance(token, str) and token.strip()):
+        motivo = f"HTTP {codigo}" if codigo != 200 else "respuesta sin poToken"
+        registro(f"❌ PO tokens: /ping 200, pero /get_pot falla ({motivo})")
+        return False
+    registro("✅ PO tokens: pot-provider listo (token generado)")
+    if video and not re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
+        registro("❌ yt-dlp + PO token: el vídeo no es un id de YouTube")
+        return False
+    url = f"https://www.youtube.com/watch?v={video}" if video else "https://www.youtube.com/@DirectoconJuan/videos"
+    stats = {}
+    try:
+        p = _ytdlp(["-f", "ba/b[height<=360]", "--skip-download", "--playlist-items", "1",
+                    "--extractor-args", "youtube:player_client=mweb", "-v", url], timeout=120, stats_pot=stats)
+    except FalloFuente as ex:
+        registro(f"❌ yt-dlp + PO token (sin descargar): {str(ex)[:200]}")
+        return False
+    lineas = lineas_pot((p.stderr or "") + "\n" + (p.stdout or ""))
+    texto = (f"yt-dlp + PO token (sin descargar, mweb): pings: {stats.get('pings', 0)}, PO tokens pedidos: "
+             f"{stats.get('pedidos', 0)}, proxy quitado: {stats.get('proxy_quitado', 0)}, obtenidos: "
+             f"{stats.get('tokens_ok', 0)}" + (" | " + " | ".join(lineas) if lineas else " | (sin líneas [pot])"))
+    if stats.get("pings", 0) < 1:
+        registro("❌ " + texto + " (el plugin no se cargó o no llegó al puente)")
+        return False
+    registro(("✅ " if stats.get("tokens_ok", 0) >= 1 else "⚠️ ") + texto)
+    return True
