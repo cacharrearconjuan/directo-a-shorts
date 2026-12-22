@@ -4000,5 +4000,30 @@ class TestAvisoFalloEInstalar(unittest.TestCase):
         self.assertIn("bgutil-ytdlp-pot-provider", sh)
 
 
+
+class TestDiagnosticoSinVods(unittest.TestCase):
+    def test_twitch_sin_vods_avisa_y_no_tumba(self):
+        real = principal._probar
+        pruebas = {}
+        with mock.patch.object(principal, "_probar", lambda n, f: pruebas.setdefault(n, f) and True):
+            principal.diagnostico(copy.deepcopy(CONF))
+        nombres = [n for n in pruebas if n.startswith("Twitch")]
+        self.assertIn("Twitch (lectura del VOD)", nombres)
+        self.assertIn("Twitch (chat del VOD)", nombres)
+        lista = next(n for n in nombres if "lectura" not in n and "chat" not in n)
+        impresas = []
+        with mock.patch.object(twitch, "canal", lambda *a, **k: {"vods": [], "en_directo": False}), \
+                mock.patch.object(twitch, "urls_hls", lambda *a: self.fail("no debía leer ningún VOD")), \
+                mock.patch.object(twitch, "chat_vod", lambda *a, **k: self.fail("no debía leer ningún chat")), \
+                mock.patch("builtins.print", lambda *a, **k: impresas.append(" ".join(map(str, a)))):
+            self.assertTrue(real(lista, pruebas[lista]))
+            self.assertTrue(real("Twitch (lectura del VOD)", pruebas["Twitch (lectura del VOD)"]))
+            self.assertTrue(real("Twitch (chat del VOD)", pruebas["Twitch (chat del VOD)"]))
+        avisos = [x for x in impresas if x.startswith("⚠️ Twitch")]
+        self.assertEqual(len(avisos), 2)
+        self.assertTrue(all("sin VODs ahora mismo" in x for x in avisos))
+        self.assertFalse(any(x.startswith("❌") for x in impresas))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1427,10 +1427,17 @@ def resumen_analisis(analisis, conf=None, vod=None, muestras=24):
         print(f"[muestra] {x[:150]}")
 
 
+class AvisoDiag(Exception):
+    """Algo que no se puede comprobar ahora pero no es un fallo (sale con ⚠️ y no pone el diagnóstico en rojo)."""
+
+
 def _probar(nombre, f):
     try:
         res = f()
         print(f"✅ {nombre}: {res}")
+        return True
+    except AvisoDiag as e:
+        print(f"⚠️ {nombre}: {str(e)[:300]}")
         return True
     except Exception as e:  # el diagnóstico enseña el fallo y sigue
         print(f"❌ {nombre}: {type(e).__name__}: {str(e)[:300]}")
@@ -1490,9 +1497,14 @@ def diagnostico(conf):
         return f"{len(lista)} subidas"
     ok &= _probar("YouTube (últimas subidas)", subidas)
 
+    def ultimo_vod():
+        if not info.get("vods"):                    # (Twitch borra los directos a los 7 días: puede no haber ninguno)
+            raise AvisoDiag("sin VODs ahora mismo (Twitch no guarda ningún directo del canal): no hay nada que leer")
+        return info["vods"][0]["id"]
+
     def lectura():
         from . import hls
-        u = twitch.urls_hls(info["vods"][0]["id"])
+        u = twitch.urls_hls(ultimo_vod())
         lista = hls.cargar(u["video"])
         p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                             "stream=width,height:format=start_time", "-of", "json", u["video"]],
@@ -1508,7 +1520,7 @@ def diagnostico(conf):
     ok &= _probar("Twitch (lectura del VOD)", lectura)
 
     def chat():                                     # solo números: el registro es público
-        mensajes = twitch.chat_vod(info["vods"][0]["id"], timeout_total=40)
+        mensajes = twitch.chat_vod(ultimo_vod(), timeout_total=40)
         if not mensajes:
             return "Twitch responde, pero sin mensajes en ese VOD"
         return (f"{len(mensajes)} mensajes leídos (del segundo {mensajes[0][0]} al {mensajes[-1][0]}) del último VOD")
