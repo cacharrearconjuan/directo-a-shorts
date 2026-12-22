@@ -413,6 +413,25 @@ def mandar(texto, html=False):
     return ok
 
 
+def aviso_fallo(tipo, registro=None):
+    """Aviso a Telegram cuando falla el trabajo de un directo («directo») o de un vídeo largo («largo»). Si lo que
+    falló fue instalar ffmpeg en la máquina de GitHub (INSTALAR=failure), lo dice: no es culpa del vídeo."""
+    vod = re.sub(r"[^A-Za-z0-9_-]", "", os.environ.get("VOD", ""))[:40]
+    if tipo == "largo":
+        que, pedir = (f"de https://youtu.be/{vod}" if vod else "del vídeo"), "/video y el enlace"
+    else:
+        que, pedir = "del directo que pediste", "/directo"
+    if os.environ.get("INSTALAR") == "failure":
+        texto = (f"⚠️ 🔧 No pude sacar las ideas {que}: GitHub no pudo instalar ffmpeg en su máquina (fallo suyo, "
+                 f"no del vídeo). Vuelve a pedirlo con {pedir} en un rato.")
+    elif tipo == "largo":
+        texto = f"⚠️ 🔧 No pude sacar las ideas {que} (fallo inesperado). Vuelve a pedirlo con {pedir} en un rato."
+    else:
+        texto = f"⚠️ No pude sacar las ideas {que}. Vuelve a pedirlo con {pedir} en un rato."
+    (registro or mandar)(texto)
+    return texto
+
+
 def mandar_video(ruta, texto, ligero=True):
     """Manda el Short al chat: por defecto una versión ligera (para verlo en el móvil antes de decidir); con
     ligero=False, el archivo tal cual (para subirlo a TikTok; tiene que caber en los 50 MB de los bots)."""

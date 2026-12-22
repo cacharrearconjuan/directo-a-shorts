@@ -352,6 +352,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Instalar ffmpeg, tesseract y librerías
+        id: instalar
         timeout-minutes: 20
         run: bash herramientas/instalar.sh
       - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte)
@@ -411,7 +412,8 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
-        run: python3 -c "from shorts import ordenes; ordenes.mandar('⚠️ No pude sacar las ideas del directo que pediste. Vuelve a pedirlo con /directo en un rato.')"
+          INSTALAR: ${{ steps.instalar.outcome }}
+        run: python3 -c "from shorts import ordenes; ordenes.aviso_fallo('directo')"
       - name: Guardar el análisis en la caché
         if: always() && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
@@ -460,6 +462,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Instalar ffmpeg, tesseract y librerías
+        id: instalar
         timeout-minutes: 20
         run: bash herramientas/instalar.sh
       - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte)
@@ -518,7 +521,8 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
-        run: python3 -c "from shorts import ordenes; import os; ordenes.mandar('⚠️ 🔧 No pude sacar las ideas de https://youtu.be/' + os.environ['VOD'] + ' (fallo inesperado). Vuelve a pedirlo con /video y el enlace en un rato.')"
+          INSTALAR: ${{ steps.instalar.outcome }}
+        run: python3 -c "from shorts import ordenes; ordenes.aviso_fallo('largo')"
       - name: Guardar el análisis en la caché
         if: always() && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0

@@ -3972,5 +3972,33 @@ class TestPuentePot(unittest.TestCase):
         self.assertNotIn("127.0.0.1", " ".join(lineas))
 
 
+
+class TestAvisoFalloEInstalar(unittest.TestCase):
+    def test_aviso_distingue_la_instalacion(self):
+        from shorts import ordenes
+        with mock.patch.dict(os.environ, {"VOD": "e2QwCWMDXDg", "INSTALAR": "failure"}):
+            t = ordenes.aviso_fallo("largo", registro=lambda x: None)
+        self.assertIn("https://youtu.be/e2QwCWMDXDg", t)
+        self.assertIn("GitHub no pudo instalar ffmpeg", t)
+        self.assertNotIn("fallo inesperado", t)
+        with mock.patch.dict(os.environ, {"VOD": "e2QwCWMDXDg", "INSTALAR": "success"}):
+            self.assertIn("(fallo inesperado)", ordenes.aviso_fallo("largo", registro=lambda x: None))
+        with mock.patch.dict(os.environ, {"VOD": "123", "INSTALAR": "failure"}):
+            t = ordenes.aviso_fallo("directo", registro=lambda x: None)
+        self.assertIn("del directo que pediste", t)
+        self.assertIn("/directo", t)
+        with mock.patch.dict(os.environ, {"VOD": "<b>x';rm", "INSTALAR": ""}):
+            self.assertIn("youtu.be/bxrm ", ordenes.aviso_fallo("largo", registro=lambda x: None))
+
+    def test_instalar_quita_microsoft_y_no_se_para_por_update(self):
+        raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(raiz, "herramientas", "instalar.sh"), encoding="utf-8") as f:
+            sh = f.read()
+        self.assertIn('grep -q "packages.microsoft.com"', sh)
+        self.assertLess(sh.index("packages.microsoft.com"), sh.index("apt-get update"))
+        self.assertNotRegex(sh, r"apt-get update[^\n]*&&")              # (un update con errores no impide instalar)
+        self.assertIn("bgutil-ytdlp-pot-provider", sh)
+
+
 if __name__ == "__main__":
     unittest.main()
