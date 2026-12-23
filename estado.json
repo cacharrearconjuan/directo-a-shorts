@@ -44,7 +44,8 @@
  "ideas_vod_principal": "yt:e2QwCWMDXDg",
  "latido": {
   "cron": "2026-12-23T07:11:08Z",
-  "principal": "2026-12-23T07:01:20Z",
+  "fallos_ordenes": 1,
+  "principal": "2026-12-23T07:31:13Z",
   "rendimiento": "2026-12-20T15:31:15Z",
   "youtube": "2026-12-23T06:40:56Z"
  },
