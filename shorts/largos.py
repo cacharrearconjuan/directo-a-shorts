@@ -351,6 +351,8 @@ def info_video(token, yt_id):
         return None
     r = red.pedir(f"{youtube.API}/videos?part=snippet,statistics,contentDetails,liveStreamingDetails,status"
                   f"&id={yt_id}", cabeceras={"Authorization": "Bearer " + token}, timeout=30)
+    if not r.ok and youtube.sin_cuota(youtube._motivo(r)):   # (no es que el vídeo no esté: hoy no se puede preguntar)
+        raise youtube.FalloYouTube(f"no se pudo leer el vídeo ({youtube._motivo(r)})")
     items = (r.json().get("items") or []) if r.ok else []
     if not items:
         return None
@@ -490,6 +492,10 @@ class AunNoSale(Exception):
     """Estreno o directo que todavía no ha empezado: no hay vídeo ni subtítulos que leer."""
 
 
+class Privado(Exception):
+    """El vídeo ha pasado a privado o programado: no se puede bajar."""
+
+
 class Limitado(Exception):
     """YouTube está limitando la conexión de casa («no eres un bot», 429): pasa tras bajar mucho y se le pasa
     en unas horas."""
@@ -566,7 +572,7 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True
     p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", lista, "-vn",
                         "-ac", "1", "-ar", "16000", "-b:a", "32k", "-f", "segment", "-segment_time", str(trozo_s),
                         "-reset_timestamps", "1", os.path.join(carpeta, "audio_%03d.mp3")],
-                       capture_output=True, text=True, timeout=1800)
+                       capture_output=True, text=True, timeout=1800, env=red.entorno_minimo())
     trozos = sorted(glob.glob(os.path.join(carpeta, "audio_*.mp3")))
     if p.returncode or not trozos:
         registro(f"[largos] Whisper: no pude sacar el audio ({(p.stderr or '')[-120:]})")
@@ -636,7 +642,7 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True
 
 def _duracion(archivo):
     p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", archivo],
-                       capture_output=True, text=True, timeout=60)
+                       capture_output=True, text=True, timeout=60, env=red.entorno_minimo())
     try:
         return float(p.stdout.strip())
     except ValueError:
@@ -669,6 +675,8 @@ def subtitulos_del_video(yt_id, carpeta, registro=print, intentos=4):
             if re.search(r"Premieres? in|live event will begin|will begin in|is upcoming", str(ex), re.I):
                 raise AunNoSale(red.sin_urls(ex)[:120])
             registro(f"[largos] subtítulos: {red.sin_urls(ex)[:120]} (intento {i + 1})")
+            if discreto.categoria(ex) == "vídeo privado":   # (antes que LIMITADO: también dice «Sign in»)
+                raise Privado("el vídeo es privado")
             if LIMITADO.search(str(ex)):
                 # YouTube limita la casa: insistir solo empeora; el vídeo se baja igual y Whisper lo saca
                 # (lo propuso Gemini; antes eran 4 intentos con esperas de hasta 2 min)
@@ -934,7 +942,7 @@ def silencios(lista, t, ancho=1.5):
         p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-nostats", *hls.ENTRADA, "-i", ruta, "-vn", "-af",
                             f"atrim=start={d0:.3f}:end={d0 + dura:.3f},asetpts=PTS-STARTPTS,"
                             "silencedetect=noise=-32dB:d=0.25", "-f", "null", "-"],
-                           capture_output=True, text=True, timeout=90)
+                           capture_output=True, text=True, timeout=90, env=red.entorno_minimo())
     except (hls.FalloHLS, OSError, subprocess.SubprocessError):
         return []
     finally:
@@ -1071,6 +1079,42 @@ def _esperar(e, v, ruta_estado, motivo, aviso, horas=1, maximo=4, etiqueta=None)
     return v
 
 
+def _paso_a_privado(yt_id):
+    """¿Ya no se puede bajar porque lo han puesto en privado o programado? (si no se puede leer, no se supone)"""
+    try:
+        return situacion(acceso(), yt_id)[0] == "espera"
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _cerrar_privado(e, v, ruta_estado, titulo):
+    """Lo programó o lo puso en privado mientras se sacaban las ideas: se dice lo que pasa, sin reintentos."""
+    v.pop("reintentos", None)
+    est.marcar(v, "error", error="el vídeo pasó a privado o programado")
+    est.guardar(e, ruta_estado)
+    ordenes.mandar(f"⚠️ 🔧 «{titulo}» ha pasado a privado o programado mientras sacaba las ideas, y así YouTube no me deja "
+                   "bajarlo. " + ("Si las quieres ya, ponlo en Oculto y pídelo otra vez con /video. Si no, las saco yo solo "
+                                  "cuando se publique." if v.get("oculto") else
+                                  "Pídelo otra vez con /video cuando vuelva a estar en público o en Oculto."))
+    return v
+
+
+def _cerrar_pedido(ruta_estado, yt_id, motivo):
+    """El trabajo no va a hacer nada con un vídeo que estaba pedido (ya se ha dicho por qué): que no se quede «pedido»
+    hasta que, horas después, llegue un segundo aviso que no viene a cuento."""
+    if not ruta_estado:
+        return
+    e = est.cargar(ruta_estado)
+    claves = [PREFIJO + yt_id] + ([huella_largo(yt_id)] if os.environ.get("YT_CLIENT_SECRET") else [])
+    tocadas = [v for k, v in (e.get("vods") or {}).items() if k in claves and v.get("estado") in ("pedido", "esperando")]
+    for v in tocadas:
+        for c in ("pedido_en", "siguiente", "reintentos"):
+            v.pop(c, None)
+        est.marcar(v, "ideas" if v.get("ideas") else "error", error=motivo)
+    if tocadas:
+        est.guardar(e, ruta_estado)
+
+
 def _salida_gh(clave, valor):
     ruta = os.environ.get("GITHUB_OUTPUT")
     if ruta:
@@ -1079,7 +1123,7 @@ def _salida_gh(clave, valor):
             f.write(f"{clave}={limpio}\n")
 
 
-def preparar_largo(conf, yt_id, registro=print):
+def preparar_largo(conf, yt_id, registro=print, ruta_estado=None):
     """Paso ligero previo a la caché en el job `largo`: decide si es público (con caché habitual),
     oculto (modo discreto, sin caché ni ID en claro) o no válido (programado/ajeno)."""
     if not youtube.es_id(yt_id):
@@ -1107,6 +1151,7 @@ def preparar_largo(conf, yt_id, registro=print):
     if priv == "private":
         registro("[largos] ese vídeo no es público ni oculto (necesita estar en Oculto): no lo toco")
         ordenes.mandar(AVISO_PRIVADO)
+        _cerrar_pedido(ruta_estado, yt_id, "el vídeo es privado o está programado")
         _salida_gh("seguir", "no")
         _salida_gh("oculto", "")
         _salida_gh("cache_key", "")
@@ -1162,6 +1207,7 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_
         if info and info.get("privacidad") == "private":
             registro("[largos] ese vídeo no es público ni oculto (necesita estar en Oculto): no lo toco")
             ordenes.mandar(AVISO_PRIVADO)
+            _cerrar_pedido(ruta_estado, yt_id, "el vídeo es privado o está programado")
             return None
         if info and (info.get("privacidad") not in ("public", "unlisted") or info.get("emision", "none") != "none"
                      or not canal or info.get("canal") != canal):
@@ -1224,6 +1270,8 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_
                                 horas=1, maximo=8, etiqueta=titulo_real)
             except Limitado:
                 frases, limitado = [], True
+            except Privado:
+                return _cerrar_privado(e, v, ruta_estado, titulo_real)
             if not frases:                                  # YouTube no los da: lo que dices, con Whisper del propio vídeo
                 lista, bajado = bajar_para_mirar(yt_id, carpeta, registro), True
                 try:
@@ -1238,6 +1286,8 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_
                                    "que cuentas. De este no saco ideas.")
                     return v
             if not frases:
+                if _paso_a_privado(yt_id):
+                    return _cerrar_privado(e, v, ruta_estado, titulo_real)
                 if limitado or not lista:
                     return _esperar(e, v, ruta_estado, "youtube limita",
                                     "YouTube está limitando la conexión de casa («demuestra que no eres un bot»: pasa tras "
@@ -1382,18 +1432,19 @@ def _esperar_publicacion(ideas, titulo, sale):
 
 
 def _hora_pasada(idea):
-    """¿Esperó a que saliera el vídeo y, mientras, se le pasó la hora? (Subirla ahora la publicaría sin permiso.)"""
+    """¿Esperó (a que saliera el vídeo o a que volviera la cuota) y, mientras, se le pasó la hora? (Subirla ahora la
+    publicaría sin permiso.)"""
     f = est.fecha(idea.get("publicar_en"))
     return bool((idea.get("espera_publicacion") or idea.get("esperaba")) and not idea.get("subiendo_desde")
                 and f and f <= est.ahora() + timedelta(minutes=10))
 
 
-def _devolver(idea, motivo):
+def _devolver(idea, motivo, marca=" 🔧"):
     """La idea vuelve a la lista sin subirse (no es un fallo) y se dice por qué."""
     idea["estado"] = "propuesta"
     for k in ("publicar_en", "reintentar_en", "espera_publicacion", "esperaba", "error", "fallos"):
         idea.pop(k, None)
-    ordenes.mandar(f"⚠️ 🔧 No subo la {idea['n']} «{idea['titulo']}»: {motivo}")
+    ordenes.mandar(f"⚠️{marca} No subo la {idea['n']} «{idea['titulo']}»: {motivo}")
 
 
 SIN_YA = ("el vídeo largo sigue en Oculto y un Short publicado ahora lo destaparía. Pídela con fecha para después de que "
@@ -1566,7 +1617,7 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
     analisis = {} if oculto else _subtitulos(ruta_estado, clave, v, reg)
     for idea in cola:
         if _hora_pasada(idea):
-            _devolver(idea, f"su hora ({ordenes.bonito(idea['publicar_en'])}) pasó mientras esperaba a que saliera el vídeo. "
+            _devolver(idea, f"su hora ({ordenes.bonito(idea['publicar_en'])}) pasó mientras esperaba. "
                             f"Pídela otra vez con /subir {idea['n']} y la hora nueva.")
             est.guardar(e, ruta_estado)
             continue
@@ -1608,16 +1659,20 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
         meta = youtube.metadatos(idea["titulo"], descripcion(v_tg, idea, enlace=como == "publico"), [NOMBRE, "informática", "tutorial"],
                                  privacidad="public", publicar_en=idea.get("publicar_en"))
         meta["snippet"]["categoryId"] = "28"        # Ciencia y tecnología
+        empezada = False
         try:
             token = acceso()                        # uno por subida: una cola larga dura más de 1 h
             titulo = meta["snippet"]["title"]
             vid = ya_subidos.get(titulo) or (idea.get("subiendo_desde")
                                              and youtube.subida_previa(token, titulo, idea["subiendo_desde"]))
             if not vid:
+                empezada = True
                 idea["subiendo_desde"] = est.iso(est.ahora() - timedelta(minutes=2))
                 est.guardar(e, ruta_estado)
                 vid = youtube.subir(token, archivo, meta)
         except youtube.FalloYouTube as ex:
+            if empezada and youtube.sin_cuota(ex):  # (ni llegó a empezar: no hay nada que buscar luego en YouTube)
+                idea.pop("subiendo_desde", None)
             fallar(idea, "subir", ex)
             est.guardar(e, ruta_estado)
             continue

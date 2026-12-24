@@ -175,7 +175,7 @@ def montar(entrada, inicio, duracion, titulo, subtitulos, salida, registro=print
             lista = hls.cargar(entrada)
             base = lista.escribir(inicio, inicio + duracion + 1, ruta_lista)
             p = subprocess.run(comando(ruta_lista, inicio - base, duracion, ruta_ass, salida, recorte=recorte),
-                               capture_output=True, text=True, timeout=1800)
+                               capture_output=True, text=True, timeout=1800, env=red.entorno_minimo())
         except (hls.FalloHLS, OSError, subprocess.SubprocessError) as e:
             ultimo = f"{type(e).__name__}: {e}"[:200]
             registro(f"[montaje] intento {i + 1} falló: {red.sin_urls(ultimo)}")
@@ -206,7 +206,7 @@ def montar(entrada, inicio, duracion, titulo, subtitulos, salida, registro=print
 
 def duracion_video(ruta):
     p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
-                       capture_output=True, text=True, timeout=60)
+                       capture_output=True, text=True, timeout=60, env=red.entorno_minimo())
     try:
         return float(p.stdout.strip())
     except ValueError:
@@ -246,7 +246,7 @@ def montar_trozos(entrada, trozos, titulo, subtitulos_de, salida, registro=print
                             "-filter_complex", filtro, "-map", "[v]", "-map", "[a]",
                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
                             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", salida],
-                           capture_output=True, text=True, timeout=1200)
+                           capture_output=True, text=True, timeout=1200, env=red.entorno_minimo())
         if p.returncode or not os.path.exists(salida):
             raise FalloMontaje("no se pudieron pegar los trozos: " + red.sin_urls((p.stderr or "").strip()[-200:] or "sin detalle"))
         esperado = sum(y - x for x, y in trozos)
@@ -318,7 +318,7 @@ def revisar_desnudos(video, cada=0.5, umbral=0.5, umbral_fuerte=0.75, umbral_tap
     try:
         p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", video,
                             "-vf", f"fps={1 / cada:g},crop={ANCHO}:{juego(recorte)[0]}:0:{juego(recorte)[1]}", "-q:v", "2",
-                            os.path.join(tmp, "f%04d.jpg")], capture_output=True, timeout=600)
+                            os.path.join(tmp, "f%04d.jpg")], capture_output=True, timeout=600, env=red.entorno_minimo())
         fotos = sorted(glob.glob(os.path.join(tmp, "f*.jpg")))
         if p.returncode or not fotos:
             return None, "no se pudieron sacar fotogramas para el filtro"

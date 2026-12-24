@@ -53,7 +53,7 @@ def main(argv=None):
         from . import largos
         crudo = largos.leer_envio(a.vod or _vod_evento())   # (un oculto llega cifrado: «enc:…»)
         vid = principal._id_de(crudo) or crudo.removeprefix("yt:").partition("@")[0]
-        largos.preparar_largo(conf, vid)
+        largos.preparar_largo(conf, vid, ruta_estado=a.estado)
     elif a.orden == "largo":
         from . import largos
         crudo = largos.leer_envio(a.vod or _vod_evento())   # (un oculto llega cifrado: «enc:…»)

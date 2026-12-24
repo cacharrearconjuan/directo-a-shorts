@@ -484,13 +484,14 @@ def mandar_video(ruta, texto, ligero=True):
         if ligero:
             subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", ruta, "-vf", "scale=540:-2",
                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "30", "-c:a", "aac", "-b:a", "96k",
-                            "-movflags", "+faststart", previa], capture_output=True, timeout=600, check=True)
+                            "-movflags", "+faststart", previa], capture_output=True, timeout=600, check=True,
+                           env=red.entorno_minimo())
         # (la URL lleva el token: va por la entrada estándar con --config, no en los argumentos del proceso)
         p = subprocess.run(["curl", "-sS", "-m", "600", "-o", "/dev/null", "-w", "%{http_code}", "--config", "-",
                             "--form-string", f"chat_id={chat}", "--form-string", f"caption={texto[:1000]}",
                             "--form-string", "supports_streaming=true", "-F", f"video=@{envio};type=video/mp4"],
                            input=f'url = "https://api.telegram.org/bot{token}/sendVideo"\n',
-                           capture_output=True, text=True, timeout=630)
+                           capture_output=True, text=True, timeout=630, env=red.entorno_minimo())
         ok = p.stdout.strip() == "200"
         if not ok:
             print(f"[telegram] el vídeo no se pudo mandar (HTTP {p.stdout.strip() or '?'})")

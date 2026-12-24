@@ -165,21 +165,27 @@ jobs:
         if: always() && steps.tsproxy.outcome != 'skipped'
         run: sudo tailscale logout || true
 
-  # Órdenes de Juan por Telegram (/subir, /no, /titulo…), después de cada ronda.
+  # Órdenes de Juan por Telegram (/subir, /no, /titulo…), después de cada ronda. Solo las lee, contesta y lanza lo que
+  # haga falta: no instala nada (biblioteca estándar), porque aquí están el permiso para lanzar trabajos y la clave de
+  # cacharrear-idiomas. Lo que haya que montar va en el trabajo siguiente.
   ordenes:
     needs: [mirar]
     if: always() && (github.event_name == 'schedule' || inputs.modo == 'ronda' || inputs.modo == 'ordenes' || inputs.modo == 'ideas')
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 30
     concurrency:
       group: shorts-ordenes
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
       actions: write          # para lanzar el trabajo aparte de /directo
+    outputs:                  # (públicos: «si» o «no» y claves de estado.json; de un oculto, su huella)
+      montar: ${{ steps.leer.outputs.montar }}
+      procesar: ${{ steps.leer.outputs.procesar }}
+      vod: ${{ steps.leer.outputs.vod }}
     env:
       PYTHONUNBUFFERED: "1"
-      SHORTS_CACHE: _cache
       RONDA_DE: ${{ github.event_name == 'schedule' && 'schedule' || inputs.modo }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
@@ -205,27 +211,51 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
+
+  # Montar y subir lo pedido, en un trabajo aparte: aquí se instalan librerías y programas de fuera, y no hay ni permiso
+  # para lanzar trabajos ni la clave de cacharrear-idiomas. Comparte cola con «ordenes»: mientras se monta no se lee
+  # ninguna orden nueva (nada cambia una idea a medias) y las rondas esperan su turno sin perderse (queue: max).
+  montar:
+    needs: ordenes
+    # (con «mirar» saltado, como en modo=ordenes, sin el «!cancelled()» este también se saltaría)
+    if: ${{ !cancelled() && needs.ordenes.result == 'success' && (needs.ordenes.outputs.montar == 'si' || needs.ordenes.outputs.procesar != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 250                  # (más que la suma de los topes de los pasos, 236)
+    concurrency:
+      group: shorts-ordenes
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: write                     # solo para la rama «estado»
+    env:
+      PYTHONUNBUFFERED: "1"
+      SHORTS_CACHE: _cache
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Traer el estado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash herramientas/estado.sh traer
       - name: Análisis del directo (para los subtítulos)
-        if: (steps.leer.outputs.montar == 'si' || steps.leer.outputs.procesar != '') && (steps.leer.outputs.procesar || steps.leer.outputs.vod) != '' && !startsWith(steps.leer.outputs.procesar || steps.leer.outputs.vod, 'yt_h:')
+        if: (needs.ordenes.outputs.procesar || needs.ordenes.outputs.vod) != '' && !startsWith(needs.ordenes.outputs.procesar || needs.ordenes.outputs.vod, 'yt_h:')
         id: cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: _cache
           # Los vídeos del canal principal («yt:…») siguen con la clave de siempre, la que guarda el trabajo
           # «largo»; solo los directos pasan a «analisis-v2-» (lo vio Gemini el 20-dic). Los ocultos no usan caché.
-          key: ${{ startsWith(steps.leer.outputs.procesar || steps.leer.outputs.vod, 'yt:') && 'analisis-' || 'analisis-v2-' }}${{ steps.leer.outputs.procesar || steps.leer.outputs.vod }}
+          key: ${{ startsWith(needs.ordenes.outputs.procesar || needs.ordenes.outputs.vod, 'yt:') && 'analisis-' || 'analisis-v2-' }}${{ needs.ordenes.outputs.procesar || needs.ordenes.outputs.vod }}
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
-        if: steps.leer.outputs.montar == 'si' || steps.leer.outputs.procesar != ''
         with:
           python-version: "3.12"
           cache: pip
       - name: Instalar ffmpeg, tesseract y librerías
-        if: steps.leer.outputs.montar == 'si' || steps.leer.outputs.procesar != ''
         timeout-minutes: 20
         run: bash herramientas/instalar.sh
       - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte; si no responde, se usa Twitch)
         id: tsproxy
-        if: (steps.leer.outputs.montar == 'si' || steps.leer.outputs.procesar != '')
         continue-on-error: true
         timeout-minutes: 6
         uses: ./.github/actions/yt-proxy
@@ -233,10 +263,10 @@ jobs:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
       - name: Sacar ideas del directo pedido (/directo)
-        if: steps.leer.outputs.procesar != ''
+        if: needs.ordenes.outputs.procesar != ''
         timeout-minutes: 120
         env:
-          PROCESAR: ${{ steps.leer.outputs.procesar }}
+          PROCESAR: ${{ needs.ordenes.outputs.procesar }}
           SUPER_IA_URL: ${{ secrets.SUPER_IA_URL }}
           SUPER_IA_KEY: ${{ secrets.SUPER_IA_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -250,13 +280,13 @@ jobs:
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
         run: python -m shorts procesar --vod="$PROCESAR" --estado _estado/estado.json --trabajo trabajo
       - name: Guardar el análisis en la caché
-        if: always() && steps.leer.outputs.procesar != '' && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
+        if: always() && needs.ordenes.outputs.procesar != '' && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: _cache
-          key: analisis-v2-${{ steps.leer.outputs.procesar }}
+          key: analisis-v2-${{ needs.ordenes.outputs.procesar }}
       - name: Montar y subir lo pedido
-        if: steps.leer.outputs.montar == 'si'
+        if: needs.ordenes.outputs.montar == 'si'
         timeout-minutes: 90
         env:
           SUPER_IA_URL: ${{ secrets.SUPER_IA_URL }}
@@ -271,7 +301,7 @@ jobs:
           YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
-          SHORTS_VOD_ANALISIS: ${{ steps.leer.outputs.vod }}
+          SHORTS_VOD_ANALISIS: ${{ needs.ordenes.outputs.vod }}
         run: python -m shorts ordenes-montar --estado _estado/estado.json --trabajo trabajo
       - name: Guardar el estado
         if: always()

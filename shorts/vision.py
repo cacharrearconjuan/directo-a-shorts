@@ -36,7 +36,8 @@ def fotograma(url_video, t, ancho=640):
         base = hls.cargar(url_video).escribir(max(0.0, t - 1), t + 4, ruta_lista)
         subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *hls.ENTRADA,
                         "-i", ruta_lista, "-ss", f"{max(0.0, t - base):.2f}", "-frames:v", "1",
-                        "-vf", f"scale={ancho}:-2", "-q:v", "3", ruta_jpg], capture_output=True, timeout=120)
+                        "-vf", f"scale={ancho}:-2", "-q:v", "3", ruta_jpg], capture_output=True, timeout=120,
+                       env=red.entorno_minimo())
         img = cv2.imread(ruta_jpg)
         return img
     except (hls.FalloHLS, OSError, subprocess.SubprocessError):
@@ -184,7 +185,7 @@ def fotogramas_tramo(url_video, t, duracion=60, n=9, ancho=640):
         subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *hls.ENTRADA,
                         "-i", lista, "-ss", f"{max(0.0, t - base) + paso / 2:.2f}", "-t", f"{duracion:.1f}",
                         "-vf", f"fps=1/{paso:g},scale={ancho}:-2", "-q:v", "3", os.path.join(tmp, "f%02d.jpg")],
-                       capture_output=True, timeout=180)
+                       capture_output=True, timeout=180, env=red.entorno_minimo())
         fotos = sorted(x for x in os.listdir(tmp) if x.endswith(".jpg"))
         return [cv2.imread(os.path.join(tmp, x)) for x in fotos][:n]
     except (hls.FalloHLS, OSError, subprocess.SubprocessError):
@@ -252,7 +253,7 @@ def fotogramas_video(ruta, n=9):
     tmp = tempfile.mkdtemp(prefix="short_")
     try:
         p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=60, env=red.entorno_minimo())
         dur = float(p.stdout.strip() or 0)
         fotos = []
         for k in range(n):
@@ -261,7 +262,7 @@ def fotogramas_video(ruta, n=9):
             subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{t:.2f}", "-i", ruta,
                             "-frames:v", "1", "-vf",
                             f"crop={montaje.ANCHO}:{montaje.ALTO_JUEGO}:0:{montaje.Y_JUEGO},scale=640:-2", salida],
-                           capture_output=True, timeout=60)
+                           capture_output=True, timeout=60, env=red.entorno_minimo())
             fotos.append(cv2.imread(salida))
         return [f for f in fotos if f is not None]
     except (OSError, ValueError, subprocess.SubprocessError):

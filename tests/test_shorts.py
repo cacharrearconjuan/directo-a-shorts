@@ -4900,6 +4900,7 @@ class TestFugasPuntaAPunta(BaseOculto):
             principal._avisar_choques(est.cargar(self.ruta), [])
             # 5) un error de programación a medias tampoco enseña la traza
             self.info["privacidad"] = "unlisted"
+            falla["err"] = "ERROR: HTTP Error 500"
             with mock.patch.object(largos, "proponer", side_effect=KeyError(SECRETO_IDEA["titulo"])), \
                     mock.patch.object(fuente, "espejo", lambda *a, **k: os.path.join(self.dir, "v.mp4")), \
                     self.assertRaises(SystemExit) as salida:
@@ -5266,11 +5267,291 @@ class TestColaYEntorno(BaseOculto):
         self.assertGreaterEqual(len(condiciones), 9)
         self.assertEqual([c for c in condiciones if "inputs.vod" in c], [])
         partes = wf.split("uses: actions/checkout@")[1:]
-        self.assertEqual(len(partes), 10)
+        self.assertEqual(len(partes), 11)
         for x in partes:
             self.assertEqual(x.splitlines()[1:3], ["        with:", "          persist-credentials: false"])
         for x in wf.split("bash herramientas/estado.sh")[:-1]:            # sin la del checkout, cada uno lleva la suya
             self.assertIn("GH_TOKEN: ${{ github.token }}", x[-160:])
+
+
+class TestCuotaPrivadoYClave(BaseOculto):
+    """Cuota diaria agotada, vídeo programado a mitad del trabajo y cambio de YT_CLIENT_SECRET."""
+
+    def setUp(self):
+        super().setUp()
+        from shorts import principal
+        principal.CUOTA_AVISADA["hasta"] = ""
+
+    def test_vuelta_de_la_cuota_a_las_9_05_de_espana(self):
+        from shorts import youtube
+        for antes, espera in (("2026-12-24T07:30:00Z", "2026-12-24T08:05:00Z"), ("2026-12-24T08:05:00Z", "2026-12-25T08:05:00Z"),
+                              ("2026-07-10T12:00:00Z", "2026-07-11T07:05:00Z"), ("2026-03-28T12:00:00Z", "2026-03-29T07:05:00Z"),
+                              ("2026-10-24T12:00:00Z", "2026-10-25T08:05:00Z")):
+            self.assertEqual(est.iso(youtube.vuelta_cuota(est.fecha(antes))), espera, antes)
+        for si in ("no se pudo leer (HTTP 403 quotaExceeded)", "dailyLimitExceeded", "uploadLimitExceeded"):
+            self.assertTrue(youtube.sin_cuota(youtube.FalloYouTube(si)))
+        self.assertFalse(youtube.sin_cuota("HTTP 403 forbidden"))
+
+    def test_la_cuota_no_cuenta_como_fallo_y_avisa_una_vez(self):
+        from shorts import principal, youtube
+        ideas = [self.idea(n, fallos=2) for n in (171, 172)]
+        for i in ideas:
+            principal._fallo_idea(i, "subir", youtube.FalloYouTube("no se pudo empezar la subida (quotaExceeded)"))
+            self.assertEqual((i["estado"], i["fallos"]), ("en_cola", 2))        # (con uno más se habría parado)
+            self.assertEqual(i["reintentar_en"], est.iso(youtube.vuelta_cuota()))
+        self.assertEqual(len(self.mandados), 1)
+        self.assertIn("La 171 y lo demás", self.mandados[0])
+        i = self.idea(173)
+        principal._fallo_idea(i, "subir", "HTTP 500")            # lo demás, como siempre
+        self.assertEqual(i["fallos"], 1)
+
+    def test_cuota_al_subir_y_hora_pasada_al_volver(self):
+        from shorts import largos, principal, youtube
+        sale = est.iso(est.ahora() + timedelta(hours=1))
+        self.info["privacidad"] = "public"
+        e = est.cargar(self.ruta)
+        v = largos.entrada(e, self.info)
+        v.update(estado="ideas", ideas=[self.idea(publicar_en=sale)])
+        est.guardar(e, self.ruta)
+        clave = "yt:" + SECRETO_VID
+        sin = youtube.FalloYouTube("no se pudo empezar la subida (HTTP 403 quotaExceeded)")
+        with mock.patch.object(largos, "_montar_idea", lambda *a, **k: None), \
+                mock.patch.object(youtube, "subir", side_effect=sin):
+            largos.montar(self.conf, self.ruta, self.dir, clave, registro=lambda *_: None, fallo=principal._fallo_idea)
+        i = self.ideas(clave)[171]
+        self.assertEqual(i["estado"], "en_cola")
+        self.assertNotIn("fallos", i)
+        self.assertNotIn("subiendo_desde", i)                    # (no llegó a empezar)
+        # Vuelve la cuota, pero su hora ya pasó: no se publica en el momento, se pide otra
+        e = est.cargar(self.ruta)
+        e["vods"][clave]["ideas"][0].update(publicar_en=est.iso(est.ahora() - timedelta(hours=1)))
+        e["vods"][clave]["ideas"][0].pop("reintentar_en")
+        est.guardar(e, self.ruta)
+        self.assertEqual(self.montar(clave), [])
+        self.assertEqual(self.ideas(clave)[171]["estado"], "propuesta")
+        self.assertIn("hora nueva", self.mandados[-1])
+
+    def test_cuota_con_subida_anterior_a_medias_no_pierde_la_pista(self):
+        from shorts import largos, principal, youtube
+        antes = est.iso(est.ahora() - timedelta(hours=2))
+        clave = self.poner(self.idea(publicar_en=est.iso(est.ahora() + timedelta(days=2)), subiendo_desde=antes))
+        with mock.patch.object(largos, "_montar_idea", lambda *a, **k: None), \
+                mock.patch.object(youtube, "subida_previa", side_effect=youtube.FalloYouTube("quotaExceeded")):
+            largos.montar(self.conf, self.ruta, self.dir, clave, registro=lambda *_: None, fallo=principal._fallo_idea)
+        self.assertEqual(self.ideas(clave)[171]["subiendo_desde"], antes)
+
+    def test_cuota_en_los_shorts_de_los_directos(self):
+        from shorts import fuente, montaje, principal, vision, youtube
+        pasada = est.iso(est.ahora() - timedelta(hours=1))
+        e = est.cargar(self.ruta)
+        e["vods"]["123"] = {"estado": "ideas", "titulo": "Directo", "ideas": [
+            self.idea(5, publicar_en=est.iso(est.ahora() + timedelta(days=1))), self.idea(6, publicar_en=pasada, esperaba=True)]}
+        est.guardar(e, self.ruta)
+        with mock.patch.object(principal, "_buscar_vod", side_effect=RuntimeError("x")), \
+                mock.patch.object(principal, "_alinear_youtube", lambda *a: None), \
+                mock.patch.object(youtube, "token_acceso", lambda *a: "t"), \
+                mock.patch.object(youtube, "comprobar_canal", lambda *a: "x"), \
+                mock.patch.object(fuente, "urls", lambda *a: {"video": "v"}), \
+                mock.patch.object(montaje, "montar_trozos", lambda *a, **k: None), \
+                mock.patch.object(montaje, "revisar_desnudos", lambda *a, **k: (True, "ok")), \
+                mock.patch.object(vision, "fotogramas_video", lambda *a: []), \
+                mock.patch.object(youtube, "subir", side_effect=youtube.FalloYouTube("(HTTP 403 quotaExceeded)")):
+            principal._montar_vod(self.conf, self.ruta, self.dir, "123", lambda *_: None)
+        i = self.ideas("123")
+        self.assertEqual((i[5]["estado"], i[5]["reintentar_en"]), ("en_cola", est.iso(youtube.vuelta_cuota())))
+        self.assertNotIn("fallos", i[5])
+        self.assertNotIn("subiendo_desde", i[5])
+        self.assertEqual(i[6]["estado"], "propuesta")            # la que ya había perdido su hora
+        self.assertTrue(any(m.startswith("⚠️ No subo la 6") for m in self.mandados))
+
+    def _procesar(self, err="", tras=None, **k):
+        """largos.procesar con yt-dlp fallando con `err`; `tras`: la privacidad que pasa a tener el vídeo."""
+        from shorts import fuente, largos
+
+        def ytdlp(*a, **k2):
+            if tras:
+                self.info["privacidad"] = tras
+            raise fuente.FalloFuente(err)
+        esperas = []
+        with mock.patch.object(fuente, "_ytdlp", ytdlp), mock.patch.object(fuente, "espejo", side_effect=fuente.FalloFuente("x")), \
+                mock.patch("time.sleep", esperas.append):
+            v = largos.procesar(self.conf, self.ruta, SECRETO_VID, self.dir, registro=lambda *_: None)
+        return v, esperas
+
+    def test_programado_a_mitad_se_dice_y_no_se_reintenta(self):
+        from shorts import largos
+        clave = self.poner(estado="pedido", ideas=[])
+        for err in (f"ERROR: [youtube] {SECRETO_VID}: Private video. Sign in if you've been granted access", "ERROR: HTTP Error 500"):
+            self.info["privacidad"] = "unlisted"
+            self.mandados.clear()
+            v, esperas = self._procesar(err, tras="private")
+            self.assertEqual((v["estado"], v["error"]), ("error", "el vídeo pasó a privado o programado"))
+            self.assertNotIn("reintentos", v)
+            self.assertEqual(len(self.mandados), 1)
+            self.assertIn("ha pasado a privado o programado", self.mandados[0])
+            self.assertNotIn("limitando", self.mandados[0])
+            if "Private" in err:
+                self.assertEqual(esperas, [])                    # a la primera, sin esperar entre intentos
+        self.assertNotIn(SECRETO_VID, self.crudo())
+        # Cuando se publique, la ronda lo coge como nuevo (es lo que promete el mensaje)
+        e = est.cargar(self.ruta)
+        self.assertEqual(e["vods"][clave]["estado"], "error")
+        hechos, luego = largos._ya_preparados(e, [dict(self.info, privacidad="public")])
+        self.assertEqual((hechos, luego), (set(), set()))
+        # Y si de verdad es YouTube quien limita, se sigue diciendo eso
+        self.info["privacidad"] = "unlisted"
+        self.mandados.clear()
+        self.poner(estado="pedido", ideas=[])
+        v, _ = self._procesar("ERROR: Sign in to confirm you're not a bot")
+        self.assertEqual(v["estado"], "esperando")
+        self.assertIn("limitando", self.mandados[0])
+
+    def test_ya_programado_al_arrancar_cierra_el_pedido(self):
+        from shorts import largos, principal
+        clave = self.poner(estado="pedido", ideas=[], pedido_en=est.iso(est.ahora() - timedelta(hours=9)))
+        self.info["privacidad"] = "private"
+        with mock.patch.object(largos, "canal_principal", lambda c: "UCx"):
+            self.assertFalse(largos.preparar_largo(self.conf, SECRETO_VID, registro=lambda *_: None, ruta_estado=self.ruta))
+        v = est.cargar(self.ruta)["vods"][clave]
+        self.assertEqual(v["estado"], "error")
+        self.assertNotIn("pedido_en", v)
+        e = est.cargar(self.ruta)
+        principal._pedidos_colgados(e)
+        self.assertEqual(len(self.mandados), 1)                  # solo el aviso de que es privado
+        # Con ideas de antes, las conserva y siguen valiendo
+        clave = self.poner(self.idea(estado="propuesta"), estado="pedido")
+        largos._cerrar_pedido(self.ruta, SECRETO_VID, "x")
+        self.assertEqual(est.cargar(self.ruta)["vods"][clave]["estado"], "ideas")
+
+    def test_cambio_de_clave_se_avisa_una_vez(self):
+        from shorts import ordenes, principal
+        clave = self.poner(self.idea(tiktok="pedido"), self.idea(172, estado="subida", youtube="x"), estado="esperando",
+                           aviso_pendiente=True, siguiente=est.iso(est.ahora()))
+        antes = self.crudo()
+        e = est.cargar(self.ruta)
+        principal._ocultos_ilegibles(e)                          # con la clave de siempre, nada
+        with mock.patch.dict(os.environ, {"YT_CLIENT_SECRET": ""}):   # sin clave en este paso, tampoco
+            e2 = est.cargar(self.ruta)
+            principal._ocultos_ilegibles(e2)
+            self.assertEqual(e2["vods"][clave]["estado"], "esperando")
+        self.assertEqual(self.mandados, [])
+        with mock.patch.dict(os.environ, {"YT_CLIENT_SECRET": "otra-clave", "RONDA_DE": ""}), \
+                mock.patch.object(ordenes, "mensajes_nuevos", lambda o: ([], o)), \
+                mock.patch.object(principal, "_subidas_youtube", lambda **k: None), \
+                mock.patch.object(principal, "_videos_largos", lambda *a, **k: None), \
+                mock.patch.object(principal, "_rendimiento_semanal", lambda *a, **k: None):
+            for _ in range(2):                                   # (por la ronda de verdad, dos veces)
+                principal.leer_ordenes(self.conf, self.ruta)
+            v = est.cargar(self.ruta)["vods"][clave]
+        self.assertEqual(len(self.mandados), 1)
+        self.assertIn("YT_CLIENT_SECRET", self.mandados[0])
+        self.assertEqual((v["estado"], v["motivo"]), ("error", "clave"))
+        self.assertEqual([i["estado"] for i in v["ideas"]], ["frenada", "subida"])
+        self.assertNotIn("tiktok", v["ideas"][0])
+        for k in ("siguiente", "aviso_pendiente"):
+            self.assertNotIn(k, v)
+        cifrado = json.loads(antes)["vods"][clave]["oculto_enc"]
+        self.assertIn(cifrado, self.crudo())                     # lo cifrado se queda como estaba
+
+
+class TestRegistroYAislamiento(unittest.TestCase):
+    def test_info_video_distingue_la_cuota_de_un_video_que_no_esta(self):
+        from shorts import largos, youtube
+        with mock.patch.object(largos.red, "pedir", lambda *a, **k: resp(403, {"error": {"errors": [{"reason": "quotaExceeded"}]}})):
+            with self.assertRaises(youtube.FalloYouTube) as c:
+                largos.info_video("t", "abcdefghijk")
+            self.assertTrue(youtube.sin_cuota(c.exception))
+            with self.assertRaises(youtube.FalloYouTube) as c:   # (la primera petición de cada subida)
+                youtube.canal_del_token("t")
+            self.assertTrue(youtube.sin_cuota(c.exception))
+        with mock.patch.object(largos.red, "pedir", lambda *a, **k: resp(404, {})):
+            self.assertIsNone(largos.info_video("t", "abcdefghijk"))
+
+    def test_avisos_de_bloqueo_sin_id_en_el_estado(self):
+        from shorts import ordenes, principal
+        mandados, e = [], {"vods": {}}
+        x = {"id": "Programado1", "bloqueo": "rechazado", "titulo": "T", "segundos": 50, "publicar_en": None}
+        with mock.patch.object(ordenes, "mandar", lambda m, **k: mandados.append(m) or True):
+            principal._avisar_bloqueos(e, [x])
+            principal._avisar_bloqueos(e, [x])
+        self.assertEqual(len(mandados), 1)
+        self.assertIn("Programado1", mandados[0])                # (al grupo privado, con su enlace)
+        self.assertNotIn("Programado1", json.dumps(e))
+
+    def test_registro_sin_horas_de_lo_programado(self):
+        import io
+        from contextlib import redirect_stdout
+        from shorts import ordenes, principal
+        ruta = os.path.join(tempfile.mkdtemp(), "e.json")
+        self.addCleanup(shutil.rmtree, os.path.dirname(ruta), ignore_errors=True)
+        est.guardar({"vods": {}}, ruta)
+        sale = (est.ahora() + timedelta(days=2)).replace(hour=17, minute=37, second=0)
+
+        def sub(i, seg, mas):
+            return {"id": i, "titulo": "Secreto " + i, "segundos": seg, "publicar_en": est.iso(sale + timedelta(minutes=mas)),
+                    "publicado": est.iso(est.ahora()), "privacidad": "private", "canal": "principal", "bloqueo": "", "directo": False,
+                    "emision": "none", "duracion": "PT10M", "estreno": False}
+        subidas = [sub("LargoSecret", 900, 0), sub("ShortSecret", 40, 20)]
+        mandados, out = [], io.StringIO()
+        with mock.patch.object(principal, "_subidas_youtube", lambda **k: subidas), redirect_stdout(out), \
+                mock.patch.object(ordenes, "mandar", lambda m, **k: mandados.append(m) or True):
+            principal.calendario(CONF, ruta)
+            principal._avisar_choques(est.cargar(ruta), subidas)
+        texto = out.getvalue()
+        self.assertIn("[calendario] ⚠️ 1 choque(s)", texto)
+        self.assertIn("aviso de choque", texto)
+        self.assertNotRegex(texto, r"\d{1,2}:\d{2}")             # ninguna hora
+        self.assertNotIn("🎬", texto)
+        self.assertNotIn("ecret", texto)
+        self.assertEqual(len(mandados), 2)                       # el detalle, a Telegram
+
+    def test_ningun_programa_externo_hereda_los_secretos(self):
+        import ast
+        import glob
+        from shorts import red
+        raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        n_total = 0
+        for ruta in glob.glob(os.path.join(raiz, "shorts", "*.py")):
+            with open(ruta, encoding="utf-8") as f:
+                arbol = ast.parse(f.read())
+            for n in ast.walk(arbol):
+                if isinstance(n, ast.Call) and ast.unparse(n.func) in ("subprocess.run", "subprocess.Popen", "subprocess.call",
+                                                                       "subprocess.check_output", "os.system", "os.popen"):
+                    n_total += 1
+                    env = " ".join(ast.unparse(k.value) for k in n.keywords if k.arg == "env")
+                    self.assertIn("red.entorno_minimo()", env, f"{os.path.basename(ruta)}:{n.lineno}")
+                    self.assertNotIn("os.environ", env)
+        self.assertGreater(n_total, 25)
+        with mock.patch.dict(os.environ, {"YT_REFRESH_TOKEN": "x", "GH_TOKEN": "x", "TELEGRAM_ORDENES_TOKEN": "x", "PATH": "/bin"}):
+            self.assertLess(set(red.entorno_minimo()), set(red.ENTORNO) | {""})
+
+    def test_quien_lee_las_ordenes_no_instala_nada(self):
+        import yaml
+        wf = yaml.safe_load(_leer_repo(".github", "workflows", "shorts.yml"))
+        leer, montar = wf["jobs"]["ordenes"], wf["jobs"]["montar"]
+        for no in ("instalar.sh", "pip", "setup-python", "yt-proxy", "actions/cache", "GEMINI"):
+            self.assertNotIn(no, json.dumps(leer["steps"]))
+        # Lanzar trabajos y la clave de cacharrear-idiomas, solo ahí
+        self.assertEqual([j for j, d in wf["jobs"].items() if (d.get("permissions") or {}).get("actions") == "write"], ["ordenes"])
+        self.assertEqual([j for j, d in wf["jobs"].items() if "IDIOMAS_DISPATCH_TOKEN" in json.dumps(d)], ["ordenes"])
+        self.assertIn("instalar.sh", json.dumps(montar["steps"]))
+        self.assertEqual(montar["needs"], "ordenes")
+        # La misma cola y sin perder a nadie; y que no se salte cuando «mirar» se salta
+        for j in (leer, montar):
+            self.assertEqual(j["concurrency"], {"group": "shorts-ordenes", "cancel-in-progress": False, "queue": "max"})
+        self.assertIn("!cancelled()", montar["if"])
+        self.assertIn("needs.ordenes.result == 'success'", montar["if"])
+        self.assertNotIn("steps.leer", json.dumps(montar))
+        self.assertEqual(set(leer["outputs"]), {"montar", "procesar", "vod"})
+        self.assertGreater(montar["timeout-minutes"], sum(p.get("timeout-minutes", 0) for p in montar["steps"]) + 10)
+
+    def test_librerias_fijadas_con_hash(self):
+        bloques = re.split(r"\n(?=[a-z])", re.sub(r"(?m)^\s*#.*\n", "", _leer_repo("requirements.txt")).strip())
+        nombres = {b.split("==")[0] for b in bloques}
+        for b in bloques:
+            self.assertRegex(b, r"^[a-z0-9-]+==[\w.]+ ")
+            self.assertIn("--hash=sha256:", b)
+        self.assertLessEqual({"numpy", "opencv-python-headless", "nudenet", "onnxruntime", "bgutil-ytdlp-pot-provider"}, nombres)
 
 
 if __name__ == "__main__":

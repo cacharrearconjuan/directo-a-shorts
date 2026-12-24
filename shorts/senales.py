@@ -173,7 +173,7 @@ def _tesseract(img, psm=6, tsv=True):
     cmd = ["tesseract", "stdin", "stdout", "-l", "spa", "--psm", str(psm)] + (["tsv"] if tsv else [])
     # Un hilo por tesseract: van varios a la vez y, con OpenMP, se pisan entre ellos.
     p = subprocess.run(cmd, input=buf.tobytes(), capture_output=True, timeout=OCR_TIEMPO,
-                       env=dict(os.environ, OMP_THREAD_LIMIT="1"))
+                       env=dict(red.entorno_minimo(), OMP_THREAD_LIMIT="1"))
     return p.stdout.decode("utf-8", "replace")
 
 
@@ -286,7 +286,7 @@ def _leer_trozo(lista, desde, hasta, cada=None):
            "-i", ruta, "-map", "0:v:0", "-an",
            "-vf", f"{elegir}scale={ANCHO}:{ALTO}:flags=bilinear,showinfo", "-fps_mode", "passthrough",
            "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0, env=red.entorno_minimo())
     tiempos, cola, ultimas = [], queue.Queue(maxsize=6), collections.deque(maxlen=5)
 
     def errores():
@@ -389,7 +389,7 @@ def volumen(url, duracion, registro=print):
                    "-vn", "-af", "aresample=16000,asetnsamples=n=16000:p=0,astats=metadata=1:reset=1,"
                    "ametadata=mode=print:file=-", "-f", "null", "-"]
             p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=1,
-                                 universal_newlines=True, encoding="utf-8", errors="replace")
+                                 universal_newlines=True, encoding="utf-8", errors="replace", env=red.entorno_minimo())
             cola = queue.Queue()
             threading.Thread(target=lambda: ([cola.put(x) for x in p.stdout], cola.put(None)), daemon=True).start()
             actual, valores, ok = None, {}, False
