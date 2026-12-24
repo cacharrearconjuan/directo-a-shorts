@@ -27,6 +27,7 @@ import tempfile
 import threading
 
 from . import red, twitch, youtube
+from . import estado as est
 from .discreto import Publico
 
 _espejos = {}
@@ -40,7 +41,8 @@ class Bloqueado(FalloFuente):
     """YouTube ha frenado la conexión de casa y no hay otra fuente: no es un fallo del vídeo, hay que esperar."""
 
 
-# Lo que ha pasado con YouTube en este trabajo (pausa.al_acabar lo lleva al estado). «pausa»: con ella en marcha, los
+# Lo que ha pasado con YouTube en este trabajo (pausa.al_acabar lo lleva al estado): «bajado» y «bloqueado», cuándo fue la
+# última vez (o False). «pausa»: con ella en marcha, los
 # directos que Twitch aún tiene salen de Twitch sin preguntar a YouTube. «pedidos» y «tokens»: PO tokens de la última vez
 CONEXION = {"bajado": False, "bloqueado": False, "pausa": False, "pedidos": 0, "tokens": 0}
 
@@ -306,7 +308,7 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
                 break
             except FalloFuente as ex:
                 if es_bloqueo(ex):                  # no se le pasa esperando unos minutos
-                    CONEXION["bloqueado"] = True
+                    CONEXION["bloqueado"] = est.ahora()
                     registro(Publico(f"[fuente] YouTube limita la conexión de casa con el cliente normal ({tokens()})"))
                     raise
                 # 403/429 de googlevideo: suele ser pasajero (varios vídeos a la vez por la misma conexión)
@@ -337,7 +339,7 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
     if not hechos:
         raise FalloFuente("yt-dlp no dejó ningún archivo")
     if cliente == "normal":
-        CONEXION.update(bajado=True, bloqueado=False)
+        CONEXION.update(bajado=est.ahora(), bloqueado=False)
     with contextlib.suppress(OSError, subprocess.SubprocessError):   # (solo para el registro)
         codec, altura = _codec_y_alto(hechos[0])
         registro(Publico(f"[fuente] bajado con el cliente {cliente}: {codec or '?'} {altura}p en "

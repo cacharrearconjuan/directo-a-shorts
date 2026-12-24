@@ -26,6 +26,50 @@ class _SinRedirecciones(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class _SinClavesFuera(urllib.request.HTTPRedirectHandler):
+    """Sigue las redirecciones, pero a otro servidor (o de https a http) no le manda las claves de las cabeceras."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        nueva = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if nueva is not None and _origen(nueva.full_url) != _origen(req.full_url):
+            for donde in (nueva.headers, nueva.unredirected_hdrs):
+                for k in [k for k in donde if CON_CLAVE.search(k)]:
+                    del donde[k]
+        return nueva
+
+
+CON_CLAVE = re.compile(r"authorization|cookie|token|key|secret", re.I)
+
+
+_TIEMPO = r"(?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)(ms|s))?"
+
+
+def _duracion_texto(t):
+    """Segundos de «45», «45s», «12m34.5s», «1h2m3s» o «450ms»; None si no es eso."""
+    t = str(t or "").strip().lower()
+    if re.fullmatch(r"\d{1,9}(?:\.\d+)?", t):
+        return float(t)
+    m = re.fullmatch(_TIEMPO, t)
+    if not t or not m:
+        return None
+    h, mi, s, u = m.groups()
+    return int(h or 0) * 3600 + int(mi or 0) * 60 + float(s or 0) / (1000 if u == "ms" else 1)
+
+
+def segundos_espera(r):
+    """Lo que pide esperar un 429: lo mayor entre la cabecera Retry-After y lo que diga el mensaje («try again in
+    12m34.5s» de Groq, «retryDelay: 37s» de Google). None si no dice nada que se entienda. Un día, como mucho."""
+    m = re.search(r'(?:retryDelay"?\s*:\s*"?|try again in\s+)([0-9][0-9hms.]*)', r.texto or "", re.I)
+    vistos = [_duracion_texto(r.cabecera("retry-after")), _duracion_texto(m.group(1).rstrip(".")) if m else None]
+    vistos = [x for x in vistos if x is not None]
+    return min(86400.0, max(vistos)) if vistos else None
+
+
+def _origen(url):
+    u = urllib.parse.urlsplit(url)
+    return u.scheme, u.hostname, u.port or {"http": 80, "https": 443}.get(u.scheme)
+
+
 def _leer_con_tope(stream, max_bytes):
     datos = stream.read(max_bytes + 1)
     if len(datos) > max_bytes:
@@ -99,8 +143,7 @@ def pedir(url, timeout=30, cabeceras=None, datos=None, metodo=None, form=None,
         return FALSO(url, c, cuerpo, metodo or ("POST" if cuerpo is not None else "GET"))
     try:
         req = urllib.request.Request(url, data=cuerpo, headers=c, method=metodo)
-        abrir = (urllib.request.urlopen if seguir_redirecciones
-                 else urllib.request.build_opener(_SinRedirecciones()).open)
+        abrir = urllib.request.build_opener(_SinClavesFuera() if seguir_redirecciones else _SinRedirecciones()).open
         with abrir(req, timeout=timeout) as f:
             b, grande = _leer_con_tope(f, max_bytes)
             if grande:

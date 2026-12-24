@@ -11,9 +11,11 @@ En estado.json (público), dentro de «latido», solo fechas y cuentas, nada de 
   pausa_youtube_ultimo   último bloqueo
   pausa_youtube_veces    bloqueos seguidos
   pausa_youtube_avisada  ya se ha avisado de esta racha
+  pausa_youtube_modificada  cuándo pasó lo último que se sabe (un bloqueo o una descarga buena). Con dos trabajos
+                         guardando a la vez, mezclar.py se queda con el bloque entero más reciente
   youtube_bajada         última descarga buena
 Las descargas las apunta fuente.CONEXION; `al_acabar` lo pasa al estado."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from . import estado as est
 from . import fuente, largos, ordenes, youtube
@@ -28,9 +30,19 @@ CLAVES = ("pausa_youtube_hasta", "pausa_youtube_desde", "pausa_youtube_ultimo", 
 
 
 def activa(e, ahora=None):
-    """Hasta cuándo no se le pide nada a YouTube; None si no hay pausa."""
-    hasta = est.fecha((e.get("latido") or {}).get("pausa_youtube_hasta"))
-    return hasta if hasta and hasta > (ahora or est.ahora()) else None
+    """Hasta cuándo no se le pide nada a YouTube; None si no hay pausa. Una fecha vacía, estropeada o más lejana de lo
+    que puede durar una pausa no cuenta: ante la duda, la cola sigue."""
+    ahora = ahora or est.ahora()
+    lat = e.get("latido")
+    hasta = est.fecha(lat.get("pausa_youtube_hasta")) if isinstance(lat, dict) else None
+    return hasta if hasta and ahora < hasta <= ahora + SIGUIENTES + timedelta(hours=1) else None
+
+
+def _veces(lat):
+    try:
+        return max(0, int(lat.get("pausa_youtube_veces") or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 def _min(delta):
@@ -48,9 +60,10 @@ def anotar(e, ahora=None, registro=print):
         for k in CLAVES:
             lat.pop(k, None)
         lat["pausa_youtube_desde"] = est.iso(ahora)
-    veces = int(lat.get("pausa_youtube_veces") or 0) + 1
+    veces = _veces(lat) + 1
     hasta = ahora + (PRIMERA if veces == 1 else SIGUIENTES)
-    lat.update(pausa_youtube_veces=veces, pausa_youtube_ultimo=est.iso(ahora), pausa_youtube_hasta=est.iso(hasta))
+    lat.update(pausa_youtube_veces=veces, pausa_youtube_ultimo=est.iso(ahora), pausa_youtube_hasta=est.iso(hasta),
+               pausa_youtube_modificada=est.iso(ahora))
     bajada = est.fecha(lat.get("youtube_bajada"))
     registro(f"[pausa] YouTube limita la conexión de casa: bloqueo {veces} seguido, "
              f"{_min(ahora - (est.fecha(lat.get('pausa_youtube_desde')) or ahora))} min desde el primero; "
@@ -67,6 +80,7 @@ def levantar(e, ahora=None, registro=print):
                  f"el primer bloqueo, {lat.get('pausa_youtube_veces')} seguido(s)")
     for k in CLAVES:
         lat.pop(k, None)
+    lat["pausa_youtube_modificada"] = est.iso(ahora)
     for _, _, i in _ideas(e):
         if i.get("limitada_desde"):                 # («esperaba» se queda: si se le pasó la hora, se devuelve)
             for k in ("limitada_desde", "reintentar_en", "error"):
@@ -137,6 +151,11 @@ def repartir(e, ahora=None, registro=print):
                  f"próximo intento en {max(0, _min(hasta - ahora))} min")
 
 
+def _cuando(x):
+    """La hora de lo que pasó: un trabajo largo guarda mucho después, y mandaría sobre algo más nuevo de otro."""
+    return x if isinstance(x, datetime) else None
+
+
 def al_acabar(ruta_estado, registro=print):
     """Después de usar YouTube: pasa al estado lo que ha ido apuntando fuente.CONEXION. Dice si sigue la pausa."""
     c = fuente.CONEXION
@@ -144,9 +163,9 @@ def al_acabar(ruta_estado, registro=print):
     c.update(bajado=False, bloqueado=False)
     e = est.cargar(ruta_estado)
     if bajado:
-        levantar(e, registro=registro)
+        levantar(e, _cuando(bajado), registro)
     if bloqueado:
-        anotar(e, registro=registro)
+        anotar(e, _cuando(bloqueado), registro)
     habia = activa(e)
     repartir(e, registro=registro)
     if bajado or bloqueado or habia:

@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from datetime import timedelta
 
 from . import discreto
@@ -333,6 +334,10 @@ def _pedido_directo(conf, e, pedido):
         return ""
     procesar_vod = ""
     v = est.entrada(e, vod)
+    pedido_en = est.fecha(v.get("pedido_en")) if v.get("estado") == "pedido" else None
+    if pedido_en and est.ahora() - pedido_en < timedelta(minutes=170):   # (como _pedidos_colgados: luego se libera)
+        ordenes.mandar(f"⏳ Ya estoy con «{vod['titulo']}»: te mando las ideas en cuanto acabe.")
+        return ""
     for k in ("momentos", "reserva", "siguiente", "error"):   # las ideas de antes se quedan
         v.pop(k, None)
     v["intentos"] = 0
@@ -690,6 +695,24 @@ def preparar_directo(ruta_estado, vod_id):
         v["intentos"] = 0
         est.marcar(v, "pedido", pedido_en=v.get("pedido_en") or est.iso(est.ahora()))
         est.guardar(e, ruta_estado)
+
+
+def soltar_directo(ruta_estado, vod_id):
+    """El trabajo de /directo falló (ya se avisa): que no siga «pedido», para poder pedirlo otra vez enseguida."""
+    e = est.cargar(ruta_estado)
+    v = e["vods"].get(str(vod_id))
+    if v and v.get("estado") == "pedido":
+        est.marcar(v, "error", error="el trabajo de /directo falló")
+        v.pop("pedido_en", None)
+        est.guardar(e, ruta_estado)
+
+
+def clave_cache_directo(ruta_estado, vod_id):
+    """La clave de la caché del análisis de un directo ("" = sin caché). Lleva su id y se ve en el registro: solo si es de
+    Twitch o ya está en el estado, que es público."""
+    if str(vod_id).isdigit() or str(vod_id) in est.cargar(ruta_estado)["vods"]:
+        return f"analisis-v2-{vod_id}"
+    return ""
 
 
 def _pedidos_colgados(e, minutos=170, minutos_largo=200, tope_h=48):
@@ -1220,7 +1243,7 @@ def _fotogramas(conf, vod, v):
                                capture_output=True, text=True, timeout=300, env=red.entorno_minimo())
             if p.returncode or not os.path.exists(mp3):
                 return ""
-            frases = largos.transcribir(mp3, carpeta, lambda *_: None, comprobar_voz=False)
+            frases = largos.transcribir(mp3, carpeta, lambda *_: None, comprobar_voz=False, limite=time.time() + 180)
             return " ".join(t for t0, t1, t in frases if t1 > a - base and t0 < b - base)
         except Exception:  # sin Whisper, el juez juzga como antes
             return ""

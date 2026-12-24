@@ -48,10 +48,12 @@ permissions:
   contents: read
 
 # Cada trabajo lleva su propia cola: las órdenes (cada 10 min) no esperan a que acabe de procesarse un
-# directo (30-40 min), y dos procesados nunca van a la vez. Prueba y diagnóstico van aparte; /directo,
-# y el lote, uno por pedido; los vídeos largos comparten cola y van de uno en uno. Al guardar, el estado se mezcla.
+# directo (30-40 min), y dos procesados nunca van a la vez. Prueba y diagnóstico van aparte; cada /directo, en la
+# suya (el mismo dos veces no: lo mira quien lo lanza); el lote y los vídeos largos comparten cola y van de uno en uno.
+# Al guardar, el estado se mezcla. El vídeo pedido (inputs.vod) no va aquí, ni en un env: ni en el if: de un trabajo:
+# GitHub los enseña. Python lo lee del evento.
 concurrency:
-  group: ${{ (inputs.modo == 'directo' || inputs.modo == 'lote') && format('shorts-{0}-{1}', inputs.modo, inputs.vod) || (inputs.modo == 'largo' && 'shorts-largo' || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico' || inputs.modo == 'proxy' || inputs.modo == 'calendario') && 'shorts-manual' || format('shorts-ronda-{0}', github.run_id))) }}
+  group: ${{ inputs.modo == 'directo' && format('shorts-directo-{0}', github.run_id) || inputs.modo == 'lote' && 'shorts-lote' || (inputs.modo == 'largo' && 'shorts-largo' || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico' || inputs.modo == 'proxy' || inputs.modo == 'calendario') && 'shorts-manual' || format('shorts-ronda-{0}', github.run_id))) }}
   cancel-in-progress: false
   queue: max            # los vídeos largos esperan su turno (por defecto, GitHub solo deja uno en espera)
 
@@ -74,15 +76,13 @@ jobs:
         run: bash herramientas/estado.sh traer
       - name: ¿Hay un directo nuevo?
         id: mirar
-        env:
-          FORZAR: ${{ inputs.modo == 'ideas' && inputs.vod || '' }}
-        run: python3 -m shorts mirar --estado _estado/estado.json --vod="$FORZAR"
+        run: python3 -m shorts mirar --estado _estado/estado.json
 
   procesar:
     needs: mirar
     if: needs.mirar.outputs.vod != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 265                  # (más que la suma de los topes de los pasos, 246; igual en los demás)
     concurrency:
       group: shorts-procesar
       cancel-in-progress: false
@@ -316,16 +316,13 @@ jobs:
   directo:
     if: github.event_name == 'workflow_dispatch' && inputs.modo == 'directo'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 160                  # (menos que los 170 min de principal._pedidos_colgados)
     permissions:
       contents: write
     env:
       PYTHONUNBUFFERED: "1"
       SHORTS_CACHE: _cache
-      VOD: ${{ inputs.vod }}
     steps:
-      - name: ¿Viene el directo?
-        run: if [ -z "$VOD" ]; then echo "::error::Falta el directo (vod)"; exit 1; fi
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           persist-credentials: false
@@ -333,12 +330,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh traer
+      - name: ¿Viene el directo?
+        id: prep
+        run: python3 -m shorts directo-clave --estado _estado/estado.json
       - name: Análisis guardado de otra vez (caché de Actions, no pública)
+        if: steps.prep.outputs.cache_key != ''
         id: cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: _cache
-          key: analisis-v2-${{ inputs.vod }}
+          key: ${{ steps.prep.outputs.cache_key }}
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.12"
@@ -356,7 +357,7 @@ jobs:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
       - name: Preparar el directo (sin perder sus ideas de antes)
-        run: python3 -m shorts preparar --vod="$VOD" --estado _estado/estado.json
+        run: python3 -m shorts preparar --estado _estado/estado.json
       - name: Sacar ideas del directo pedido
         timeout-minutes: 120
         env:
@@ -371,20 +372,22 @@ jobs:
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
-        run: python -m shorts procesar --vod="$VOD" --estado _estado/estado.json --trabajo trabajo
+        run: python -m shorts procesar --estado _estado/estado.json --trabajo trabajo
       - name: Si falla, avisar por Telegram
         if: failure()
         env:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
           INSTALAR: ${{ steps.instalar.outcome }}
-        run: python3 -c "from shorts import ordenes; ordenes.aviso_fallo('directo')"
+        run: |
+          python3 -c "from shorts import ordenes; ordenes.aviso_fallo('directo')"
+          python3 -m shorts directo-soltar --estado _estado/estado.json
       - name: Guardar el análisis en la caché
-        if: always() && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
+        if: always() && steps.prep.outputs.cache_key != '' && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: _cache
-          key: analisis-v2-${{ inputs.vod }}
+          key: ${{ steps.prep.outputs.cache_key }}
       - name: Guardar el estado (mezclado con lo que hayan hecho las rondas)
         if: always()
         env:
@@ -514,11 +517,10 @@ jobs:
       - name: Elegir los vídeos y lanzar sus trabajos
         env:
           GH_TOKEN: ${{ github.token }}
-          VOD: ${{ inputs.vod }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
-        run: python3 -m shorts lote --vod="$VOD" --estado _estado/estado.json
+        run: python3 -m shorts lote --estado _estado/estado.json
       - name: Guardar el estado
         if: always()
         env:
@@ -544,19 +546,17 @@ jobs:
         run: bash herramientas/estado.sh traer
       - name: Mirar los Shorts de cada día
         env:
-          DIAS: ${{ inputs.vod }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
-        run: python3 -m shorts calendario --vod="$DIAS" --estado _estado/estado.json
+        run: python3 -m shorts calendario --estado _estado/estado.json
 
   prueba:
     if: github.event_name == 'workflow_dispatch' && inputs.modo == 'prueba'
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 265
     env:
-      VOD: ${{ inputs.vod }}
       PRIVADO: ${{ inputs.privado }}
       PUBLICO: ${{ inputs.publico }}
       SHORTS_SIN_CASA: ${{ inputs.sin_casa }}
@@ -598,7 +598,7 @@ jobs:
           EXTRA=""
           if [ "$PRIVADO" = "true" ]; then EXTRA="--privado"; fi
           if [ "$PUBLICO" = "true" ]; then EXTRA="--publico"; fi
-          python -m shorts prueba --vod="$VOD" --momento="$MOMENTO" --solo="$SOLO" --trabajo trabajo $EXTRA
+          python -m shorts prueba --momento="$MOMENTO" --solo="$SOLO" --trabajo trabajo $EXTRA
       - name: "Shorts de la prueba (artefacto de 1 día, el repositorio es público)"
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
@@ -625,6 +625,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      - name: Vídeo pedido (del evento, tapado; a un archivo, no a una variable)
+        run: python3 -m shorts pedido --archivo "$RUNNER_TEMP/vod.txt"
       - name: Entrar en la tailnet aparte (solo puede tocar los puertos 8888 y 4416 del OMV)
         uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade  # v3.3.0
         with:
@@ -655,11 +657,10 @@ jobs:
         env:
           P: ${{ steps.proxy.outputs.url }}
           POT: ${{ steps.proxy.outputs.pot }}
-          VID: ${{ inputs.vod }}
         run: |
           export YT_PROXY="$P"
           [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$POT/ping")" = "200" ] && export YT_POT_URL="$POT"
-          VID="${VID##*[=/]}"
+          VID=$(cat "$RUNNER_TEMP/vod.txt"); export VID="${VID##*[=/]}"
           python -c 'import os, sys; from shorts import fuente; sys.exit(0 if fuente.comprobar_pot(os.environ.get("VID", "")) else 1)'
       # (las demás, también si la anterior falla)
       - name: Una web que no es YouTube tiene que dar 403
@@ -684,12 +685,12 @@ jobs:
                  --skip-download -o "subs.%(ext)s" "$URL" 2>&1 | sed -E 's#https?://[^ ]+#[enlace]#g' | tail -5 || true
           ls subs.* 2>/dev/null && echo "✅ subtítulos" || echo "⚠️ subtítulos no (no es imprescindible)"
       - name: "Con un vídeo concreto (vod): qué formatos da cada cliente de YouTube y si baja 10 s en 1080p"
-        if: inputs.vod != ''
         env:
-          VID: ${{ inputs.vod }}
           P: ${{ steps.proxy.outputs.url }}
         run: |
           set +e
+          VID=$(cat "$RUNNER_TEMP/vod.txt")
+          if [ -z "$VID" ]; then echo "sin vídeo concreto"; exit 0; fi
           URL="https://www.youtube.com/watch?v=${VID##*[=/]}"
           FMT='bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b'
           for C in default tv web_safari android_vr mweb ios web; do
@@ -712,7 +713,7 @@ jobs:
   diagnostico:
     if: github.event_name == 'workflow_dispatch' && inputs.modo == 'diagnostico'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
@@ -725,6 +726,7 @@ jobs:
         timeout-minutes: 20
         run: bash herramientas/instalar.sh
       - name: Diagnóstico
+        timeout-minutes: 15
         env:
           SHORTS_SIN_CASA: ${{ inputs.sin_casa }}
           SUPER_IA_URL: ${{ secrets.SUPER_IA_URL }}
