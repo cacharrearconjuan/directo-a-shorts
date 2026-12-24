@@ -51,7 +51,7 @@ permissions:
 # directo (30-40 min), y dos procesados nunca van a la vez. Prueba y diagnóstico van aparte; /directo,
 # /video y el lote, uno por vídeo. Al guardar, el estado se mezcla.
 concurrency:
-  group: ${{ (inputs.modo == 'directo' || inputs.modo == 'largo' || inputs.modo == 'lote') && format('shorts-{0}-{1}', inputs.modo, inputs.vod) || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico' || inputs.modo == 'proxy' || inputs.modo == 'calendario') && 'shorts-manual' || format('shorts-ronda-{0}', github.run_id)) }}
+  group: ${{ (inputs.modo == 'directo' || inputs.modo == 'lote') && format('shorts-{0}-{1}', inputs.modo, inputs.vod) || (inputs.modo == 'largo' && 'shorts-largo' || ((inputs.modo == 'prueba' || inputs.modo == 'diagnostico' || inputs.modo == 'proxy' || inputs.modo == 'calendario') && 'shorts-manual' || format('shorts-ronda-{0}', github.run_id))) }}
   cancel-in-progress: false
 
 jobs:
@@ -199,13 +199,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh guardar
       - name: Análisis del directo (para los subtítulos)
-        if: steps.leer.outputs.montar == 'si' || steps.leer.outputs.procesar != ''
+        if: (steps.leer.outputs.montar == 'si' || steps.leer.outputs.procesar != '') && (steps.leer.outputs.procesar || steps.leer.outputs.vod) != '' && !startsWith(steps.leer.outputs.procesar || steps.leer.outputs.vod, 'yt_h:')
         id: cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: _cache
           # Los vídeos del canal principal («yt:…») siguen con la clave de siempre, la que guarda el trabajo
-          # «largo»; solo los directos pasan a «analisis-v2-» (lo vio Gemini el 20-dic)
+          # «largo»; solo los directos pasan a «analisis-v2-» (lo vio Gemini el 20-dic). Los ocultos no usan caché.
           key: ${{ startsWith(steps.leer.outputs.procesar || steps.leer.outputs.vod, 'yt:') && 'analisis-' || 'analisis-v2-' }}${{ steps.leer.outputs.procesar || steps.leer.outputs.vod }}
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         if: steps.leer.outputs.montar == 'si' || steps.leer.outputs.procesar != ''
@@ -354,6 +354,7 @@ jobs:
         run: sudo tailscale logout || true
 
   # Vídeo largo nuevo de Cacharrear con Juan (o /video): ideas de Shorts, aparte de las rondas.
+  # El id llega en GITHUB_EVENT_PATH (nunca en env:, concurrency.group ni cache.key) para soportar vídeos ocultos.
   largo:
     if: github.event_name == 'workflow_dispatch' && inputs.modo == 'largo' && inputs.vod != ''
     runs-on: ubuntu-latest
@@ -363,7 +364,6 @@ jobs:
     env:
       PYTHONUNBUFFERED: "1"
       SHORTS_CACHE: _cache
-      VOD: ${{ inputs.vod }}
       BASE: ${{ inputs.base }}
     steps:
       - name: Esperar su turno (lote escalonado)
@@ -375,22 +375,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash herramientas/estado.sh traer
-      - name: Análisis guardado de otra vez (caché de Actions, no pública)
+      - name: Comprobar visibilidad (público / oculto discreto)
+        id: prep
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
+        run: python3 -m shorts largo-preparar --estado _estado/estado.json
+      - name: Análisis guardado de otra vez (caché de Actions, solo vídeos públicos)
+        if: steps.prep.outputs.seguir == 'si' && steps.prep.outputs.oculto == 'no' && steps.prep.outputs.cache_key != ''
         id: cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: _cache
-          key: analisis-yt:${{ inputs.vod }}
+          key: ${{ steps.prep.outputs.cache_key }}
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        if: steps.prep.outputs.seguir == 'si'
         with:
           python-version: "3.12"
           cache: pip
       - name: Instalar ffmpeg, tesseract y librerías
         id: instalar
+        if: steps.prep.outputs.seguir == 'si'
         timeout-minutes: 20
         run: bash herramientas/instalar.sh
       - name: Proxy solo-YouTube de casa (Tailscale, tailnet aparte; si no responde, se usa Twitch)
         id: tsproxy
+        if: steps.prep.outputs.seguir == 'si'
         continue-on-error: true
         timeout-minutes: 6
         uses: ./.github/actions/yt-proxy
@@ -398,6 +411,7 @@ jobs:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
       - name: Sacar ideas del vídeo largo
+        if: steps.prep.outputs.seguir == 'si'
         timeout-minutes: 120
         env:
           SUPER_IA_URL: ${{ secrets.SUPER_IA_URL }}
@@ -412,7 +426,7 @@ jobs:
           YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
-        run: python -m shorts largo --vod="$VOD" --base="$BASE" --estado _estado/estado.json --trabajo trabajo
+        run: python -m shorts largo --base="$BASE" --estado _estado/estado.json --trabajo trabajo
       - name: Si falla, avisar por Telegram
         if: failure()
         env:
@@ -420,12 +434,12 @@ jobs:
           TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
           INSTALAR: ${{ steps.instalar.outcome }}
         run: python3 -c "from shorts import ordenes; ordenes.aviso_fallo('largo')"
-      - name: Guardar el análisis en la caché
-        if: always() && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
+      - name: Guardar el análisis en la caché (solo vídeos públicos)
+        if: always() && steps.prep.outputs.oculto == 'no' && steps.prep.outputs.cache_key != '' && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: _cache
-          key: analisis-yt:${{ inputs.vod }}
+          key: ${{ steps.prep.outputs.cache_key }}
       - name: Guardar el estado (mezclado con lo que hayan hecho las rondas)
         if: always()
         env:

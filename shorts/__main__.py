@@ -15,10 +15,23 @@ import sys
 from . import principal
 
 
+def _vod_evento():
+    import json
+    import os
+    ruta = os.environ.get("GITHUB_EVENT_PATH", "").strip()
+    if not ruta:
+        return ""
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            return str(((json.load(f) or {}).get("inputs") or {}).get("vod") or "").strip()
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="shorts")
     ap.add_argument("orden", choices=["mirar", "marcar", "procesar", "prueba", "diagnostico", "ordenes",
-                                      "ordenes-montar", "preparar", "largo", "lote", "calendario"])
+                                      "ordenes-montar", "preparar", "largo", "largo-preparar", "lote", "calendario"])
     ap.add_argument("--vod", default="", help="id del VOD de Twitch, «ytd-<id>» (directo que solo está en YouTube) o, en «largo», el id del vídeo de YouTube")
     ap.add_argument("--base", default="", help="largo: decena reservada para numerar sus ideas (170 → 171…)")
     ap.add_argument("--estado", default="_estado/estado.json")
@@ -36,9 +49,16 @@ def main(argv=None):
         principal.leer_ordenes(conf, a.estado)
     elif a.orden == "ordenes-montar":
         principal.montar_ordenes(conf, a.estado, a.trabajo)
+    elif a.orden == "largo-preparar":
+        from . import largos
+        crudo = a.vod.strip() or _vod_evento()
+        vid = principal._id_de(crudo) or crudo.removeprefix("yt:").partition("@")[0]
+        largos.preparar_largo(conf, vid)
     elif a.orden == "largo":
         from . import largos
-        vid, _, base = a.vod.strip().removeprefix("yt:").partition("@")   # (antes iba como «id@170»)
+        crudo = a.vod.strip() or _vod_evento()
+        vid, _, base = crudo.removeprefix("yt:").partition("@")   # (antes iba como «id@170»)
+        vid = principal._id_de(vid) or vid
         base = a.base.strip() or base
         largos.procesar(conf, a.estado, vid, a.trabajo, base=int(base) if base.isdigit() else 0)
     elif a.orden == "calendario":

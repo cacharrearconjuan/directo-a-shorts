@@ -11,8 +11,12 @@ positivos); la lista de palabras prohibidas en los títulos sigue.
 En el estado, cada vídeo va como «yt:<id>» dentro de «vods», así /subir, /no, /titulo, /cola…
 funcionan igual que con los directos.
 """
+import base64
 import glob
+import hashlib
+import hmac
 import html
+import json
 import os
 import re
 import shutil
@@ -24,18 +28,139 @@ from . import estado as est
 from . import fuente, ia, montaje, ordenes, red, seleccion, tiktok, youtube
 
 PREFIJO = "yt:"
+PREFIJO_OCULTO = "yt_h:"
 NOMBRE = "Cacharrear con Juan"
+AVISO_PRIVADO = (
+    "⚠️ 🔧 No puedo sacar Shorts de un vídeo privado o programado (sin cookies, yt-dlp no puede bajarlo). "
+    "Ponlo en Oculto, pídelo con /video <enlace> (o modo=largo) y, cuando acabe, prográmalo en YouTube Studio."
+)
 
 
 def es_largo(clave):
-    return str(clave).startswith(PREFIJO)
+    s = str(clave or "")
+    return s.startswith(PREFIJO) or s.startswith(PREFIJO_OCULTO)
+
+
+def es_oculto(clave):
+    return str(clave or "").startswith(PREFIJO_OCULTO)
+
+
+def _clave_discreta(proposito):
+    secreto = os.environ.get("YT_CLIENT_SECRET", "").encode("utf-8")
+    if not secreto:
+        raise RuntimeError("falta YT_CLIENT_SECRET para el modo discreto")
+    return hmac.new(secreto, f"directo-a-shorts:{proposito}:v1".encode("utf-8"), hashlib.sha256).digest()
+
+
+def huella_largo(yt_id):
+    """Clave no reversible para vídeos ocultos en estado.json (HMAC-SHA256 derivado de YT_CLIENT_SECRET)."""
+    return PREFIJO_OCULTO + hmac.new(
+        _clave_discreta("id"), str(yt_id).encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+
+
+def _flujo_sha256(enc_key, nonce, largo):
+    out = bytearray()
+    bloque = 0
+    while len(out) < largo:
+        out.extend(hashlib.sha256(enc_key + nonce + bloque.to_bytes(8, "big")).digest())
+        bloque += 1
+    return bytes(out[:largo])
+
+
+def cifrar_discreto(datos):
+    """Cifrado autenticado (Encrypt-then-MAC: SHA-256 CTR + HMAC-SHA256) usando solo biblioteca estándar."""
+    plano = json.dumps(datos, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    nonce = os.urandom(16)
+    enc_key = _clave_discreta("enc")
+    mac_key = _clave_discreta("mac")
+    flujo = _flujo_sha256(enc_key, nonce, len(plano))
+    ct = bytes(a ^ b for a, b in zip(plano, flujo))
+    tag = hmac.new(mac_key, b"v1" + nonce + ct, hashlib.sha256).digest()
+    return "v1:" + base64.urlsafe_b64encode(nonce + tag + ct).decode("ascii")
+
+
+def descifrar_discreto(token):
+    """Verifica el HMAC antes de descifrar y devuelve el diccionario original; ValueError si está alterado."""
+    t = str(token or "")
+    if not t.startswith("v1:"):
+        raise ValueError("formato cifrado no válido")
+    raw = base64.urlsafe_b64decode(t[3:].encode("ascii"))
+    if len(raw) < 48:
+        raise ValueError("dato cifrado truncado")
+    nonce, tag, ct = raw[:16], raw[16:48], raw[48:]
+    mac_key = _clave_discreta("mac")
+    esperado = hmac.new(mac_key, b"v1" + nonce + ct, hashlib.sha256).digest()
+    if not hmac.compare_digest(tag, esperado):
+        raise ValueError("integridad inválida en dato cifrado")
+    enc_key = _clave_discreta("enc")
+    flujo = _flujo_sha256(enc_key, nonce, len(ct))
+    plano = bytes(a ^ b for a, b in zip(ct, flujo))
+    datos = json.loads(plano.decode("utf-8"))
+    if not isinstance(datos, dict):
+        raise ValueError("contenido descifrado no es un objeto")
+    return datos
+
+
+def enmascarar(texto):
+    """Enmascara un dato sensible en los registros de GitHub Actions."""
+    limpio = " ".join(str(texto or "").split())
+    if limpio and os.environ.get("GITHUB_ACTIONS"):
+        print(f"::add-mask::{limpio}", flush=True)
+
+
+def _tapar(registro, textos):
+    """Envuelve `registro` ocultando IDs, enlaces de YouTube y títulos sensibles."""
+    patrones = []
+    for raw in textos or []:
+        t = str(raw or "").strip()
+        if not t:
+            continue
+        if youtube.es_id(t):
+            patrones.append(re.compile(
+                rf"https?://(?:www\.|m\.)?(?:youtu\.be/|youtube\.com/watch\?v=){re.escape(t)}[^\s)\]]*", re.I))
+        patrones.append(re.compile(re.escape(t), re.I))
+
+    def reg(m):
+        txt = str(m)
+        for p in patrones:
+            txt = p.sub("(oculto)", txt)
+        registro(red.sin_urls(txt))
+    return reg
+
+
+def _sanear_texto_oculto(texto, yt_id):
+    if not isinstance(texto, str) or not yt_id:
+        return texto
+    patron = re.compile(
+        rf"https?://(?:www\.|m\.)?(?:youtu\.be/|youtube\.com/watch\?v=){re.escape(yt_id)}[^\s)\]]*", re.I)
+    return re.sub(re.escape(yt_id), "(oculto)", patron.sub("(oculto)", texto), flags=re.I)
+
+
+def _sanear_idea_oculta(idea, yt_id):
+    for k, val in list(idea.items()):
+        if isinstance(val, str):
+            idea[k] = _sanear_texto_oculto(val, yt_id)
+    return idea
+
+
+def resolver_id_y_titulo(v):
+    """Devuelve (yt_id, titulo) descifrando en memoria (y enmascarando) si la entrada es discreta."""
+    if not v:
+        return "", ""
+    if v.get("oculto_enc"):
+        datos = descifrar_discreto(v["oculto_enc"])
+        yt_id = str(datos.get("id") or "")
+        titulo = str(datos.get("titulo") or "")
+        enmascarar(yt_id)
+        enmascarar(titulo)
+        return yt_id, titulo
+    return str(v.get("youtube_largo") or ""), str(v.get("titulo") or "")
 
 
 def siguiente_decena(e, reservar_para=None):
     """Base para numerar las ideas de otro vídeo del canal principal: 100, 110, 120… por encima de lo usado
     y de lo reservado (los directos usan del 1 al 100, así /subir 3 y /subir 153 nunca se confunden).
-    Con `reservar_para` (id del vídeo) la decena queda apartada en el estado: la reparte siempre la ronda
-    o el lote ANTES de lanzar el trabajo, así dos trabajos a la vez nunca cogen los mismos números."""
+    Con `reservar_para` (id del vídeo o huella yt_h:…) la decena queda apartada en el estado."""
     p = e.setdefault("principal", {})
     reservas = p.setdefault("reservas", {})
     limite = est.ahora() - timedelta(days=3)
@@ -52,7 +177,10 @@ def siguiente_decena(e, reservar_para=None):
 def en_marcha(e, yt_id):
     """¿Hay ya un trabajo lanzado para este vídeo (reserva de menos de 3 h)?"""
     limite = est.ahora() - timedelta(hours=3)
-    return any(r.get("id") == yt_id and (est.fecha(r.get("en")) or limite) > limite
+    candidatos = {yt_id}
+    if os.environ.get("YT_CLIENT_SECRET"):
+        candidatos.add(huella_largo(yt_id))
+    return any(r.get("id") in candidatos and (est.fecha(r.get("en")) or limite) > limite
                for r in ((e.get("principal") or {}).get("reservas") or {}).values())
 
 
@@ -149,7 +277,14 @@ def reenviar_avisos(e):
     for clave, v in e["vods"].items():
         if not (es_largo(clave) and v.get("aviso_pendiente") and v.get("ideas")):
             continue
-        texto = ordenes.mensaje_ideas(clave, f"🔧 {NOMBRE} — {v.get('titulo', '')}", v["ideas"])
+        if v.get("oculto") and v.get("oculto_enc"):
+            try:
+                yt_real, titulo_real = resolver_id_y_titulo(v)
+            except (ValueError, RuntimeError):
+                continue
+            texto = ordenes.mensaje_ideas(PREFIJO + yt_real, f"🔧 {NOMBRE} — {titulo_real}", v["ideas"])
+        else:
+            texto = ordenes.mensaje_ideas(clave, f"🔧 {NOMBRE} — {v.get('titulo', '')}", v["ideas"])
         if ordenes.mandar(texto + "\n(Te lo reenvío: antes Telegram no lo aceptó.)"):
             v.pop("aviso_pendiente", None)
             hecho = True
@@ -163,7 +298,15 @@ def _apuntar_vistos(vistos, ids, maximo=200):
     return out[-maximo:]
 
 
-def entrada(e, video):
+def entrada(e, video, discreto=False):
+    if discreto:
+        clave = huella_largo(video["id"])
+        v = e["vods"].setdefault(clave, {"estado": "pendiente", "intentos": 0})
+        cifrado = cifrar_discreto({"id": video["id"], "titulo": video.get("titulo", "")})
+        v.update(segundos=video.get("segundos", 0), canal="principal", oculto=True, oculto_enc=cifrado)
+        v.pop("titulo", None)
+        v.pop("youtube_largo", None)
+        return v
     v = e["vods"].setdefault(PREFIJO + video["id"], {"estado": "pendiente", "intentos": 0})
     v.update(titulo=video.get("titulo", ""), segundos=video.get("segundos", 0), canal="principal",
              youtube_largo=video["id"])
@@ -470,7 +613,7 @@ def bajar_para_mirar(yt_id, carpeta, registro=print):
         return fuente.espejo(yt_id, 0.0, os.path.join(carpeta, "video"), alto=480, registro=registro,
                              respaldo=("mweb",))
     except (fuente.FalloFuente, OSError, subprocess.SubprocessError) as ex:
-        registro(f"[largos] no pude bajar el vídeo: {str(ex)[:150]}")
+        registro(f"[largos] no pude bajar el vídeo: {red.sin_urls(ex)[:150]}")
         return None
 
 
@@ -487,8 +630,8 @@ def subtitulos_del_video(yt_id, carpeta, registro=print, intentos=4):
                            f"https://www.youtube.com/watch?v={yt_id}"], timeout=180)
         except fuente.FalloFuente as ex:
             if re.search(r"Premieres? in|live event will begin|will begin in|is upcoming", str(ex), re.I):
-                raise AunNoSale(str(ex)[:120])
-            registro(f"[largos] subtítulos: {str(ex)[:120]} (intento {i + 1})")
+                raise AunNoSale(red.sin_urls(ex)[:120])
+            registro(f"[largos] subtítulos: {red.sin_urls(ex)[:120]} (intento {i + 1})")
             if LIMITADO.search(str(ex)):
                 # YouTube limita la casa: insistir solo empeora; el vídeo se baja igual y Whisper lo saca
                 # (lo propuso Gemini; antes eran 4 intentos con esperas de hasta 2 min)
@@ -869,48 +1012,140 @@ def mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro=print, gust
 
 # --- Procesar un vídeo nuevo (trabajo aparte, como /directo) --------------------------------
 
-def _esperar(e, v, ruta_estado, motivo, aviso, horas=1, maximo=4):
+def _esperar(e, v, ruta_estado, motivo, aviso, horas=1, maximo=4, etiqueta=None):
     """No se puede ahora (estreno sin emitir, subtítulos aún no listos, proxy de casa caído): se reintenta
     sola cada `horas` hasta `maximo` veces y solo se avisa la primera y la última."""
+    nombre = etiqueta or v.get("titulo") or v.get("youtube_largo") or "vídeo oculto"
     v["reintentos"] = int(v.get("reintentos") or 0) + 1
     if v["reintentos"] > maximo:
         est.marcar(v, "error", error=motivo)
-        ordenes.mandar(f"⚠️ 🔧 «{v.get('titulo') or v.get('youtube_largo')}»: {aviso} Lo he intentado {maximo} veces; "
+        ordenes.mandar(f"⚠️ 🔧 «{nombre}»: {aviso} Lo he intentado {maximo} veces; "
                        "si quieres, pídelo más tarde con /video y el enlace.")
     else:
         est.marcar(v, "esperando", motivo=motivo)
         est.reintento_en(v, 60 * horas)
         if v["reintentos"] == 1:
-            ordenes.mandar(f"⏳ 🔧 «{v.get('titulo') or v.get('youtube_largo')}»: {aviso} Lo reintento yo solo "
+            ordenes.mandar(f"⏳ 🔧 «{nombre}»: {aviso} Lo reintento yo solo "
                            f"en {horas} h.")
     est.guardar(e, ruta_estado)
     return v
 
 
+def _salida_gh(clave, valor):
+    ruta = os.environ.get("GITHUB_OUTPUT")
+    if ruta:
+        limpio = " ".join(str(valor).split())
+        with open(ruta, "a", encoding="utf-8") as f:
+            f.write(f"{clave}={limpio}\n")
+
+
+def preparar_largo(conf, yt_id, registro=print):
+    """Paso ligero previo a la caché en el job `largo`: decide si es público (con caché habitual),
+    oculto (modo discreto, sin caché ni ID en claro) o no válido (programado/ajeno)."""
+    if not youtube.es_id(yt_id):
+        registro("[largos] el vídeo pedido no es un id válido de YouTube")
+        _salida_gh("seguir", "no")
+        _salida_gh("oculto", "")
+        _salida_gh("cache_key", "")
+        return False
+    try:
+        info = info_video(acceso(), yt_id)
+    except Exception as ex:
+        registro(f"[largos] no pude leer los datos del vídeo: {type(ex).__name__}")
+        _salida_gh("seguir", "no")
+        _salida_gh("oculto", "")
+        _salida_gh("cache_key", "")
+        return False
+    canal = canal_principal(conf) if info else None
+    if not info or not canal or info.get("canal") != canal:
+        registro("[largos] ese vídeo no es del canal principal o no se pudo leer: no lo toco")
+        _salida_gh("seguir", "no")
+        _salida_gh("oculto", "")
+        _salida_gh("cache_key", "")
+        return False
+    priv = info.get("privacidad")
+    if priv == "private":
+        registro("[largos] ese vídeo no es público ni oculto (necesita estar en Oculto): no lo toco")
+        ordenes.mandar(AVISO_PRIVADO)
+        _salida_gh("seguir", "no")
+        _salida_gh("oculto", "")
+        _salida_gh("cache_key", "")
+        return False
+    if priv not in ("public", "unlisted") or info.get("emision", "none") != "none":
+        registro("[largos] ese vídeo no está disponible para procesar: no lo toco")
+        _salida_gh("seguir", "no")
+        _salida_gh("oculto", "")
+        _salida_gh("cache_key", "")
+        return False
+    if priv == "unlisted":
+        enmascarar(info["id"])
+        enmascarar(info.get("titulo", ""))
+        registro("[largos] vídeo oculto pedido a mano: modo discreto (sin caché ni id/título en el registro)")
+        _salida_gh("seguir", "si")
+        _salida_gh("oculto", "si")
+        _salida_gh("cache_key", "")
+        return True
+    _salida_gh("seguir", "si")
+    _salida_gh("oculto", "no")
+    _salida_gh("cache_key", f"analisis-yt:{info['id']}")
+    return True
+
+
 def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_id=None):
     """Ideas de Shorts de un vídeo del canal principal. `base`: la decena reservada para sus números
-    (la reparte quien lanza el trabajo; sin ella se coge la siguiente libre)."""
+    (la reparte quien lanza el trabajo; sin ella se coge la siguiente libre). Los vídeos `unlisted` del canal
+    entran en modo discreto (ni ID ni título en logs, caché ni estado.json)."""
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
     e = est.cargar(ruta_estado)
-    clave = PREFIJO + yt_id
-    v = e["vods"].get(clave)
-    if not v or not v.get("titulo") or not v.get("segundos"):
+    clave_pub = PREFIJO + yt_id
+    clave_oc = huella_largo(yt_id) if os.environ.get("YT_CLIENT_SECRET") else ""
+    v = (e["vods"].get(clave_oc) if clave_oc else None) or e["vods"].get(clave_pub)
+    clave = clave_oc if (v is not None and v.get("oculto")) else clave_pub
+    discreto = bool(v and v.get("oculto"))
+    titulo_real = ""
+    if discreto:
+        try:
+            yt_dec, titulo_real = resolver_id_y_titulo(v)
+            if yt_dec:
+                yt_id = yt_dec
+        except (ValueError, RuntimeError):
+            titulo_real = ""
+    if not v or (not discreto and not v.get("titulo")) or not v.get("segundos") or discreto:
         try:
             info = info_video(acceso(), yt_id)
         except Exception as ex:                     # sin título se puede seguir: lo dice el propio vídeo
             registro(f"[largos] no pude leer los datos del vídeo: {type(ex).__name__}")
             info = None
-        # El registro y la rama «estado» son públicos: un vídeo privado u oculto (o de otro canal) lanzado a
-        # mano no deja ni su título ni su id. Se mira ANTES de apuntarlo, y no se guarda nada (Antigravity)
+        # El registro y la rama «estado» son públicos: un vídeo privado o de otro canal lanzado a mano no deja
+        # ni su título ni su id; uno oculto del canal entra en modo discreto cifrado.
         canal = canal_principal(conf) if info else None
-        if info and (info.get("privacidad") != "public" or not canal or info.get("canal") != canal):
-            registro("[largos] ese vídeo no es público o no es del canal principal: no lo toco")
+        if info and info.get("privacidad") == "private":
+            registro("[largos] ese vídeo no es público ni oculto (necesita estar en Oculto): no lo toco")
+            ordenes.mandar(AVISO_PRIVADO)
+            return None
+        if info and (info.get("privacidad") not in ("public", "unlisted") or info.get("emision", "none") != "none"
+                     or not canal or info.get("canal") != canal):
+            registro("[largos] ese vídeo no es público ni oculto o no es del canal principal: no lo toco")
             return None
         if not info and not v:
-            registro("[largos] no puedo comprobar que el vídeo sea público: lo dejo")
+            registro("[largos] no puedo comprobar que el vídeo sea público u oculto: lo dejo")
             return None
-        v = entrada(e, info or {"id": yt_id, "titulo": (v or {}).get("titulo", ""),
-                                "segundos": (v or {}).get("segundos", 0)})
+        if info and info.get("privacidad") == "unlisted":
+            discreto = True
+        if discreto:
+            titulo_real = (info or {}).get("titulo") or titulo_real
+            enmascarar(yt_id)
+            enmascarar(titulo_real)
+            registro = _tapar(registro, [yt_id, titulo_real if len(titulo_real) >= 8 else ""])
+            clave = huella_largo(yt_id)
+            v = entrada(e, info or {"id": yt_id, "titulo": titulo_real,
+                                    "segundos": (v or {}).get("segundos", 0)}, discreto=True)
+        else:
+            titulo_real = (info or {}).get("titulo") or (v or {}).get("titulo", "")
+            v = entrada(e, info or {"id": yt_id, "titulo": titulo_real,
+                                    "segundos": (v or {}).get("segundos", 0)})
+    else:
+        titulo_real = v.get("titulo", "")
     run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
     mi_id = trabajo_id or (f"{run_id}-{os.environ.get('GITHUB_RUN_ATTEMPT', '1').strip()}" if run_id
                            else os.urandom(8).hex())
@@ -926,17 +1161,23 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_
     base = int(base or v.get("base") or 0) or siguiente_decena(e)
     v["base"] = base
     est.guardar(e, ruta_estado)
+    v_ctx = dict(v, titulo=titulo_real, youtube_largo=yt_id) if discreto else v
     try:
         if not fuente.proxy():
-            return _esperar(e, v, ruta_estado, "sin proxy", "el proxy de casa no responde y sin él no puedo bajarlo.")
-        registro(f"[largos] {yt_id} «{v.get('titulo')}» ({v.get('segundos', 0) // 60} min), ideas desde {base + 1}")
-        carpeta = tempfile.mkdtemp(prefix=f"largo_{yt_id}_")
+            return _esperar(e, v, ruta_estado, "sin proxy", "el proxy de casa no responde y sin él no puedo bajarlo.",
+                            etiqueta=titulo_real)
+        if discreto:
+            registro(f"[largos] (oculto) ({v.get('segundos', 0) // 60} min), ideas desde {base + 1}")
+        else:
+            registro(f"[largos] {yt_id} «{v.get('titulo')}» ({v.get('segundos', 0) // 60} min), ideas desde {base + 1}")
+        carpeta = tempfile.mkdtemp(prefix="largo_oculto_" if discreto else f"largo_{yt_id}_")
         try:                                            # (la carpeta temporal se borra salga por donde salga)
             limitado, bajado, lista, palabras = False, False, None, []
             try:
                 frases = subtitulos_del_video(yt_id, carpeta, registro)
             except AunNoSale:
-                return _esperar(e, v, ruta_estado, "aún no sale", "el estreno todavía no ha empezado.", horas=1, maximo=8)
+                return _esperar(e, v, ruta_estado, "aún no sale", "el estreno todavía no ha empezado.",
+                                horas=1, maximo=8, etiqueta=titulo_real)
             except Limitado:
                 frases, limitado = [], True
             if not frases:                                  # YouTube no los da: lo que dices, con Whisper del propio vídeo
@@ -944,12 +1185,12 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_
                 try:
                     frases = transcribir(lista, carpeta, registro, palabras=palabras) if lista else []
                 except SinVoz as ex:
-                    registro(f"[largos] sin voz: {ex}")
+                    registro(f"[largos] sin voz: {red.sin_urls(ex)}")
                     est.marcar(v, "sin_voz")
                     v.pop("reintentos", None)
                     est.guardar(e, ruta_estado)
                     shutil.rmtree(carpeta, ignore_errors=True)
-                    ordenes.mandar(f"🔇 🔧 «{v.get('titulo')}»: este vídeo no tiene voz (solo música), y las ideas salen de lo "
+                    ordenes.mandar(f"🔇 🔧 «{titulo_real}»: este vídeo no tiene voz (solo música), y las ideas salen de lo "
                                    "que cuentas. De este no saco ideas.")
                     return v
             if not frases:
@@ -957,42 +1198,46 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_
                     return _esperar(e, v, ruta_estado, "youtube limita",
                                     "YouTube está limitando la conexión de casa («demuestra que no eres un bot»: pasa tras "
                                     "bajar mucho en un día) y no me deja ni leer los subtítulos ni bajar el vídeo.",
-                                    horas=2, maximo=4)
+                                    horas=2, maximo=4, etiqueta=titulo_real)
                 return _esperar(e, v, ruta_estado, "sin subtítulos",
-                                "no tengo lo que dices: YouTube aún no da los subtítulos y Whisper no ha respondido.")
+                                "no tengo lo que dices: YouTube aún no da los subtítulos y Whisper no ha respondido.",
+                                etiqueta=titulo_real)
             analisis = {"subtitulos": eventos(frases), "duracion": v.get("segundos") or frases[-1][1]}
             if palabras:
                 analisis["palabras"] = [list(x) for x in palabras]
-            est.guardar_analisis(ruta_estado, clave, analisis)
+            if not discreto:
+                est.guardar_analisis(ruta_estado, clave, analisis)
             ctx = {}
             gustos = ordenes.texto_gustos(e, maximo=8, canal="principal")
-            candidatos = proponer(conf, v, frases, ctx, registro, gustos=gustos)
+            candidatos = proponer(conf, v_ctx, frases, ctx, registro, gustos=gustos)
             if not candidatos:
                 est.marcar(v, "sin_momentos")
                 est.guardar(e, ruta_estado)
-                ordenes.mandar(f"🤷 🔧 «{v.get('titulo')}»: no he visto momentos que se entiendan solos como Short.")
+                ordenes.mandar(f"🤷 🔧 «{titulo_real}»: no he visto momentos que se entiendan solos como Short.")
                 return v
             if not bajado:
                 lista = bajar_para_mirar(yt_id, carpeta, registro)
-            momentos, flojas = mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro, gustos, palabras=palabras)
+            momentos, flojas = mirar_y_juzgar(conf, v_ctx, frases, candidatos, lista, ctx, registro, gustos, palabras=palabras)
             if not momentos:
                 est.marcar(v, "sin_momentos")
                 est.guardar(e, ruta_estado)
-                ordenes.mandar(f"🤷 🔧 «{v.get('titulo')}»: el juez no ha visto ningún momento que valga como Short.")
+                ordenes.mandar(f"🤷 🔧 «{titulo_real}»: el juez no ha visto ningún momento que valga como Short.")
                 return v
             previas = v.get("ideas") or []
             nuevos_m = [m for m in momentos if not any(m["inicio"] < i["fin"] and i["inicio"] < m["fin"] for i in previas)]
             if not nuevos_m:
                 est.marcar(v, "ideas")
                 est.guardar(e, ruta_estado)
-                ordenes.mandar(f"🤷 🔧 «{v.get('titulo')}»: lo que veo ya te lo propuse antes ({', '.join(str(i['n']) for i in previas)}).")
+                ordenes.mandar(f"🤷 🔧 «{titulo_real}»: lo que veo ya te lo propuse antes ({', '.join(str(i['n']) for i in previas)}).")
                 return v
             nuevas = ordenes.crear_ideas(nuevos_m, len(nuevos_m))
+            if discreto:
+                nuevas = [_sanear_idea_oculta(i, yt_id) for i in nuevas]
             # Si el vídeo ya tenía ideas en su decena, las nuevas siguen la cuenta (antes se repetían los números);
             # si no caben, otra decena
             desde = max([base] + [i["n"] for i in previas if base < i["n"] <= base + 9])
             if desde + len(nuevas) > base + 9:
-                base = siguiente_decena(e, reservar_para=yt_id)
+                base = siguiente_decena(e, reservar_para=clave if discreto else yt_id)
                 v["base"], desde = base, base
             for k, i in enumerate(nuevas, 1):
                 i["n"] = desde + k
@@ -1001,7 +1246,8 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_
             e["ideas_vod_principal"] = clave                # «ideas_vod» es de los directos (números 1-100)
             est.marcar(v, "ideas")
             est.guardar(e, ruta_estado)
-            texto = (ordenes.mensaje_ideas(clave, f"🔧 {NOMBRE} — {v.get('titulo', '')}", nuevas)
+            clave_tg = (PREFIJO + yt_id) if discreto else clave
+            texto = (ordenes.mensaje_ideas(clave_tg, f"🔧 {NOMBRE} — {titulo_real}", nuevas)
                      + ("\n(Ninguna llegó al listón del juez: te mando las menos flojas.)" if flojas else "")
                      + ("" if lista else "\n(Sin vídeos de muestra: YouTube no me dejó bajar el vídeo ahora; al "
                                          "pedir una con /subir se baja otra vez.)"))
@@ -1011,7 +1257,8 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_
                 registro("[largos] Telegram no aceptó el mensaje de ideas: queda pendiente de reenviar")
             if lista:
                 for idea in nuevas:
-                    archivo = os.path.join(trabajo, "salida", f"idea_{yt_id}_{idea['n']}.mp4")
+                    nombre_mp4 = f"idea_oculto_{idea['n']}.mp4" if discreto else f"idea_{yt_id}_{idea['n']}.mp4"
+                    archivo = os.path.join(trabajo, "salida", nombre_mp4)
                     try:
                         cp = conf.get("principal") or {}       # (igual que saldrá: palabra a palabra, título breve)
                         montaje.montar_trozos(lista, idea["trozos"], idea["titulo"],
@@ -1019,7 +1266,7 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_
                                               palabras_de=lambda a, b: seleccion.palabras_para(analisis, a, b),
                                               titulo_s=cp.get("titulo_s"), recorte=cp.get("recorte_lateral", 0))
                     except montaje.FalloMontaje as ex:
-                        registro(f"[largos] {idea['n']}: no se pudo montar ({ex})")
+                        registro(f"[largos] {idea['n']}: no se pudo montar ({red.sin_urls(ex)})")
                         continue
                     dur = sum(b - a for a, b in idea["trozos"])
                     ordenes.mandar_video(archivo, f"🔧 {idea['n']}. {idea['titulo']} ({dur:.0f} s)\n"
@@ -1039,8 +1286,9 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_
 
 def descripcion(v, idea):
     t = max(0, int(idea["inicio"]) - 2)
+    yt_id, _ = resolver_id_y_titulo(v)
     return "\n".join([idea.get("gancho") or idea["titulo"], "",
-                      f"▶️ El vídeo completo (minuto {seleccion.hms(t)}): https://youtu.be/{v['youtube_largo']}?t={t}",
+                      f"▶️ El vídeo completo (minuto {seleccion.hms(t)}): https://youtu.be/{yt_id}?t={t}",
                       "📺 Más en el canal: https://www.youtube.com/@CacharrearconJuan?sub_confirmation=1",
                       "", "#Shorts"])
 
@@ -1129,11 +1377,20 @@ def paquetes_tiktok(conf, ruta_estado, trabajo, registro=print):
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
     for clave, idea in pendientes:
         v = e["vods"][clave]
-        archivo = os.path.join(trabajo, "salida", f"tiktok_{v['youtube_largo']}_{idea['n']}.mp4")
+        discreto = bool(v.get("oculto"))
         try:
-            analisis = _subtitulos(ruta_estado, clave, v, registro)
-            _montar_idea(v["youtube_largo"], idea, analisis, archivo, registro, conf=conf)
-            ok = tiktok.mandar(archivo, idea, v, tk.get("mb_telegram", tiktok.TOPE_MB))
+            yt_id, titulo_real = resolver_id_y_titulo(v)
+        except (ValueError, RuntimeError) as ex:
+            print(f"[tiktok] {idea['n']}: {type(ex).__name__}")
+            continue
+        reg = _tapar(registro, [yt_id, titulo_real if len(titulo_real) >= 8 else ""]) if discreto else registro
+        v_tg = dict(v, titulo=titulo_real, youtube_largo=yt_id) if discreto else v
+        nombre_mp4 = f"tiktok_oculto_{idea['n']}.mp4" if discreto else f"tiktok_{yt_id}_{idea['n']}.mp4"
+        archivo = os.path.join(trabajo, "salida", nombre_mp4)
+        try:
+            analisis = {} if discreto else _subtitulos(ruta_estado, clave, v, reg)
+            _montar_idea(yt_id, idea, analisis, archivo, reg, conf=conf)
+            ok = tiktok.mandar(archivo, idea, v_tg, tk.get("mb_telegram", tiktok.TOPE_MB))
         except Exception as ex:
             print(f"[tiktok] {idea['n']}: {type(ex).__name__}: {red.sin_urls(ex)}")
             ok = False
@@ -1147,7 +1404,10 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
     if not cola:
         return
     v = e["vods"][clave]
-    yt_id = v["youtube_largo"]
+    discreto = bool(v.get("oculto"))
+    yt_id, titulo_real = resolver_id_y_titulo(v)
+    reg = _tapar(registro, [yt_id, titulo_real if len(titulo_real) >= 8 else ""]) if discreto else registro
+    v_tg = dict(v, titulo=titulo_real, youtube_largo=yt_id) if discreto else v
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
     try:
         token = acceso()
@@ -1158,8 +1418,8 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
             fallo(idea, "subir (YouTube del canal principal)", ex)
         est.guardar(e, ruta_estado)
         return
-    # Sin la caché de este vídeo (la ronda solo trae una), los subtítulos salen con Whisper de cada tramo
-    analisis = _subtitulos(ruta_estado, clave, v, registro)
+    # Sin la caché de este vídeo (o en modo discreto), los subtítulos salen con Whisper de cada tramo
+    analisis = {} if discreto else _subtitulos(ruta_estado, clave, v, reg)
     for idea in cola:
         if seleccion.palabras_prohibidas(idea["titulo"]):      # antes de bajar nada
             idea["estado"], idea["frenada_por"] = "frenada", "titulo"
@@ -1167,16 +1427,17 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
                            f"y no la subo. Cámbialo con /titulo {idea['n']} Nuevo título y vuelve a pedirla.")
             est.guardar(e, ruta_estado)
             continue
-        archivo = os.path.join(trabajo, "salida", f"idea_{yt_id}_{idea['n']}.mp4")
+        nombre_mp4 = f"idea_oculto_{idea['n']}.mp4" if discreto else f"idea_{yt_id}_{idea['n']}.mp4"
+        archivo = os.path.join(trabajo, "salida", nombre_mp4)
         try:
-            _montar_idea(yt_id, idea, analisis, archivo, registro, conf=conf)
+            _montar_idea(yt_id, idea, analisis, archivo, reg, conf=conf)
         except Exception as ex:                     # (red, ffmpeg, YouTube…): se reintenta con espera
             fallo(idea, "montar", ex)
             est.guardar(e, ruta_estado)
             continue
         if ajustar and not idea.get("subiendo_desde"):
             ajustar(e, idea, "principal")           # si se programó un vídeo cerca después del /subir
-        meta = youtube.metadatos(idea["titulo"], descripcion(v, idea), [NOMBRE, "informática", "tutorial"],
+        meta = youtube.metadatos(idea["titulo"], descripcion(v_tg, idea), [NOMBRE, "informática", "tutorial"],
                                  privacidad="public", publicar_en=idea.get("publicar_en"))
         meta["snippet"]["categoryId"] = "28"        # Ciencia y tecnología
         try:
@@ -1203,6 +1464,6 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
                        f"https://youtu.be/{vid}\n"
                        + (f"Sale el {cuando} (hora de España) en {NOMBRE}." if idea.get("publicar_en")
                           else f"Ya es público en {NOMBRE}."))
-        _paquete_tiktok(conf, archivo, idea, v)
+        _paquete_tiktok(conf, archivo, idea, v_tg)
         est.guardar(e, ruta_estado)
     est.guardar(e, ruta_estado)

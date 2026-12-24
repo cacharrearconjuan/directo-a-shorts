@@ -4571,5 +4571,182 @@ class TestIdiomasYSeguridad(unittest.TestCase):
         self.assertNotIn("trabajo_id", est.cargar(self.ruta)["vods"][largos.PREFIJO + vid])
 
 
+class TestOcultosDiscretoYLogs(unittest.TestCase):
+    """Modo discreto para vídeos largos en Oculto (unlisted) y saneo de errores con red.sin_urls()."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.ruta = os.path.join(self.dir, "estado.json")
+        est.guardar({"vods": {}}, self.ruta)
+        self.env = {
+            "YT_CLIENT_ID": "cid", "YT_CLIENT_SECRET": "secreto-super-prueba-123",
+            "YT_REFRESH_TOKEN_PRINCIPAL": "rt", "TELEGRAM_ORDENES_TOKEN": "tok",
+            "TELEGRAM_CHAT_ID": "-100", "GITHUB_ACTIONS": "true",
+            "GH_TOKEN": "ght", "GITHUB_REPOSITORY": "cacharrearconjuan/directo-a-shorts",
+        }
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_sin_urls_en_errores_de_largos(self):
+        from shorts import largos, fuente
+        logs = []
+        err_url = "ERROR: fallo en https://rr1---sn.googlevideo.com/videoplayback?ip=1.2.3.4&expire=999"
+        with mock.patch.object(fuente, "espejo", side_effect=fuente.FalloFuente(err_url)):
+            self.assertIsNone(largos.bajar_para_mirar("abcdefghijk", self.dir, registro=logs.append))
+        self.assertTrue(logs)
+        self.assertNotIn("videoplayback", logs[0])
+        self.assertNotIn("1.2.3.4", logs[0])
+
+        logs.clear()
+        with mock.patch.object(fuente, "_ytdlp", side_effect=fuente.FalloFuente("Premieres in 2 hours https://x.y/a?k=1")):
+            with self.assertRaises(largos.AunNoSale) as ctx:
+                largos.subtitulos_del_video("abcdefghijk", self.dir, registro=logs.append, intentos=1)
+        self.assertNotIn("?k=1", str(ctx.exception))
+
+        logs.clear()
+        with mock.patch.object(fuente, "_ytdlp", side_effect=fuente.FalloFuente(err_url)):
+            self.assertEqual(largos.subtitulos_del_video("abcdefghijk", self.dir, registro=logs.append, intentos=1), [])
+        self.assertTrue(logs)
+        self.assertNotIn("videoplayback", logs[0])
+        self.assertNotIn("1.2.3.4", logs[0])
+
+    def test_cifrado_autenticado_y_rechazo_manipulacion(self):
+        from shorts import largos
+        with mock.patch.dict(os.environ, self.env):
+            datos = {"id": "OcultoId001", "titulo": "Título Ultra Secreto del Vídeo"}
+            tok = largos.cifrar_discreto(datos)
+            self.assertTrue(tok.startswith("v1:"))
+            self.assertNotIn("OcultoId001", tok)
+            self.assertNotIn("Ultra Secreto", tok)
+            self.assertEqual(largos.descifrar_discreto(tok), datos)
+            # Alterar un byte debe fallar por HMAC antes de descifrar
+            alterado = tok[:-2] + ("AA" if tok[-2:] != "AA" else "BB")
+            with self.assertRaises(ValueError):
+                largos.descifrar_discreto(alterado)
+            # Clave distinta también falla
+            with mock.patch.dict(os.environ, {"YT_CLIENT_SECRET": "otra-clave"}):
+                with self.assertRaises(ValueError):
+                    largos.descifrar_discreto(tok)
+
+    def test_unlisted_aceptado_discreto_y_privado_o_ajeno_rechazados(self):
+        from shorts import largos, fuente, ordenes
+        import io
+        from contextlib import redirect_stdout
+        conf = dict(CONF, youtube_canal_principal="UCx")
+        vid, titulo = "OcultoId002", "Guía Secreta Antes de Publicar"
+        unlisted_ok = {"id": vid, "titulo": titulo, "segundos": 600, "privacidad": "unlisted",
+                       "emision": "none", "canal": "UCx", "directo": False}
+        unlisted_otro = dict(unlisted_ok, id="OcultoOtro1", canal="UCajeno")
+        privado = dict(unlisted_ok, id="Privado0001", privacidad="private")
+        mandados, logs = [], []
+
+        with mock.patch.dict(os.environ, self.env), \
+                mock.patch.object(largos, "acceso", lambda: "tok"), \
+                mock.patch.object(ordenes, "mandar", lambda m: mandados.append(m) or True), \
+                mock.patch.object(fuente, "proxy", lambda: ""):
+            # Otro canal -> rechazado sin guardar
+            with mock.patch.object(largos, "info_video", lambda t, i: unlisted_otro):
+                self.assertIsNone(largos.procesar(conf, self.ruta, "OcultoOtro1", self.dir, registro=logs.append))
+            # Private -> rechazado con aviso claro de ponerlo en Oculto
+            with mock.patch.object(largos, "info_video", lambda t, i: privado):
+                self.assertIsNone(largos.procesar(conf, self.ruta, "Privado0001", self.dir, registro=logs.append))
+            self.assertTrue(any("Oculto" in m and "/video" in m and "Studio" in m for m in mandados))
+            self.assertEqual(est.cargar(self.ruta)["vods"], {})
+
+            # Unlisted del propio canal -> aceptado en modo discreto, cifrado en estado.json
+            buf = io.StringIO()
+            with mock.patch.object(largos, "info_video", lambda t, i: unlisted_ok), redirect_stdout(buf):
+                res = largos.procesar(conf, self.ruta, vid, self.dir, registro=logs.append)
+            self.assertIsNotNone(res)
+            self.assertEqual(res["estado"], "esperando")
+            self.assertIn(f"::add-mask::{vid}", buf.getvalue())
+            self.assertIn(f"::add-mask::{titulo}", buf.getvalue())
+
+            crudo = open(self.ruta, encoding="utf-8").read()
+            self.assertNotIn(vid, crudo)
+            self.assertNotIn(titulo, crudo)
+            self.assertNotIn(vid, "\n".join(logs))
+            self.assertNotIn(titulo, "\n".join(logs))
+
+            clave = largos.huella_largo(vid)
+            self.assertIn(clave, est.cargar(self.ruta)["vods"])
+            v_guardado = est.cargar(self.ruta)["vods"][clave]
+            self.assertTrue(v_guardado["oculto"])
+            self.assertEqual(largos.resolver_id_y_titulo(v_guardado), (vid, titulo))
+            self.assertEqual(ordenes.canal_de(clave), "principal")
+            self.assertEqual(ordenes.enlace_twitch(clave, 12), "(vídeo oculto)")
+
+    def test_video_telegram_acepta_unlisted_y_mantiene_publico_en_nuevos_y_lote(self):
+        from shorts import largos, ordenes, youtube
+        conf = dict(CONF, youtube_canal_principal="UCx")
+        vid, titulo = "OcultoId003", "Título Telegram Secreto"
+        unlisted = {"id": vid, "titulo": titulo, "segundos": 600, "privacidad": "unlisted",
+                    "emision": "none", "canal": "UCx", "directo": False, "vistas": 50,
+                    "publicado": "2026-12-24T10:00:00Z", "estreno": False}
+        privado = dict(unlisted, id="Privado0002", privacidad="private")
+
+        # nuevos() ignora unlisted
+        e_auto = {"vods": {}, "principal": {"vistos": [], "desde": "2026-12-01T00:00:00Z"}}
+        with mock.patch.object(youtube, "listar_subidas", lambda t, n=50: [unlisted, privado]):
+            self.assertEqual(largos.nuevos(e_auto, conf, token="t"), [])
+
+        # lote_largos(ids:...) ignora unlisted
+        e_lote = {"vods": {}}
+        est.guardar(e_lote, self.ruta)
+        with mock.patch.dict(os.environ, self.env), \
+                mock.patch.object(largos, "acceso", lambda: "t"), \
+                mock.patch.object(largos, "info_video", lambda t, i: unlisted), \
+                mock.patch.object(ordenes, "mandar", lambda *a: True):
+            principal.lote_largos(conf, self.ruta, f"ids:{vid}")
+        self.assertEqual(est.cargar(self.ruta).get("cola_lote", []), [])
+
+        # /video <enlace> acepta unlisted en modo discreto y rechaza private
+        mandados, lanzados = [], []
+        e_cmd = {"vods": {}, "pedido_video": f"https://youtu.be/{vid}", "latido": {"principal": est.iso(est.ahora())}}
+        with mock.patch.dict(os.environ, self.env), \
+                mock.patch.object(largos, "acceso", lambda: "t"), \
+                mock.patch.object(youtube, "canal_del_token", lambda t: ("UCx", "Cacharrear con Juan")), \
+                mock.patch.object(largos, "info_video", lambda t, i: unlisted), \
+                mock.patch.object(ordenes, "mandar", lambda m: mandados.append(m) or True), \
+                mock.patch.object(principal, "lanzar_directo",
+                                  lambda *a, **k: lanzados.append((a, k)) or True):
+            principal._videos_largos(e_cmd, conf)
+            clave_oc = largos.huella_largo(vid)
+        self.assertEqual(len(lanzados), 1)
+        self.assertTrue(lanzados[0][1].get("oculto"))
+        crudo = json.dumps(e_cmd, ensure_ascii=False)
+        self.assertNotIn(vid, crudo)
+        self.assertNotIn(titulo, crudo)
+        self.assertIn(clave_oc, e_cmd["vods"])
+
+        # /video <enlace> con private -> rechazado con mensaje claro
+        mandados.clear()
+        e_priv = {"vods": {}, "pedido_video": "https://youtu.be/Privado0002", "latido": {"principal": est.iso(est.ahora())}}
+        with mock.patch.dict(os.environ, self.env), \
+                mock.patch.object(largos, "acceso", lambda: "t"), \
+                mock.patch.object(youtube, "canal_del_token", lambda t: ("UCx", "Cacharrear con Juan")), \
+                mock.patch.object(largos, "info_video", lambda t, i: privado), \
+                mock.patch.object(ordenes, "mandar", lambda m: mandados.append(m) or True), \
+                mock.patch.object(principal, "lanzar_directo", lambda *a, **k: self.fail("no debía lanzar private")):
+            principal._videos_largos(e_priv, conf)
+        self.assertTrue(any("Oculto" in m and "Studio" in m for m in mandados))
+
+    def test_shorts_yml_no_filtra_inputs_vod_en_largo(self):
+        wf = _leer_repo(".github", "workflows", "shorts.yml")
+        conc = wf.split("\nconcurrency:")[1].split("\njobs:")[0]
+        # En concurrency.group, largo usa 'shorts-largo' sin interpolar inputs.vod
+        self.assertIn("inputs.modo == 'largo' && 'shorts-largo'", conc)
+        self.assertNotIn("inputs.modo == 'largo' || inputs.modo == 'lote'", conc)
+
+        largo = wf.split("\n  largo:")[1].split("\n  lote:")[0]
+        # Ningún env: ni cache.key de largo contiene inputs.vod
+        self.assertNotIn("VOD: ${{ inputs.vod }}", largo)
+        self.assertNotIn("analisis-yt:${{ inputs.vod }}", largo)
+        self.assertIn("python3 -m shorts largo-preparar", largo)
+        self.assertIn("steps.prep.outputs.cache_key", largo)
+        self.assertNotIn("--vod=", largo)
+
+
 if __name__ == "__main__":
     unittest.main()
