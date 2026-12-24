@@ -616,7 +616,7 @@ jobs:
   proxy:
     if: github.event_name == 'workflow_dispatch' && inputs.modo == 'proxy'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
@@ -640,16 +640,7 @@ jobs:
           echo "url=http://$IP:8888" >> "$GITHUB_OUTPUT"
           echo "pot=http://$IP:4416" >> "$GITHUB_OUTPUT"
           echo "proxy encontrado en la tailnet"
-      - name: Una web que no es YouTube tiene que dar 403
-        env:
-          P: ${{ steps.proxy.outputs.url }}
-        run: |
-          set +e
-          curl -sS -m 20 -o /dev/null -x "$P" https://example.com 2>&1 | tee salida.txt
-          if grep -q "403" salida.txt; then echo "✅ example.com bloqueada (403)"; else echo "❌ example.com NO está bloqueada"; exit 1; fi
-      - name: YouTube sí (10 s de vídeo en 360p y, si deja, subtítulos)
-        env:
-          P: ${{ steps.proxy.outputs.url }}
+      - name: Instalar ffmpeg y yt-dlp
         run: |
           # (como herramientas/instalar.sh: fuera el repositorio de Microsoft, que tumba «apt-get update»)
           for f in /etc/apt/sources.list.d/*; do
@@ -658,6 +649,32 @@ jobs:
           sudo apt-get update -qq || echo "apt-get update con errores; pruebo a instalar igual"
           sudo apt-get install -y -qq ffmpeg >/dev/null
           pip install -q -U "yt-dlp[default,curl-cffi]" "bgutil-ytdlp-pot-provider==2.0.2"
+      # Lo primero que se le pide a YouTube: las pruebas de después hacen muchas peticiones y podrían cortar la conexión
+      - name: "PO tokens: /ping, un token de verdad y yt-dlp con mweb (con un vod, también qué resolución da), sin escribir IP ni token"
+        timeout-minutes: 12
+        env:
+          P: ${{ steps.proxy.outputs.url }}
+          POT: ${{ steps.proxy.outputs.pot }}
+          VID: ${{ inputs.vod }}
+        run: |
+          export YT_PROXY="$P"
+          [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$POT/ping")" = "200" ] && export YT_POT_URL="$POT"
+          VID="${VID##*[=/]}"
+          python -c 'import os, sys; from shorts import fuente; sys.exit(0 if fuente.comprobar_pot(os.environ.get("VID", "")) else 1)'
+      # (las demás, también si la anterior falla)
+      - name: Una web que no es YouTube tiene que dar 403
+        if: ${{ !cancelled() && steps.proxy.outcome == 'success' }}
+        env:
+          P: ${{ steps.proxy.outputs.url }}
+        run: |
+          set +e
+          curl -sS -m 20 -o /dev/null -x "$P" https://example.com 2>&1 | tee salida.txt
+          if grep -q "403" salida.txt; then echo "✅ example.com bloqueada (403)"; else echo "❌ example.com NO está bloqueada"; exit 1; fi
+      - name: YouTube sí (10 s de vídeo en 360p y, si deja, subtítulos)
+        if: ${{ !cancelled() && steps.proxy.outcome == 'success' }}
+        env:
+          P: ${{ steps.proxy.outputs.url }}
+        run: |
           URL="https://www.youtube.com/@DirectoconJuan/videos"
           yt-dlp --proxy "$P" --js-runtimes node --playlist-items 1 -f "bv*[height<=360]+ba/b[height<=360]" \
                  --download-sections "*00:10:00-00:10:10" -o "trozo.%(ext)s" "$URL" 2>&1 \
@@ -688,16 +705,6 @@ jobs:
             else BAJA="❌ no baja: $(grep -m1 ERROR d.txt | sed -E 's#https?://[^ ]+#[enlace]#g' | cut -c1-120)"; fi
             echo "$C: $N formatos, máx ${ALTO:-?}p, avc1=$AVC ${ERR:+| $ERR} | $BAJA"
           done
-      - name: "PO tokens: /ping, un token de verdad y yt-dlp sin descargar (mweb, -v filtrado), sin escribir IP ni token"
-        env:
-          P: ${{ steps.proxy.outputs.url }}
-          POT: ${{ steps.proxy.outputs.pot }}
-          VID: ${{ inputs.vod }}
-        run: |
-          export YT_PROXY="$P"
-          [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$POT/ping")" = "200" ] && export YT_POT_URL="$POT"
-          VID="${VID##*[=/]}"
-          python -c 'import os, sys; from shorts import fuente; sys.exit(0 if fuente.comprobar_pot(os.environ.get("VID", "")) else 1)'
       - name: Salir de la tailnet
         if: always()
         run: sudo tailscale logout || true
