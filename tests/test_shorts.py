@@ -4113,6 +4113,19 @@ class TestAvisoFalloEInstalar(unittest.TestCase):
         self.assertIn("bgutil-ytdlp-pot-provider==2.0.2", sh)
 
 
+    def test_la_medida_va_antes_que_las_demas_pruebas_del_proxy(self):
+        import yaml
+        pasos = yaml.safe_load(_leer_repo(".github", "workflows", "shorts.yml"))["jobs"]["proxy"]["steps"]
+        nombres = [p.get("name", "") for p in pasos]
+        i = next(k for k, p in enumerate(pasos) if "comprobar_pot" in str(p.get("run")))
+        self.assertEqual(nombres[i - 2:i], ["Buscar el proxy", "Instalar ffmpeg y yt-dlp"])
+        for k, p in enumerate(pasos):                            # (antes, nadie le pide nada a YouTube)
+            if "youtube.com" in str(p.get("run")):
+                self.assertGreater(k, i)
+        for p in pasos[i + 1:i + 3]:                             # (y si falla, las demás se hacen igual)
+            self.assertIn("!cancelled()", p["if"])
+
+
 
 class TestDiagnosticoSinVods(unittest.TestCase):
     def test_twitch_sin_vods_avisa_y_no_tumba(self):
