@@ -12,7 +12,7 @@ from datetime import timedelta
 
 from . import discreto
 from . import estado as est
-from . import fuente, hls, ia, largos, ordenes, montaje, perfiles, red, seleccion, twitch, youtube
+from . import fuente, hls, ia, largos, ordenes, montaje, pausa, perfiles, red, seleccion, twitch, youtube
 
 # «senales» (OpenCV y numpy) se importa solo al analizar: «mirar» y «marcar» corren sin dependencias.
 
@@ -219,6 +219,7 @@ def leer_ordenes(conf, ruta_estado):
         _videos_largos(e, conf)
     except Exception as ex:                         # el canal principal nunca tumba las órdenes
         print(f"[largos] fallo: {type(ex).__name__}: {red.sin_urls(ex)}")
+    pausa.repartir(e)                               # (lo pedido con YouTube en pausa también espera)
     est.guardar(e, ruta_estado)
     vod_id, cola = ordenes.en_cola(e, _vod_para_analisis(e))
     salida_github("montar", "si" if ordenes.vods_en_cola(e) or ordenes.tiktok_pendientes(e) else "no")
@@ -430,7 +431,10 @@ def _videos_largos(e, conf=None):
     pedido = e.pop("pedido_video", None)
     toca = (est.fecha(lat.get("principal")) or est.ahora() - timedelta(days=1)) < est.ahora() - timedelta(minutes=29)
     esperando = [k for k, v in e["vods"].items() if largos.es_largo(k) and v.get("estado") == "esperando" and est.toca(v)]
-    _siguiente_del_lote(e)
+    if pausa.activa(e):                             # YouTube en pausa: lo automático espera (/video, no: tiene plan B)
+        toca, esperando = False, []
+    else:
+        _siguiente_del_lote(e)
     if not (pedido or toca or esperando):
         return
     try:
@@ -917,6 +921,8 @@ def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
     """Monta, revisa y sube (o programa) las ideas que Juan ha pedido con /subir, de todos los directos.
     Un vídeo que falla (p. ej. un directo que Twitch ya borró) no frena a los demás."""
     _aviso_proxy(ruta_estado, conf)
+    fuente.CONEXION.update(bajado=False, bloqueado=False)
+    fuente.CONEXION["pausa"] = pausa.al_acabar(ruta_estado)
     restaurado = os.environ.get("SHORTS_VOD_ANALISIS", "").strip()
     pendientes = ordenes.vods_en_cola(est.cargar(ruta_estado))
     ajustar = _ajustador(_subidas_youtube(n=50) if pendientes else None)
@@ -937,10 +943,13 @@ def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
             for idea in cola:
                 _fallo_idea(idea, "preparar", f"{type(ex).__name__}: {red.sin_urls(ex)[:120]}", publico=publico)
             est.guardar(e, ruta_estado)
+        # Si YouTube ha frenado la conexión, lo que queda de la cola espera sin volver a preguntarle
+        fuente.CONEXION["pausa"] = pausa.al_acabar(ruta_estado)
     try:                                            # vídeo y texto para TikTok de lo pedido con /tiktok
         largos.paquetes_tiktok(conf, ruta_estado, trabajo, registro)
     except Exception as ex:
         print(f"[tiktok] fallo: {type(ex).__name__}: {red.sin_urls(ex)}")
+    pausa.al_acabar(ruta_estado)
 
 
 CUOTA_AVISADA = {"hasta": ""}                       # (en este trabajo: un aviso para toda la cola, no uno por idea)
@@ -1021,6 +1030,12 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print, ajustar=None
             montaje.montar_trozos(urls["video"], idea["trozos"], idea["titulo"],
                                   lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro)
         except Exception as ex:                     # (Twitch o YouTube caídos, ffmpeg…): se reintenta con espera
+            if fuente.es_bloqueo(ex):               # es la conexión, no la idea: espera la cola entera (pausa.py)
+                for i in cola:
+                    if i.get("estado") == "en_cola":
+                        i.setdefault("limitada_desde", est.iso(est.ahora()))
+                est.guardar(e, ruta_estado)
+                return
             _fallo_idea(idea, "montar", ex)
             est.guardar(e, ruta_estado)
             continue
@@ -1070,7 +1085,7 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print, ajustar=None
             continue
         idea.update(youtube=vid, estado="programada" if idea.get("publicar_en") else "subida")
         idea.pop("frenada_por", None)
-        for k in ("error", "fallos", "reintentar_en", "subiendo_desde"):
+        for k in ("error", "fallos", "reintentar_en", "subiendo_desde", "esperaba", "limitada_desde"):
             idea.pop(k, None)
         ordenes.apuntar_subida(e, idea)
         est.guardar(e, ruta_estado)

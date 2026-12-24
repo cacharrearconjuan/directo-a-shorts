@@ -5678,5 +5678,307 @@ class TestRegistroYAislamiento(unittest.TestCase):
         self.assertLessEqual({"numpy", "opencv-python-headless", "nudenet", "onnxruntime", "bgutil-ytdlp-pot-provider"}, nombres)
 
 
+class TestPausaYouTube(BaseOculto):
+    """YouTube limita la conexión de casa: una pausa común, sin fallos, con un solo aviso y sin perder ninguna hora."""
+    ROBOT = "ERROR: [youtube] {}: Sign in to confirm you’re not a bot."
+
+    def setUp(self):
+        super().setUp()
+        from shorts import fuente, principal
+        fuente.CONEXION.update(bajado=False, bloqueado=False, pausa=False, pedidos=0, tokens=0)
+        self.reloj = datetime(2030, 1, 10, 12, 0, tzinfo=timezone.utc)
+        self.intentos, self.subidos, self.nuevos, self.bloqueo, self.salida = [], [], [], True, ""
+        mas = [mock.patch.object(est, "ahora", lambda: self.reloj),
+               mock.patch.object(principal, "_subidas_youtube", lambda **k: []),
+               mock.patch.object(principal, "_aviso_proxy", lambda *a: None)]
+        for p in mas:
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(lambda: fuente.CONEXION.update(bajado=False, bloqueado=False, pausa=False))
+
+    def publico(self, *ideas, yt="VIDpublico1", **campos):
+        e = est.cargar(self.ruta)
+        e.setdefault("vods", {})[f"yt:{yt}"] = dict(
+            {"estado": "ideas", "titulo": "Un vídeo", "youtube_largo": yt, "ideas": list(ideas),
+             "actualizado": est.iso(self.reloj)}, **campos)
+        est.guardar(e, self.ruta)
+        return f"yt:{yt}"
+
+    def a_las(self, horas):
+        return est.iso(self.reloj + timedelta(hours=horas))
+
+    def estado(self):
+        return est.cargar(self.ruta)
+
+    def latido(self):
+        return self.estado().get("latido") or {}
+
+    def ronda(self, conf=None):
+        """Una ronda de «montar», con yt-dlp simulado (el resto de la descarga es el de verdad)."""
+        import io
+        from contextlib import redirect_stdout
+        from shorts import fuente, largos, montaje, principal, youtube
+
+        def ytdlp(args, timeout, stats_pot=None):
+            self.intentos.append(args)
+            if self.bloqueo:
+                fuente.CONEXION.update(pedidos=3, tokens=2)
+                raise fuente.FalloFuente(self.ROBOT.format(args[-1][-11:]))
+            open(args[args.index("-o") + 1].replace("%(ext)s", "mp4"), "wb").close()
+        antes, sale = len(self.intentos), io.StringIO()
+        with redirect_stdout(sale), mock.patch.object(fuente, "_ytdlp", ytdlp), mock.patch("time.sleep", lambda s: None), \
+                mock.patch.object(fuente, "_segmentar", lambda *a: "l.m3u8"), \
+                mock.patch.object(fuente, "_codec_y_alto", lambda a: ("h264", 1080)), \
+                mock.patch.object(largos, "subtitulos_tramo", lambda *a: {"subtitulos": [[0, 1, "x"]]}), \
+                mock.patch.object(montaje, "montar_trozos", lambda *a, **k: None), \
+                mock.patch.object(youtube, "subir", lambda t, a, m: self.subidos.append(m) or "ShortSubid1"):
+            principal.montar_ordenes(conf or self.conf, self.ruta, self.dir)
+        self.salida += sale.getvalue()
+        return len(self.intentos) - antes
+
+    def leer(self, *textos):
+        """Una ronda de «ordenes»; devuelve lo que deja en GITHUB_OUTPUT."""
+        import io
+        from contextlib import redirect_stdout
+        from shorts import largos, ordenes, principal
+        dejado, sale = {}, io.StringIO()
+        with redirect_stdout(sale), mock.patch.object(ordenes, "mensajes_nuevos", lambda o: (list(textos), 5)), \
+                mock.patch.object(principal, "salida_github", lambda k, v: dejado.update({k: v})), \
+                mock.patch.object(largos, "nuevos", lambda *a: self.nuevos.append(1) or []):
+            principal.leer_ordenes(self.conf, self.ruta)
+        self.salida += sale.getvalue()
+        return dejado
+
+    def test_un_bloqueo_frena_toda_la_cola_con_un_intento_y_un_aviso(self):
+        from shorts import ordenes
+        a = self.publico(self.idea(311, titulo="Uno", publicar_en=self.a_las(30)), self.idea(312, titulo="Dos"))
+        b = self.publico(self.idea(321, titulo="Tres"), yt="VIDpublico2")
+        self.assertEqual(self.leer().get("montar"), "si")       # (sin pausa, a montar)
+        self.assertEqual(self.ronda(), 1)
+        self.assertEqual(len(self.mandados), 1)
+        self.assertIn("311, 312, 321", self.mandados[0])
+        for clave, n in ((a, 311), (a, 312), (b, 321)):
+            i = self.ideas(clave)[n]
+            self.assertEqual((i["estado"], i.get("fallos"), i["reintentar_en"]), ("en_cola", None, self.a_las(1)))
+        self.assertEqual(self.latido()["pausa_youtube_hasta"], self.a_las(1))
+        self.assertIn("YouTube limita la conexión de casa; lo pruebo", ordenes.texto_cola(self.estado(), []))
+        # Mientras dura, ni intentos, ni avisos, ni trabajo de montar
+        for _ in range(5):
+            self.reloj += timedelta(minutes=10)
+            self.assertNotEqual(self.leer().get("montar"), "si")
+            self.assertEqual(self.ronda(), 0)
+        self.assertEqual(len(self.mandados), 1)
+        self.reloj += timedelta(minutes=11)
+        self.assertEqual(self.leer().get("montar"), "si")       # (acabada, se vuelve a probar)
+
+    def test_primero_una_hora_y_luego_cada_tres_sin_repetir_el_aviso(self):
+        clave = self.publico(self.idea(311, publicar_en=self.a_las(40)))
+        self.ronda()
+        for paso, espera in ((61, 3), (181, 3), (181, 3)):
+            self.reloj += timedelta(minutes=paso)
+            self.assertEqual(self.ronda(), 1)
+            self.assertEqual(self.latido()["pausa_youtube_hasta"], self.a_las(espera))
+        self.assertEqual(self.latido()["pausa_youtube_veces"], 4)
+        self.assertEqual(len(self.mandados), 1)
+        self.assertNotIn("fallos", self.ideas(clave)[311])
+        # Se pasa: se sube a su hora, se limpia la pausa y queda apuntado cuánto duró
+        self.reloj += timedelta(minutes=181)
+        self.bloqueo = False
+        self.assertEqual(self.ronda(), 1)
+        i = self.ideas(clave)[311]
+        self.assertEqual(i["estado"], "programada")
+        self.assertFalse({"limitada_desde", "esperaba", "reintentar_en", "error"} & set(i))
+        self.assertEqual([k for k in self.latido() if k.startswith("pausa_")], [])
+        self.assertEqual(self.latido()["youtube_bajada"], est.iso(self.reloj))
+        self.assertIn("604 min desde el primer bloqueo, 4 seguido(s)", self.salida)
+        self.assertIn("PO tokens: pedidos 3, obtenidos 2", self.salida)
+        self.assertIn("bajado con el cliente normal: h264 1080p", self.salida)
+
+    def test_otro_bloqueo_dias_despues_empieza_de_cero_y_avisa(self):
+        self.publico(self.idea(311))
+        self.ronda()
+        e = self.estado()
+        e["vods"]["yt:VIDpublico1"]["ideas"] = [self.idea(312)]
+        est.guardar(e, self.ruta)
+        self.reloj += timedelta(days=2)
+        self.ronda()
+        self.assertEqual((self.latido()["pausa_youtube_veces"], self.latido()["pausa_youtube_hasta"]), (1, self.a_las(1)))
+        self.assertEqual(len(self.mandados), 2)
+
+    def test_se_apura_hasta_media_hora_antes_y_se_devuelve(self):
+        clave = self.publico(self.idea(311, publicar_en=self.a_las(2.5)), self.idea(312, publicar_en=self.a_las(48)))
+        self.ronda()
+        self.reloj += timedelta(minutes=61)
+        self.assertEqual(self.ronda(), 1)
+        self.assertEqual(self.latido()["pausa_youtube_hasta"], est.iso(datetime(2030, 1, 10, 14, 0, tzinfo=timezone.utc)))
+        self.reloj = datetime(2030, 1, 10, 14, 1, tzinfo=timezone.utc)
+        self.assertEqual(self.ronda(), 1)
+        i = self.ideas(clave)
+        self.assertEqual((i[311]["estado"], i[312]["estado"]), ("propuesta", "en_cola"))
+        self.assertNotIn("publicar_en", i[311])
+        self.assertIn("/subir 311", self.mandados[-1])
+        self.assertEqual(len(self.mandados), 2)             # el del bloqueo y el de devolverla
+        self.assertEqual(self.latido()["pausa_youtube_hasta"], self.a_las(3))
+        self.assertEqual(self.subidos, [])
+
+    def test_si_se_pasa_la_hora_no_se_publica(self):
+        clave = self.publico(self.idea(311, publicar_en=self.a_las(3)))
+        self.ronda()
+        self.reloj += timedelta(hours=5)                # (GitHub estuvo sin rondas)
+        self.bloqueo = False
+        self.ronda()
+        self.assertEqual((self.subidos, self.ideas(clave)[311]["estado"]), ([], "propuesta"))
+
+    def test_las_de_ya_esperan_un_dia_como_mucho(self):
+        clave = self.publico(self.idea(311))
+        self.ronda()
+        for _ in range(9):
+            self.reloj += timedelta(minutes=181)
+            self.ronda()
+        self.assertEqual(self.ideas(clave)[311]["estado"], "propuesta")
+        self.assertEqual(len(self.mandados), 2)
+
+    def test_lo_pedido_en_pausa_espera_y_puede_adelantar_el_intento(self):
+        self.publico(self.idea(311), dict(self.idea(312), estado="propuesta"), dict(self.idea(313), estado="propuesta"))
+        self.ronda()
+        self.reloj += timedelta(minutes=61)
+        self.ronda()                                    # (pausa de 3 h, hasta las 16:01)
+        self.reloj += timedelta(minutes=5)
+        self.assertNotEqual(self.leer("/subir 312 ya").get("montar"), "si")
+        self.assertEqual(self.ideas("yt:VIDpublico1")[312]["reintentar_en"], self.latido()["pausa_youtube_hasta"])
+        self.leer("/subir 313 10/1/2030 16:00")         # (15:00 UTC: se prueba a las 14:30)
+        self.assertEqual(self.latido()["pausa_youtube_hasta"], "2030-01-10T14:30:00Z")
+        self.assertEqual({i["reintentar_en"] for i in self.ideas("yt:VIDpublico1").values()}, {"2030-01-10T14:30:00Z"})
+        self.assertEqual(self.ronda(), 0)
+
+    def test_lo_automatico_tambien_espera(self):
+        self.publico(self.idea(311))
+        self.nuevos = []
+        self.leer()
+        self.assertEqual(len(self.nuevos), 1)
+        self.ronda()
+        self.reloj += timedelta(minutes=40)
+        self.leer()
+        self.assertEqual(len(self.nuevos), 1)
+        self.reloj += timedelta(minutes=30)
+        self.leer()
+        self.assertEqual(len(self.nuevos), 2)
+
+    def test_tiktok_espera_sin_contar_fallo(self):
+        clave = self.publico(dict(self.idea(311), estado="programada", youtube="ShortSubid1", tiktok="pedido"),
+                             dict(self.idea(312), estado="programada", youtube="ShortSubid2", tiktok="pedido"))
+        self.assertEqual(self.ronda(), 1)
+        for i in self.ideas(clave).values():
+            self.assertEqual((i["tiktok"], i["tiktok_reintentar"], i.get("tiktok_fallos")), ("pedido", self.a_las(1), None))
+        self.assertEqual(len(self.mandados), 1)
+        self.assertEqual(self.ronda(), 0)
+
+    def test_oculto_ni_id_ni_titulo_en_registro_ni_estado(self):
+        clave = self.poner(self.idea(171, publicar_en=self.a_las(30)))
+        self.ronda()
+        self.reloj += timedelta(minutes=10)
+        self.leer()
+        self.reloj += timedelta(minutes=60)
+        self.ronda()
+        self.assertIn("YouTube limita la conexión de casa", self.salida)
+        publico = self.crudo() + "\n".join(x for x in self.salida.splitlines() if not x.startswith("::add-mask::"))
+        for secreto in SECRETOS:
+            self.assertNotIn(secreto.lower(), publico.lower())
+        i = json.loads(self.crudo())["vods"][clave]["ideas"][0]
+        self.assertEqual(i["error"], "YouTube limita la conexión")
+        self.assertNotIn("limitada_desde", i)               # (cifrado, con lo demás)
+        lat = json.loads(self.crudo())["latido"]
+        for k, v in lat.items():
+            if k.startswith("pausa_") or k == "youtube_bajada":
+                self.assertRegex(str(v), r"^(20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ|\d+|True)$")
+        self.assertEqual(len(self.mandados), 1)
+        self.assertNotIn(SECRETO_TIT, self.mandados[0])
+
+    def test_los_demas_fallos_siguen_igual(self):
+        from shorts import montaje, largos
+        clave = self.publico(self.idea(311))
+
+        def rompe(*a, **k):
+            raise montaje.FalloMontaje("ffmpeg")
+        with mock.patch.object(largos, "_montar_idea", rompe):
+            self.ronda()
+        self.assertEqual((self.ideas(clave)[311]["fallos"], self.ideas(clave)[311]["reintentar_en"]), (1, self.a_las(0.5)))
+        self.assertNotIn("pausa_youtube_hasta", self.latido())
+
+    def test_subir_nunca_prueba_mweb(self):
+        self.publico(self.idea(311))
+        self.ronda()
+        self.assertEqual(len(self.intentos), 1)
+        self.assertFalse(any("player_client" in str(a) for a in self.intentos[0]))
+
+    def test_si_telegram_no_responde_el_aviso_sale_luego(self):
+        from shorts import ordenes
+        self.publico(self.idea(311))
+        with mock.patch.object(ordenes, "mandar", lambda *a, **k: False):
+            self.ronda()
+        self.leer()
+        self.leer()
+        self.assertEqual(len(self.mandados), 1)
+
+    def test_directo_solo_de_youtube_espera_y_el_de_twitch_sigue(self):
+        from shorts import fuente, twitch
+        fuente.CONEXION["pausa"] = True
+        with mock.patch.object(twitch, "urls_hls", lambda v: {"video": "t", "audio": "t"}):
+            with self.assertRaises(fuente.Bloqueado):
+                fuente.urls(self.conf, {"id": "ytd-VIDpublico1"}, {}, 1, 2, lambda *_: None)
+            u = fuente.urls(dict(self.conf, fuente_directos="youtube"), {"id": "123"}, {}, 1, 2, lambda *_: None)
+            self.assertEqual(u["fuente"], "twitch")
+        self.assertTrue(fuente.es_bloqueo(fuente.Bloqueado("x")))
+        self.assertFalse(fuente.es_bloqueo(fuente.FalloFuente("HTTP Error 403")))
+        self.assertFalse(fuente.es_bloqueo(RuntimeError("not a bot")))
+
+    def test_directo_bloqueado_espera_sin_contar_fallo(self):
+        from shorts import fuente, principal, youtube
+        e = self.estado()
+        e["vods"]["ytd-VIDpublico1"] = {"estado": "ideas", "titulo": "Directo", "ideas": [self.idea(401), self.idea(402)],
+                                        "actualizado": est.iso(self.reloj)}
+        est.guardar(e, self.ruta)
+        pedidos = []
+
+        def urls(*a, **k):
+            pedidos.append(1)
+            fuente.CONEXION["bloqueado"] = True
+            raise fuente.Bloqueado("YouTube limita la conexión de casa")
+        with mock.patch.object(fuente, "urls", urls), mock.patch.object(youtube, "token_acceso", lambda *a: "t"), \
+                mock.patch.object(youtube, "comprobar_canal", lambda *a: None), \
+                mock.patch.object(principal, "_buscar_vod", side_effect=RuntimeError("no")), \
+                mock.patch.object(principal, "_alinear_youtube", lambda *a: None):
+            self.ronda()
+        self.assertEqual(len(pedidos), 1)
+        for i in self.ideas("ytd-VIDpublico1").values():
+            self.assertEqual((i["estado"], i.get("fallos"), i["reintentar_en"]), ("en_cola", None, self.a_las(1)))
+        self.assertEqual(len(self.mandados), 1)
+
+    def test_ytdlp_va_despacio(self):
+        from shorts import fuente
+        ordenes_vistas = []
+
+        def run(cmd, **k):
+            ordenes_vistas.append(cmd)
+            return mock.Mock(returncode=0, stdout="", stderr="")
+        with mock.patch.object(fuente.shutil, "which", lambda x: "/x"), mock.patch.object(fuente.subprocess, "run", run):
+            fuente._ytdlp(["-F", "x"], timeout=5)
+        cmd = ordenes_vistas[0]
+        self.assertEqual(cmd[cmd.index("--sleep-requests") + 1], "2")
+        self.assertEqual((cmd.count("--concurrent-fragments"), cmd[cmd.index("--concurrent-fragments") + 1]), (1, "2"))
+
+    def test_mezcla_de_la_pausa(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("mezclar_p", os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "herramientas", "mezclar.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        p = {"pausa_youtube_hasta": "2030-01-10T13:00:00Z"}
+        largo = {"pausa_youtube_hasta": "2030-01-10T16:00:00Z"}
+        self.assertEqual(m.mezclar({"latido": {}}, {"latido": p}, {"latido": largo})["latido"], largo)
+        self.assertEqual(m.mezclar({"latido": p}, {"latido": {}}, {"latido": p})["latido"], {})   # levantada: no vuelve
+        self.assertEqual(m.mezclar({"latido": p}, {"latido": p}, {"latido": largo})["latido"], largo)
+
+
 if __name__ == "__main__":
     unittest.main()

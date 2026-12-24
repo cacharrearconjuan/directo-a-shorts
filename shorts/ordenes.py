@@ -777,6 +777,8 @@ def texto_cola(e, programados, ahora=None):
             if i.get("estado") == "en_cola":
                 filas.setdefault((i.get("publicar_en") or "", marca[canal_de(k)] + i["titulo"]),
                                  "⏸ espera a que se publique el vídeo largo" if i.get("espera_publicacion")
+                                 else f"⏸ YouTube limita la conexión de casa; lo pruebo el {bonito(i['reintentar_en'])}"
+                                 if i.get("limitada_desde") and i.get("reintentar_en")
                                  else "⏳ montándose")
     if not filas:
         return "📭 No hay nada programado."
@@ -1084,7 +1086,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                                           f"/subir {n} {cuando_txt} igual")
                     continue
                 i.update(estado="en_cola", publicar_en=cuando)
-                for k in ("fallos", "reintentar_en", "error", "frenada_por", "espera_publicacion", "esperaba"):
+                for k in ("fallos", "reintentar_en", "error", "frenada_por", "espera_publicacion", "esperaba", "limitada_desde"):
                     i.pop(k, None)
                 canal = " en Cacharrear con Juan 🔧" if canal_de_idea(e, i) == "principal" else ""
                 hechas.append(f"{n} ({bonito(cuando)}{canal}{movida})" + (" — coincide con otro, como pediste" if ya_sale else ""))
@@ -1130,7 +1132,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                                   f"https://studio.youtube.com/video/{i.get('youtube')}/edit")
             elif i.get("estado") in ("en_cola", "frenada"):
                 i["estado"] = "propuesta"
-                for k in ("publicar_en", "frenada_por", "reintentar_en", "espera_publicacion", "esperaba"):
+                for k in ("publicar_en", "frenada_por", "reintentar_en", "espera_publicacion", "esperaba", "limitada_desde"):
                     i.pop(k, None)
                 respuestas.append(f"↩️ La {n} «{i['titulo']}» sale de la cola; sigue en la lista por si la quieres luego.")
             else:

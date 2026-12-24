@@ -12,7 +12,7 @@
 import argparse
 import sys
 
-from . import principal
+from . import pausa, principal
 
 
 def _vod_evento():
@@ -60,7 +60,10 @@ def main(argv=None):
         vid, _, base = crudo.removeprefix("yt:").partition("@")   # (antes iba como «id@170»)
         vid = principal._id_de(vid) or vid
         base = a.base.strip() or base
-        largos.procesar(conf, a.estado, vid, a.trabajo, base=int(base) if base.isdigit() else 0)
+        try:
+            largos.procesar(conf, a.estado, vid, a.trabajo, base=int(base) if base.isdigit() else 0)
+        finally:                                    # (si YouTube ha frenado la conexión, la cola de /subir también espera)
+            pausa.al_acabar(a.estado)
     elif a.orden == "calendario":
         principal.calendario(conf, a.estado, int(a.vod) if a.vod.strip().isdigit() else 14)
     elif a.orden == "lote":
@@ -72,7 +75,10 @@ def main(argv=None):
     elif a.orden == "procesar":
         if not a.vod:
             sys.exit("falta --vod")
-        principal.procesar(conf, a.estado, a.vod, a.trabajo)
+        try:
+            principal.procesar(conf, a.estado, a.vod, a.trabajo)
+        finally:
+            pausa.al_acabar(a.estado)
     elif a.orden == "prueba":
         principal.prueba(conf, a.vod.strip(), a.trabajo, subir_privado=a.privado, momento=a.momento.strip(),
                          solo=a.solo.strip(), subir_publico=a.publico)
