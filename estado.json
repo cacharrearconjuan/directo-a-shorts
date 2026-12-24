@@ -37,7 +37,8 @@
    "Actualizar Y2JB sin reinstalar: cambia solo el download0.dat por FTP 🔧",
    "Error fantasma: «refrescar» miente, hay que relanzar nano DNS 🔁",
    "DNS 127.0.0.1 + nano DNS: requisito clave para actualizar Payload Manager 🛜",
-   "Cómo añadir un repo externo en Payload Manager PS5"
+   "Cómo añadir un repo externo en Payload Manager PS5",
+   "Más de 8,5 GB detectados en un USB de 4 GB formateado"
   ]
  },
  "ideas_vod": "ytd-RC7-XlRIX98",
@@ -1905,9 +1906,7 @@
    "ideas": [
     {
      "accion": null,
-     "error": "montar: ERROR: [youtube] <id>: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication. See  github.com/…  for how to manually pass cookies. Also see  githu",
-     "estado": "en_cola",
-     "fallos": 1,
+     "estado": "programada",
      "fin": 198.47,
      "floja": true,
      "gancho": "Recuperar más gigas de los que tiene el USB",
@@ -1916,8 +1915,9 @@
      "nota_juez": 5,
      "publicar_en": "2026-12-31T18:00:00Z",
      "que_pasa": "Anuncia que va a recuperar más de 8,5 GB de un pendrive formateado y se queda eligiendo la carpeta donde guardar los archivos.",
-     "reintentar_en": "2026-12-24T18:42:29Z",
+     "tiktok": "mandado",
      "tiktok_comentario": "¿Has perdido alguna vez fotos importantes en un pendrive?",
+     "tiktok_en": "2026-12-24T18:54:09Z",
      "tiktok_gancho": "Mira cuántos gigas puede esconder un USB que dabas por vacío.",
      "tipo": "largo",
      "titulo": "Más de 8,5 GB detectados en un USB de 4 GB formateado",
@@ -1927,7 +1927,8 @@
        198.47
       ]
      ],
-     "vista": "Se ve la interfaz de un programa de recuperación de datos en un ordenador, donde se seleccionan y guardan los archivos recuperados en una carpeta."
+     "vista": "Se ve la interfaz de un programa de recuperación de datos en un ordenador, donde se seleccionan y guardan los archivos recuperados en una carpeta.",
+     "youtube": "GEJxeNWbUIU"
     }
    ],
    "intentos": 0,
