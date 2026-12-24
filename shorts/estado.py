@@ -103,7 +103,7 @@ def podar(e, ruta_estado, dias_analisis=3, dias_entrada=45, dias_principal=365):
                 os.remove(ruta_analisis(ruta_estado, vid))
             except OSError:
                 pass
-        limite = ahora() - timedelta(days=dias_principal) if str(vid).startswith("yt:") and v.get("ideas") else limite_e
+        limite = ahora() - timedelta(days=dias_principal) if str(vid).startswith(("yt:", "yt_h:")) and v.get("ideas") else limite_e
         if cuando and cuando < limite and not _activa(v):
             del e["vods"][vid]
 

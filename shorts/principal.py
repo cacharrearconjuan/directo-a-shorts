@@ -216,7 +216,7 @@ def leer_ordenes(conf, ruta_estado):
     est.guardar(e, ruta_estado)
     vod_id, cola = ordenes.en_cola(e, _vod_para_analisis(e))
     salida_github("montar", "si" if ordenes.vods_en_cola(e) or ordenes.tiktok_pendientes(e) else "no")
-    salida_github("vod", vod_id or "")
+    salida_github("vod", "" if str(vod_id or "").startswith("yt_h:") else (vod_id or ""))
     salida_github("procesar", procesar_vod)
 
 
@@ -359,18 +359,24 @@ def _id_de(pedido):
 
 def _lanzar_largo(e, video, aviso):
     """Reserva la decena de números, lanza el trabajo «largo» y lo apunta. False si GitHub no lo aceptó
-    (se reintenta en la siguiente vuelta: queda «esperando»)."""
-    v = largos.entrada(e, video)
+    (se reintenta en la siguiente vuelta: queda «esperando»). Los vídeos `unlisted` van en modo discreto."""
+    discreto = video.get("privacidad") == "unlisted"
+    if discreto:
+        largos.enmascarar(video.get("id", ""))
+        largos.enmascarar(video.get("titulo", ""))
+    v = largos.entrada(e, video, discreto=discreto)
     for k in ("momentos", "reserva", "siguiente", "error"):
         v.pop(k, None)
-    base = largos.siguiente_decena(e, reservar_para=video["id"])
+    reserva_ref = largos.huella_largo(video["id"]) if discreto else video["id"]
+    base = largos.siguiente_decena(e, reservar_para=reserva_ref)
     v["base"] = base
-    lanzado = lanzar_directo(video["id"], modo="largo", base=base)
+    lanzado = (lanzar_directo(video["id"], modo="largo", base=base, oculto=True)
+               if discreto else lanzar_directo(video["id"], modo="largo", base=base))
     if lanzado is False:
         est.marcar(v, "esperando", motivo="no se pudo lanzar")
         est.reintento_en(v, 30)
         v["fallos_lanzar"] = int(v.get("fallos_lanzar") or 0) + 1
-        print(f"[largos] no pude lanzar {video['id']}: se reintenta en 30 min")
+        print(f"[largos] no pude lanzar {'(oculto)' if discreto else video['id']}: se reintenta en 30 min")
         if v["fallos_lanzar"] == 2:                 # (una vez, al segundo: no en silencio)
             ordenes.mandar(f"⚠️ 🔧 GitHub no me deja lanzar el trabajo de «{video.get('titulo') or video['id']}» "
                            f"(2 intentos). Lo sigo intentando cada 30 min; si corre prisa, pídelo con "
@@ -441,8 +447,11 @@ def _videos_largos(e, conf=None):
                 elegido, motivo = None, "eso no parece un enlace de YouTube (pega el enlace del vídeo)"
                 if vid and not info:
                     motivo = "no encuentro ese vídeo en Cacharrear con Juan"
-                elif info and info.get("privacidad") != "public":
-                    motivo = "ese vídeo no es público (lo de aquí acaba en registros públicos: solo públicos)"
+                elif info and info.get("privacidad") == "private":
+                    motivo = ("ese vídeo es privado o está programado (sin cookies, yt-dlp no puede bajarlo). "
+                              "Ponlo en Oculto, pídelo con /video <enlace> y, cuando acabe, prográmalo en YouTube Studio")
+                elif info and info.get("privacidad") not in ("public", "unlisted"):
+                    motivo = "ese vídeo no es público ni oculto"
                 elif info and info.get("emision", "none") != "none":
                     motivo = "ese vídeo aún no ha salido (estreno o directo por empezar)"
                 elif info and info.get("canal") and info["canal"] != youtube.canal_del_token(token)[0]:
@@ -450,20 +459,31 @@ def _videos_largos(e, conf=None):
                 elif info and info["segundos"] <= 180:
                     motivo = "es un Short; las ideas salen de vídeos largos"
                 elif info:
-                    elegido = info          # (también un estreno o un directo largo del canal: se ha pedido)
+                    elegido = info          # (público u oculto del canal, en modo discreto si es unlisted)
             if not elegido:
                 ordenes.mandar(f"⚠️ /video: {motivo}.")
             elif largos.en_marcha(e, elegido["id"]):
                 ordenes.mandar(f"⏳ 🔧 Ya estoy con «{elegido['titulo']}»; te llegan las ideas en unos minutos.")
             else:
-                _lanzar_largo(e, elegido, f"⏳ 🔧 Me pongo con «{elegido['titulo']}». Te mando ideas de Shorts en "
-                                          "unos minutos.")
+                aviso_ok = (f"⏳ 🔧 Me pongo con «{elegido['titulo']}» (modo discreto: sin rastro en logs ni estado). "
+                            "Te mando ideas de Shorts en unos minutos."
+                            if elegido.get("privacidad") == "unlisted"
+                            else f"⏳ 🔧 Me pongo con «{elegido['titulo']}». Te mando ideas de Shorts en unos minutos.")
+                _lanzar_largo(e, elegido, aviso_ok)
         except Exception as ex:
             print(f"[largos] /video falló: {type(ex).__name__}: {red.sin_urls(ex)}")
             ordenes.mandar(f"⚠️ /video: algo falló al buscarlo ({type(ex).__name__}). Pídelo otra vez en un rato.")
     for k in esperando:                             # reintentos (cada uno ya avisó la primera vez)
         v = e["vods"][k]
-        if lanzar_directo(k[len(largos.PREFIJO):], modo="largo", base=v.get("base")) is not False:
+        if largos.es_oculto(k):
+            try:
+                yt_real, _ = largos.resolver_id_y_titulo(v)
+            except (ValueError, RuntimeError):
+                continue
+            lanzado = lanzar_directo(yt_real, modo="largo", base=v.get("base"), oculto=True)
+        else:
+            lanzado = lanzar_directo(k[len(largos.PREFIJO):], modo="largo", base=v.get("base"))
+        if lanzado is not False:
             est.marcar(v, "pedido", pedido_en=est.iso(est.ahora()), motivo=v.get("motivo"))
     if not toca:
         return
@@ -734,11 +754,13 @@ def _latido(e):
             lat["avisado"] = est.iso(est.ahora())
 
 
-def lanzar_directo(vod_id, modo="directo", base=None, espera=0):
+def lanzar_directo(vod_id, modo="directo", base=None, espera=0, oculto=False):
     """Lanza el trabajo «directo» (o «largo») del workflow (con el GITHUB_TOKEN del propio trabajo)."""
     token, repo = os.environ.get("GH_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", "")
     if not (token and repo):
         return False
+    if oculto:
+        largos.enmascarar(vod_id)
     entradas = {"modo": modo, "vod": str(vod_id)}
     if base:
         entradas["base"] = str(base)
@@ -747,7 +769,8 @@ def lanzar_directo(vod_id, modo="directo", base=None, espera=0):
     r = red.pedir(f"https://api.github.com/repos/{repo}/actions/workflows/shorts.yml/dispatches",
                   cabeceras={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
                   datos={"ref": os.environ.get("GITHUB_REF_NAME") or "main", "inputs": entradas}, timeout=30)
-    print(f"[ordenes] trabajo aparte para {vod_id}: HTTP {r.status}")
+    etiqueta = "(oculto)" if oculto else vod_id
+    print(f"[ordenes] trabajo aparte para {etiqueta}: HTTP {r.status}")
     if r.status == 204:
         return True
     return None if not r.status else False          # sin respuesta: puede que sí se lanzara
@@ -843,7 +866,7 @@ def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
             e = est.cargar(ruta_estado)
             _, cola = ordenes.en_cola(e, vid)
             for idea in cola:
-                _fallo_idea(idea, "preparar", f"{type(ex).__name__}: {str(ex)[:120]}")
+                _fallo_idea(idea, "preparar", f"{type(ex).__name__}: {red.sin_urls(ex)[:120]}")
             est.guardar(e, ruta_estado)
     try:                                            # vídeo y texto para TikTok de lo pedido con /tiktok
         largos.paquetes_tiktok(conf, ruta_estado, trabajo, registro)

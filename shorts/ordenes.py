@@ -73,6 +73,8 @@ def hms(s):
 
 def enlace_twitch(vod_id, t):
     t = max(0, int(t))
+    if str(vod_id).startswith("yt_h:"):
+        return "(vídeo oculto)"
     yid = youtube.id_directo(vod_id)
     if yid or str(vod_id).startswith("yt:"):         # directo que solo está en YouTube, o vídeo largo 🔧
         return f"https://youtu.be/{yid or str(vod_id)[3:]}?t={t}"
@@ -82,7 +84,7 @@ def enlace_twitch(vod_id, t):
 def enlace(vod_id, t, v=None):
     """Enlace al momento t de un directo: al de YouTube si se sabe el desfase (no caduca), si no al de
     Twitch (que lo borra a los 7 días)."""
-    if v and v.get("yt_tramos") and not str(vod_id).startswith("yt:"):
+    if v and v.get("yt_tramos") and not str(vod_id).startswith(("yt:", "yt_h:")):
         vid, ty = youtube.enlace_en_directo([tuple(x) for x in v["yt_tramos"]], t)
         if vid and ty is not None:
             return f"https://youtu.be/{vid}?t={max(0, int(ty))}"
@@ -633,8 +635,8 @@ def _apuntar(e, clave, texto, canal="directo"):
 
 
 def canal_de(clave):
-    """«principal» (Cacharrear con Juan) para los vídeos largos «yt:…»; «directo» (Directo con Juan) para el resto."""
-    return "principal" if str(clave or "").startswith("yt:") else "directo"
+    """«principal» (Cacharrear con Juan) para los vídeos largos «yt:…» / «yt_h:…»; «directo» para el resto."""
+    return "principal" if str(clave or "").startswith(("yt:", "yt_h:")) else "directo"
 
 
 def canal_de_idea(e, idea):
@@ -986,13 +988,15 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
         vp = (e.get("vods") or {}).get(clave) or {}
         pend = [i for i in vp.get("ideas") or [] if i.get("estado") == "propuesta"]
         if pend:
-            respuestas.append(mensaje_ideas(clave, "🔧 " + (vp.get("titulo") or "Cacharrear con Juan"), pend))
+            titulo_p = "Vídeo oculto" if str(clave or "").startswith("yt_h:") else (vp.get("titulo") or "Cacharrear con Juan")
+            respuestas.append(mensaje_ideas(clave, "🔧 " + titulo_p, pend))
         otros = []
         for k, x in (e.get("vods") or {}).items():
-            if k.startswith("yt:") and k != clave:
+            if k.startswith(("yt:", "yt_h:")) and k != clave:
                 p = [i["n"] for i in x.get("ideas") or [] if i.get("estado") == "propuesta"]
                 if p:
-                    otros.append(f"• «{(x.get('titulo') or k)[:50]}»: {', '.join(map(str, p))}")
+                    etiqueta = "Vídeo oculto" if k.startswith("yt_h:") else (x.get("titulo") or k)[:50]
+                    otros.append(f"• «{etiqueta}»: {', '.join(map(str, p))}")
         if otros:
             respuestas.append("🔧 Más ideas sin usar del canal principal:\n" + "\n".join(otros))
         if len(respuestas) == antes:
@@ -1179,7 +1183,7 @@ def pedir_tiktok(e, datos, idea=None, ahora=None):
     if datos == "todos":
         elegidas = []
         for k, v in (e.get("vods") or {}).items():
-            if not str(k).startswith("yt:"):
+            if not str(k).startswith(("yt:", "yt_h:")):
                 continue
             for i in v.get("ideas") or []:
                 sale = est.fecha(i.get("publicar_en"))
@@ -1214,7 +1218,7 @@ def tiktok_pendientes(e, ahora=None):
     ahora = ahora or est.ahora()
     out = []
     for k, v in (e.get("vods") or {}).items():
-        if not str(k).startswith("yt:"):
+        if not str(k).startswith(("yt:", "yt_h:")):
             continue
         for i in v.get("ideas") or []:
             r = est.fecha(i.get("tiktok_reintentar"))
