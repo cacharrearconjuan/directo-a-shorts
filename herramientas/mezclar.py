@@ -66,8 +66,8 @@ def mezclar(base, mio, suyo, clave=None):
             pb, pm, ps = ({i["n"]: i for i in x} for x in (b, mio, suyo))
             out, extra = [], []
             for n in sorted(set(pm) | set(ps) | set(pb)):
-                if n not in pb and n in pm and n in ps and (pm[n].get("inicio"), pm[n].get("fin")) != (
-                        ps[n].get("inicio"), ps[n].get("fin")):
+                if n not in pb and n in pm and n in ps and any(
+                        pm[n].get(k) != ps[n].get(k) for k in ("inicio", "fin", "priv")):   # («priv»: cifradas)
                     out.append(ps[n])                   # dos ideas nuevas distintas con el mismo número:
                     extra.append(dict(pm[n]))           # no se funden; la mía va al final con otro número
                     continue

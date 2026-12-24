@@ -7,6 +7,7 @@ no hubo respuesta). En las pruebas se sustituye `FALSO` por una función
 import gzip
 import io
 import json
+import os
 import re
 import urllib.error
 import urllib.parse
@@ -128,6 +129,17 @@ def pedir(url, timeout=30, cabeceras=None, datos=None, metodo=None, form=None,
         return Resp(0, b"", url, f"{type(e).__name__}")
 
 
+# Lo que necesitan yt-dlp y ffmpeg para arrancar. (LD_LIBRARY_PATH y pythonLocation: el Python de setup-python)
+ENTORNO = ("PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TEMP", "TMP", "TZ", "LD_LIBRARY_PATH",
+           "pythonLocation", "VIRTUAL_ENV", "SSL_CERT_FILE", "SSL_CERT_DIR", "XDG_CACHE_HOME", "SYSTEMROOT")
+
+
+def entorno_minimo():
+    """El entorno para los programas de fuera: sin claves ni tokens, y sin los archivos con los que Actions pasa
+    variables a otros pasos. (El proxy y el servidor de PO tokens les llegan como argumentos.)"""
+    return {k: os.environ[k] for k in ENTORNO if k in os.environ}
+
+
 def sin_urls(texto):
     """Quita de un mensaje de error las direcciones enteras (las de googlevideo llevan la IP de casa y
     firmas): deja solo el nombre del servidor. Para Telegram, el estado y los registros públicos."""
@@ -135,6 +147,11 @@ def sin_urls(texto):
     t = re.sub(r"/bot\d+:[A-Za-z0-9_-]+", "/bot<token>", t)
     t = re.sub(r"([?&](?:key|api_key|access_token)=)[^&\s\"'<>]+", r"\1<key>", t, flags=re.I)
     t = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "x.x.x.x", t)
+    # Ids de YouTube sueltos, como los escribe yt-dlp («[youtube] <id>: Private video», «[info] <id>: …»,
+    # «título [<id>].mp4») y enlaces sin «https://»
+    t = ID_YTDLP.sub(r"\1<id>", t)
+    t = ID_ARCHIVO.sub("[<id>]", t)
+    t = ID_ENLACE.sub(r"\1<id>", t)
 
     def tapar(m):
         s = m.group(0)
@@ -146,6 +163,10 @@ def sin_urls(texto):
     return IPV6.sub(tapar, t)
 
 
+ID_YTDLP = re.compile(r"(\[youtube[^\]\s]*\]\s+|\[(?:info|download|generic|pot[^\]\s]*)\]\s+(?=[\w-]{11}:))"
+                      r"(?!(?:Downloading|Destination)\b)[A-Za-z0-9_-]{11}(?![\w-])")
+ID_ARCHIVO = re.compile(r"\[[A-Za-z0-9_-]{11}\](?=\.\w)")
+ID_ENLACE = re.compile(r"(youtu\.be/|[?&]v=|youtube\.com/(?:shorts|live|embed|v)/)[A-Za-z0-9_-]{11}(?![\w-])", re.I)
 # IPv6 (la de casa también puede salir así): candidatos de cifras hex y «:», que luego mira _es_ipv6
 IPV6 = re.compile(r"(?<![0-9A-Za-z.])[0-9A-Fa-f:]{2,40}(?![0-9A-Za-z:])")
 

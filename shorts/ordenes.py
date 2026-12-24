@@ -52,7 +52,10 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "   (Twitch borra los directos a los 7 días: los más viejos los saco de YouTube)\n"
          "/video <enlace> (o /cacharrea <enlace>) — 5 ideas de un vídeo de Cacharrear con Juan 🔧 · "
          "/video último — el último que subiste\n"
-         "/idiomas <enlace> [fr,hi] [titulos] — lanza cacharrear-idiomas (admite vídeos en Oculto en modo discreto)\n"
+         "   En Oculto también vale. Orden: /idiomas → /video → /subir (con fecha) → y al final prográmalo en Studio\n"
+         "   (privado o programado no puedo bajarlo: las ideas esperan a que salga)\n"
+         "/idiomas <enlace> [fr,hi] [titulos] — lanza cacharrear-idiomas (vale en Oculto; si ya está programado o "
+         "privado, solo con «titulos»: títulos y descripciones)\n"
          "/tiktok 171 · /tiktok todos — el vídeo y el texto para TikTok de un Short 🔧 ya programado "
          "(los nuevos te llegan solos al programarlos)")
 
@@ -426,7 +429,7 @@ def _api(metodo, datos=None, timeout=30, token=None):
 def mandar(texto, html=False):
     """Manda un mensaje al chat. Con html=True, el texto va en HTML (p. ej. un <pre> que se copia de un toque)."""
     if not (token_ordenes() and os.environ.get("TELEGRAM_CHAT_ID")):
-        print("[telegram] sin TELEGRAM_ORDENES_TOKEN o sin TELEGRAM_CHAT_ID; no se manda:\n" + texto)
+        print("[telegram] sin TELEGRAM_ORDENES_TOKEN o sin TELEGRAM_CHAT_ID; no se manda el mensaje")
         return False
     ok = True
     for i in range(0, len(texto), 3900):                     # Telegram corta en 4096
@@ -634,6 +637,16 @@ def _apuntar(e, clave, texto, canal="directo"):
     g[clave] = g[clave][-40:]
 
 
+def _gusto(e, clave, texto, idea):
+    """Apunta en los gustos lo que Juan decide de una idea. Las de un vídeo en Oculto se guardan con la idea (cifrada)
+    y pasan a los gustos cuando el vídeo sea público."""
+    vod = next((k for k, v in (e.get("vods") or {}).items() if any(x is idea for x in v.get("ideas") or [])), "")
+    if vod.startswith("yt_h:"):
+        idea.setdefault("gustos_pendientes", []).append([clave, texto])
+    else:
+        _apuntar(e, clave, texto, canal_de(vod))
+
+
 def canal_de(clave):
     """«principal» (Cacharrear con Juan) para los vídeos largos «yt:…» / «yt_h:…»; «directo» para el resto."""
     return "principal" if str(clave or "").startswith(("yt:", "yt_h:")) else "directo"
@@ -761,7 +774,9 @@ def texto_cola(e, programados, ahora=None):
     for k, v in (e.get("vods") or {}).items():
         for i in v.get("ideas") or []:
             if i.get("estado") == "en_cola":
-                filas.setdefault((i.get("publicar_en") or "", marca[canal_de(k)] + i["titulo"]), "⏳ montándose")
+                filas.setdefault((i.get("publicar_en") or "", marca[canal_de(k)] + i["titulo"]),
+                                 "⏸ espera a que se publique el vídeo largo" if i.get("espera_publicacion")
+                                 else "⏳ montándose")
     if not filas:
         return "📭 No hay nada programado."
     lineas = ["📅 Programado en los dos canales (hora de España; 🔧 = Cacharrear con Juan, 🎬 = vídeo largo o estreno):"]
@@ -1068,7 +1083,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                                           f"/subir {n} {cuando_txt} igual")
                     continue
                 i.update(estado="en_cola", publicar_en=cuando)
-                for k in ("fallos", "reintentar_en", "error", "frenada_por"):
+                for k in ("fallos", "reintentar_en", "error", "frenada_por", "espera_publicacion", "esperaba"):
                     i.pop(k, None)
                 canal = " en Cacharrear con Juan 🔧" if canal_de_idea(e, i) == "principal" else ""
                 hechas.append(f"{n} ({bonito(cuando)}{canal}{movida})" + (" — coincide con otro, como pediste" if ya_sale else ""))
@@ -1082,7 +1097,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
             if i and i.get("estado") not in ("subida", "programada"):
                 i["estado"] = "descartada"
                 i["motivo"] = motivo
-                _apuntar(e, "no", f"«{i['titulo']}»" + (f" — {motivo}" if motivo else ""), canal_de_idea(e, i))
+                _gusto(e, "no", f"«{i['titulo']}»" + (f" — {motivo}" if motivo else ""), i)
                 hechas.append(n)
         if hechas:
             respuestas.append(f"❌ Descartadas: {', '.join(map(str, hechas))}"
@@ -1114,8 +1129,8 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                                   f"https://studio.youtube.com/video/{i.get('youtube')}/edit")
             elif i.get("estado") in ("en_cola", "frenada"):
                 i["estado"] = "propuesta"
-                i.pop("publicar_en", None)
-                i.pop("frenada_por", None)
+                for k in ("publicar_en", "frenada_por", "reintentar_en", "espera_publicacion", "esperaba"):
+                    i.pop(k, None)
                 respuestas.append(f"↩️ La {n} «{i['titulo']}» sale de la cola; sigue en la lista por si la quieres luego.")
             else:
                 respuestas.append(f"ℹ️ La {n} no estaba en la cola.")
@@ -1248,7 +1263,7 @@ def en_cola(e, vod_id=None):
 
 
 def apuntar_subida(e, idea):
-    _apuntar(e, "si", idea["titulo"], canal_de_idea(e, idea))
+    _gusto(e, "si", idea["titulo"], idea)
 
 
 _ENLACE_YT = re.compile(r"(?:youtu\.be/|[?&]v=|/shorts/|/live/|/embed/)([A-Za-z0-9_-]{11})")

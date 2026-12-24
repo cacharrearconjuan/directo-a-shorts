@@ -11,6 +11,8 @@ import os
 import tempfile
 from datetime import datetime, timedelta, timezone
 
+from . import discreto
+
 TERMINADOS = {"hecho", "sin_momentos", "error", "omitido", "ideas", "pedido"}   # «pedido»: lo lleva el trabajo de /directo
 
 
@@ -41,6 +43,7 @@ def cargar(ruta):
     if not isinstance(e, dict):
         return {"version": 1, "vods": {}}
     e.setdefault("vods", {})
+    discreto.abrir(e)
     for f_ in AL_CARGAR:                            # (un fallo aquí nunca deja el estado vacío)
         try:
             f_(e)
@@ -55,6 +58,7 @@ def guardar(e, ruta):
             f_(e)
         except Exception as ex:  # noqa: BLE001
             print(f"[estado] {getattr(f_, '__name__', 'gancho')}: {type(ex).__name__}")
+    e = discreto.sellar(e)                          # (lo de los vídeos ocultos, cifrado; falla antes que ir en claro)
     os.makedirs(os.path.dirname(os.path.abspath(ruta)), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(ruta)), suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as f:

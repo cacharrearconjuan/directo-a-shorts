@@ -182,7 +182,8 @@ def _ytdlp(args, timeout, stats_pot=None):
             args = list(args)
             if args and args[-1].startswith("https://"):   # (la dirección, tras «--»: nunca se lee como opción)
                 args = args[:-1] + ["--", args[-1]]
-            p = subprocess.run(cmd + args, capture_output=True, text=True, timeout=timeout)
+            p = subprocess.run(cmd + args, capture_output=True, text=True, timeout=timeout,
+                               env=red.entorno_minimo())   # (sin los secretos del paso)
     except subprocess.TimeoutExpired:
         raise FalloFuente("tiempo agotado en yt-dlp") from None
     if p.returncode:
@@ -194,7 +195,7 @@ def _ytdlp(args, timeout, stats_pot=None):
 
 def _codec(archivo):
     p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
-                        "-of", "json", archivo], capture_output=True, text=True, timeout=60)
+                        "-of", "json", archivo], capture_output=True, text=True, env=red.entorno_minimo(), timeout=60)
     try:
         return (json.loads(p.stdout).get("streams") or [{}])[0].get("codec_name", "")
     except ValueError:
@@ -208,7 +209,7 @@ def _segmentar(archivo, carpeta, origen):
     p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", archivo,
                         *video, "-c:a", "aac", "-b:a", "160k", "-f", "hls", "-hls_time", "6",
                         "-hls_playlist_type", "vod", "-hls_segment_filename", os.path.join(carpeta, "s%05d.ts"),
-                        m3u8], capture_output=True, text=True, timeout=3600)
+                        m3u8], capture_output=True, text=True, env=red.entorno_minimo(), timeout=3600)
     if p.returncode or not os.path.exists(m3u8):
         raise FalloFuente(f"no se pudo trocear el vídeo: {p.stderr[-200:]}")
     os.remove(archivo)

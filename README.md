@@ -216,20 +216,31 @@ Se contesta en el mismo canal:
 | `/titulo 3 Nuevo título` | cambia el título antes de subir |
 | `/forzar 3` | sube una idea que frenó el filtro de desnudos (después de verla) |
 | `/directo 20` | saca ideas del directo #20 (si Twitch aún lo guarda) y las manda con sus vídeos. Va en un trabajo aparte: mientras, las demás órdenes se siguen atendiendo. Si ya tenía ideas, se quedan con su número y las nuevas siguen la cuenta |
-| `/video <enlace>` | saca ideas de un vídeo largo de Cacharrear con Juan 🔧 (público u **Oculto** en modo discreto). Los vídeos privados/programados se rechazan sin cookies: ponlo primero en Oculto, pide `/video`, y al terminar prográmalo en YouTube Studio |
+| `/video <enlace>` | saca ideas de un vídeo largo de Cacharrear con Juan 🔧 (público u **Oculto** en modo discreto). Privado o programado no se puede bajar (sin cookies): ponlo en Oculto, pide `/video` y `/subir`, y prográmalo al final |
 | `/tiktok 171` · `/tiktok todos` | vuelve a montar un Short de Cacharrear con Juan ya programado (o todos los que faltan) y manda el vídeo y el texto para TikTok. Los nuevos llegan solos al programarlos |
 | `/ideas` · `/ayuda` | vuelve a mandar la lista · ayuda |
 
 ### Sacar Shorts de un vídeo antes de publicarlo (Oculto, modo discreto)
 
-1. Sube el vídeo en **Oculto (`unlisted`)** (no en Privado/Programado: sin cookies, `yt-dlp` no puede bajarlo).
-2. Pide `/video <enlace>` en Telegram (o lanza `modo=largo` con el enlace en Actions).
-3. El flujo entra en **modo discreto**:
-   - el ID llega por `GITHUB_EVENT_PATH` (nunca en `env:`, `concurrency.group` ni `cache.key`, y sin usar caché);
-   - ID y título se enmascaran en los registros con `::add-mask::`;
-   - en la rama pública `estado` solo se guarda una clave HMAC (`yt_h:…`) y los datos mínimos cifrados con clave derivada de `YT_CLIENT_SECRET` (sin cookies ni dependencias externas);
-   - `/subir` descifra en memoria para montar y subir el Short.
-4. Al terminar, programa el vídeo en YouTube Studio. La detección automática, `/video ultimo` y los lotes siguen siendo estrictamente solo para vídeos públicos.
+Orden que funciona (cada paso necesita el vídeo todavía en Oculto):
+
+1. Sube el vídeo en **Oculto (`unlisted`)**, no en Privado ni Programado: sin cookies, `yt-dlp` no puede bajarlo.
+2. `/idiomas <enlace>`: el paquete de idiomas entero. (En `cacharrear-idiomas`, un vídeo **ya programado** o privado
+   solo admite `titulos` —`solo_titulos: true`—: títulos y descripciones, sin audio ni subtítulos.)
+3. `/video <enlace>` (o `modo=largo` en Actions): ideas de Shorts.
+4. `/subir N <fecha>`, con fecha para **después** de que salga el vídeo, y espera a que lleguen los enlaces.
+5. Al final, programa el vídeo en YouTube Studio.
+
+Antes de montar y antes de subir se mira cómo está el vídeo largo:
+
+- **En Oculto:** no se publica nada con «ya». Con fecha sí, pero la descripción del Short no enlaza el vídeo.
+- **Privado o programado:** las ideas pedidas esperan a que salga, sin contar como fallo, y se montan solas. Si mientras
+  tanto se les pasa la hora, el bot pide otra.
+- **Público:** como cualquier otro. La ronda lo reconoce y sigue con sus ideas y sus números, sin volver a procesarlo.
+
+En el modo discreto, lo que se guarda de un vídeo en Oculto va cifrado con una clave derivada de `YT_CLIENT_SECRET`
+(`shorts/discreto.py`) y el registro solo enseña estados y cifras. Si se cambia ese secreto, hay que volver a pedir los
+vídeos que siguieran en Oculto. La detección automática, `/video ultimo` y los lotes son solo para vídeos públicos.
 
 Las claves de YouTube solo tienen permiso para subir y para leer: el bot nunca edita vídeos ya subidos.
 Si un vídeo o un estreno cae a menos de 2 horas de un Short ya programado, avisa con el enlace de Studio
