@@ -27,12 +27,28 @@ import tempfile
 import threading
 
 from . import red, twitch, youtube
+from .discreto import Publico
 
 _espejos = {}
 
 
 class FalloFuente(Exception):
     pass
+
+
+class Bloqueado(FalloFuente):
+    """YouTube ha frenado la conexión de casa y no hay otra fuente: no es un fallo del vídeo, hay que esperar."""
+
+
+# Lo que ha pasado con YouTube en este trabajo (pausa.al_acabar lo lleva al estado). «pausa»: con ella en marcha, los
+# directos que Twitch aún tiene salen de Twitch sin preguntar a YouTube. «pedidos» y «tokens»: PO tokens de la última vez
+CONEXION = {"bajado": False, "bloqueado": False, "pausa": False, "pedidos": 0, "tokens": 0}
+
+
+def es_bloqueo(ex):
+    """¿YouTube pide demostrar que no se es un robot? (es la conexión de casa, no el vídeo)"""
+    return isinstance(ex, Bloqueado) or (isinstance(ex, FalloFuente) and bool(
+        re.search(r"not a bot|page needs to be reloaded", str(ex), re.I)))
 
 
 def proxy():
@@ -173,7 +189,10 @@ def _ytdlp(args, timeout, stats_pot=None):
     if not proxy():                                 # nunca a YouTube desde GitHub sin pasar por casa
         raise FalloFuente("falta el proxy de casa (YT_PROXY): no llamo a YouTube sin él")
     cmd = ["yt-dlp", "--proxy", proxy(), "--js-runtimes", "node", "--no-warnings", "--no-progress",
-           "--retries", "5", "--fragment-retries", "10", "--concurrent-fragments", "4"]
+           "--retries", "5", "--fragment-retries", "10",
+           # Sin prisa, para no disparar el bloqueo de la conexión de casa: 2 s entre peticiones y 2 fragmentos a la vez
+           "--sleep-requests", "2", "--concurrent-fragments", "2"]
+    stats_pot = {} if stats_pot is None else stats_pot
     try:
         # (PO tokens por el puente local, que quita el «proxy» del cuerpo; yt-dlp sigue con --proxy para YouTube)
         with _puente_pot(pot_url(), stats_pot) as pot_local:
@@ -186,6 +205,8 @@ def _ytdlp(args, timeout, stats_pot=None):
                                env=red.entorno_minimo())   # (sin los secretos del paso)
     except subprocess.TimeoutExpired:
         raise FalloFuente("tiempo agotado en yt-dlp") from None
+    finally:
+        CONEXION.update(pedidos=stats_pot.get("pedidos", 0), tokens=stats_pot.get("tokens_ok", 0))
     if p.returncode:
         lineas = ((p.stderr or "") + "\n" + (p.stdout or "")).splitlines()
         errores = [x for x in lineas if x.startswith("ERROR") or "rror" in x[:20]]
@@ -246,7 +267,8 @@ def alto_analisis(carpeta, segundos, mbit=4.0):
 def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=print, respaldo=()):
     """Baja de YouTube (entero o el tramo [desde, hasta) en tiempo de Twitch) y devuelve la lista local.
     `respaldo`: clientes de YouTube que probar si el normal no deja porque YouTube limita la conexión de casa
-    («no eres un bot»; el 19-dic «mweb» aún bajaba, en 360p). Solo para mirar, no para el Short que se sube."""
+    («no eres un bot»). Solo para mirar, nunca para el Short que se sube: «mweb» no pasa de 360p, tampoco con PO token
+    (medido el 24-dic). Para ese, si YouTube bloquea, se espera (pausa.py)."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", str(yt_id or "")):
         raise FalloFuente("eso no es un id de vídeo de YouTube")
     os.makedirs(carpeta, exist_ok=True)
@@ -259,9 +281,9 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
         args += ["--download-sections", f"*{a:.2f}-{b:.2f}", "--force-keyframes-at-cuts"]
         origen = a - desfase
     else:
-        # Entero: más despacio (2 fragmentos a la vez y como mucho 3 MB/s). Bajar un directo de 3 h a 4 hilos
-        # fue lo que hizo que YouTube limitara la conexión de casa el 19-dic (lo propuso Gemini)
-        args += ["--concurrent-fragments", "2", "--limit-rate", "3M"]
+        # Entero: además, como mucho a 3 MB/s. Bajar un directo de 3 h a 4 hilos fue lo que hizo que YouTube limitara
+        # la conexión de casa el 19-dic (lo propuso Gemini)
+        args += ["--limit-rate", "3M"]
     registro(f"[fuente] YouTube {yt_id} " + (f"{desde:.0f}-{hasta:.0f} s" if desde is not None else "entero")
              + f" a {alto}p por el proxy")
     # Siempre el cliente por defecto de yt-dlp: probado el 19-dic, es el único que da 1080p (tv, web_safari,
@@ -272,6 +294,10 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
     def limpiar():
         for x in glob.glob(os.path.join(carpeta, "v.*")):
             os.remove(x)
+    cliente, empieza = "normal", time.monotonic()
+
+    def tokens():
+        return f"PO tokens: pedidos {CONEXION['pedidos']}, obtenidos {CONEXION['tokens']}"
 
     try:
         for intento in range(5):
@@ -279,8 +305,10 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
                 _ytdlp([*args, url], timeout=tiempo)
                 break
             except FalloFuente as ex:
-                if respaldo and re.search(r"not a bot|page needs to be reloaded", str(ex), re.I):
-                    raise                           # limitado: no se le pasa esperando unos minutos
+                if es_bloqueo(ex):                  # no se le pasa esperando unos minutos
+                    CONEXION["bloqueado"] = True
+                    registro(Publico(f"[fuente] YouTube limita la conexión de casa con el cliente normal ({tokens()})"))
+                    raise
                 # 403/429 de googlevideo: suele ser pasajero (varios vídeos a la vez por la misma conexión)
                 if intento == 4 or not re.search(r"\b(403|429)\b|Forbidden|Too Many|Error opening input|Server returned|"
                                                  r"Connection (?:reset|refused|timed out)|timed out|HTTP Error 5\d\d|"
@@ -308,6 +336,12 @@ def espejo(yt_id, desfase, carpeta, desde=None, hasta=None, alto=None, registro=
     hechos = [x for x in glob.glob(os.path.join(carpeta, "v.*")) if not x.endswith(".part")]
     if not hechos:
         raise FalloFuente("yt-dlp no dejó ningún archivo")
+    if cliente == "normal":
+        CONEXION.update(bajado=True, bloqueado=False)
+    with contextlib.suppress(OSError, subprocess.SubprocessError):   # (solo para el registro)
+        codec, altura = _codec_y_alto(hechos[0])
+        registro(Publico(f"[fuente] bajado con el cliente {cliente}: {codec or '?'} {altura}p en "
+                         f"{time.monotonic() - empieza:.0f} s ({tokens()})"))
     return _segmentar(hechos[0], carpeta, origen)
 
 
@@ -322,6 +356,12 @@ def urls(conf, vod, v, desde=None, hasta=None, registro=print):
             return dict(twitch.urls_hls(vod["id"]), fuente="twitch")
         except (twitch.FalloTwitch, OSError, subprocess.SubprocessError) as ex:
             registro(f"[fuente] Twitch ya no lo da ({str(ex)[:80]}); lo bajo de YouTube")
+    bloqueado = False
+    if quiere_yt and CONEXION["pausa"]:             # (en pausa no se le pide nada a YouTube)
+        if solo_yt:
+            raise Bloqueado("YouTube limita la conexión de casa y Twitch ya borró este directo")
+        quiere_yt, bloqueado = False, True
+        registro("[fuente] YouTube está en pausa; uso Twitch")
     if quiere_yt:
         yt_id, desfase = _tramo_youtube(v, desde, hasta)
         if solo_yt and not yt_id:                   # (un tramo que roza el final del vídeo)
@@ -343,7 +383,10 @@ def urls(conf, vod, v, desde=None, hasta=None, registro=print):
                 _espejos[clave] = {"video": lista, "audio": lista, "fuente": f"youtube:{yt_id}"}
                 return _espejos[clave]
             except (FalloFuente, OSError, subprocess.SubprocessError) as ex:
+                bloqueado = es_bloqueo(ex)
                 if solo_yt:
+                    if bloqueado:
+                        raise Bloqueado("YouTube limita la conexión de casa y Twitch ya borró este directo") from None
                     if re.search(r"confirm your age|age[- ]restricted|inappropriate for some users", str(ex), re.I):
                         raise FalloFuente("tiene restricción de edad y YouTube no deja bajarlo sin iniciar sesión")
                     raise FalloFuente(f"YouTube no ha dejado bajarlo ({red.sin_urls(ex)[:160]})")
@@ -352,7 +395,12 @@ def urls(conf, vod, v, desde=None, hasta=None, registro=print):
             registro("[fuente] no tengo el directo de YouTube alineado; uso Twitch")
     if solo_yt:
         raise FalloFuente("el proxy de YouTube de casa no responde, y Twitch ya borró este directo")
-    u = twitch.urls_hls(vod["id"])
+    try:
+        u = twitch.urls_hls(vod["id"])
+    except (twitch.FalloTwitch, OSError, subprocess.SubprocessError):
+        if bloqueado:
+            raise Bloqueado("YouTube limita la conexión de casa y Twitch no da este directo") from None
+        raise
     return dict(u, fuente="twitch")
 
 

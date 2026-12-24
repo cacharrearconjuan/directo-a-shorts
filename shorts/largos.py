@@ -675,6 +675,8 @@ def subtitulos_del_video(yt_id, carpeta, registro=print, intentos=4):
             if re.search(r"Premieres? in|live event will begin|will begin in|is upcoming", str(ex), re.I):
                 raise AunNoSale(red.sin_urls(ex)[:120])
             registro(f"[largos] subtítulos: {red.sin_urls(ex)[:120]} (intento {i + 1})")
+            if fuente.es_bloqueo(ex):
+                fuente.CONEXION["bloqueado"] = True
             if discreto.categoria(ex) == "vídeo privado":   # (antes que LIMITADO: también dice «Sign in»)
                 raise Privado("el vídeo es privado")
             if LIMITADO.search(str(ex)):
@@ -1442,7 +1444,7 @@ def _hora_pasada(idea):
 def _devolver(idea, motivo, marca=" 🔧"):
     """La idea vuelve a la lista sin subirse (no es un fallo) y se dice por qué."""
     idea["estado"] = "propuesta"
-    for k in ("publicar_en", "reintentar_en", "espera_publicacion", "esperaba", "error", "fallos"):
+    for k in ("publicar_en", "reintentar_en", "espera_publicacion", "esperaba", "limitada_desde", "error", "fallos"):
         idea.pop(k, None)
     ordenes.mandar(f"⚠️{marca} No subo la {idea['n']} «{idea['titulo']}»: {motivo}")
 
@@ -1564,6 +1566,9 @@ def paquetes_tiktok(conf, ruta_estado, trabajo, registro=print):
             _montar_idea(yt_id, idea, analisis, archivo, reg, conf=conf)
             ok = tiktok.mandar(archivo, idea, v_tg, tk.get("mb_telegram", tiktok.TOPE_MB))
         except Exception as ex:
+            if fuente.es_bloqueo(ex):               # (sin contar fallo: espera a que pase la pausa)
+                est.guardar(e, ruta_estado)
+                return
             print(f"[tiktok] {idea['n']}: {type(ex).__name__}: {discreto.categoria(ex) if oculto else red.sin_urls(ex)}")
             ok = False
         tiktok.apuntar(idea, ok)
@@ -1634,6 +1639,9 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
         try:
             _montar_idea(yt_id, idea, analisis, archivo, reg, conf=conf)
         except Exception as ex:                     # (red, ffmpeg, YouTube…): se reintenta con espera
+            if fuente.es_bloqueo(ex):               # es la conexión, no la idea: espera la cola entera (pausa.py)
+                est.guardar(e, ruta_estado)
+                return
             if oculto and discreto.categoria(ex) == "vídeo privado":   # lo programó mientras se montaba
                 _esperar_publicacion([idea], titulo_real, None)
             else:
@@ -1678,7 +1686,7 @@ def montar(conf, ruta_estado, trabajo, clave, registro=print, fallo=None, ajusta
             continue
         idea.update(youtube=vid, estado="programada" if idea.get("publicar_en") else "subida")
         idea.pop("frenada_por", None)
-        for k in ("error", "fallos", "reintentar_en", "subiendo_desde", "espera_publicacion", "esperaba"):
+        for k in ("error", "fallos", "reintentar_en", "subiendo_desde", "espera_publicacion", "esperaba", "limitada_desde"):
             idea.pop(k, None)
         ordenes.apuntar_subida(e, idea)
         est.guardar(e, ruta_estado)
