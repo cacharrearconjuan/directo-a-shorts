@@ -1905,7 +1905,9 @@
    "ideas": [
     {
      "accion": null,
+     "error": "montar: ERROR: [youtube] <id>: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication. See  github.com/…  for how to manually pass cookies. Also see  githu",
      "estado": "en_cola",
+     "fallos": 1,
      "fin": 198.47,
      "floja": true,
      "gancho": "Recuperar más gigas de los que tiene el USB",
@@ -1914,6 +1916,7 @@
      "nota_juez": 5,
      "publicar_en": "2026-12-31T18:00:00Z",
      "que_pasa": "Anuncia que va a recuperar más de 8,5 GB de un pendrive formateado y se queda eligiendo la carpeta donde guardar los archivos.",
+     "reintentar_en": "2026-12-24T18:42:29Z",
      "tiktok_comentario": "¿Has perdido alguna vez fotos importantes en un pendrive?",
      "tiktok_gancho": "Mira cuántos gigas puede esconder un USB que dabas por vacío.",
      "tipo": "largo",
