@@ -6,7 +6,8 @@
 base = lo que había al empezar; mio = lo que deja este trabajo; suyo = lo que hay ahora en la rama.
 Gana el lado que cambió algo. Si cambiaron los dos: los diccionarios se mezclan por clave, las
 listas de ideas por su número «n», las listas tipo conjunto (gustos, avisos) se juntan, las fechas de
-«latido» y «actualizado» se quedan con la más reciente, y en lo demás (también las listas con orden, como
+«latido» y «actualizado» se quedan con la más reciente, la pausa de YouTube va entera (la del último que supo algo:
+«pausa_youtube_modificada»), y en lo demás (también las listas con orden, como
 los trozos o los momentos, que juntadas salían duplicadas) gana «mio».
 Si «mio» o «suyo» no se pueden leer, falla: un «{}» haría creer que el otro lo borró todo.
 """
@@ -23,6 +24,31 @@ def _es_lista_de_ideas(*listas):
 MONOTONOS = {"offset"}   # contadores que solo crecen (offset de Telegram): gana el mayor
 FECHAS_MAX = {"cron", "youtube", "principal", "actualizado", "youtube_bajada", "pausa_youtube_hasta"}   # fechas ISO que solo avanzan
 LISTAS_CONJUNTO = {"si", "no", "avisos_yt", "avisos_choque", "cola_lote"}   # sin orden: se suman los añadidos de los dos
+
+
+PAUSA, SELLO_PAUSA = "pausa_youtube_", "pausa_youtube_modificada"
+
+
+def _pausa(d):
+    return {k: x for k, x in d.items() if k.startswith(PAUSA)} if isinstance(d, dict) else {}
+
+
+def _sello(bloque):
+    s = bloque.get(SELLO_PAUSA)
+    return s if isinstance(s, str) else ""
+
+
+def mezclar_pausa(base, mio, suyo):
+    """El bloque de la pausa que queda si lo cambiaron los dos lados: entero, el más reciente. Campo a campo, un trabajo
+    viejo resucitaría una pausa ya levantada. None: con el mismo sello (o sin él), como cualquier otro dato."""
+    b, m, s = _pausa(base), _pausa(mio), _pausa(suyo)
+    if m == b or s == b or m == s or _sello(m) == _sello(s):
+        return None
+    gana, pierde = (m, s) if _sello(m) > _sello(s) else (s, m)
+    racha = gana.get(PAUSA + "desde")
+    if racha and racha == pierde.get(PAUSA + "desde") and pierde.get(PAUSA + "avisada"):
+        gana = dict(gana, **{PAUSA + "avisada": True})   # (la misma racha, ya avisada por el otro)
+    return gana
 
 
 def mezclar(base, mio, suyo, clave=None):
@@ -59,6 +85,9 @@ def mezclar(base, mio, suyo, clave=None):
             v = mezclar(b.get(k, FALTA), mio.get(k, FALTA), suyo.get(k, FALTA), k)
             if v is not FALTA:
                 out[k] = v
+        pausa = mezclar_pausa(b, mio, suyo) if clave == "latido" else None
+        if pausa is not None:
+            out = dict({k: x for k, x in out.items() if not k.startswith(PAUSA)}, **pausa)
         return out
     if isinstance(mio, list) and isinstance(suyo, list):
         b = base if isinstance(base, list) else []

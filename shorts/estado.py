@@ -27,7 +27,7 @@ def iso(dt):
 def fecha(s):
     try:
         return datetime.fromisoformat(str(s).replace("Z", "+00:00")).astimezone(timezone.utc)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -122,6 +122,9 @@ def entrada(e, vod):
 
 def marcar(v, estado, **extra):
     v["estado"] = estado
+    if estado not in ("esperando", "pedido", "procesando", "pendiente"):   # (acabó, bien o mal: largos._aplazar)
+        for k in ("parcial", "reanudaciones"):
+            v.pop(k, None)
     v["actualizado"] = iso(ahora())
     v.update(extra)
     return v

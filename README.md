@@ -187,6 +187,10 @@ funciona: la IA decide solo con los subtítulos, el volumen y el movimiento.
   largos programados solo van a Telegram.
 - `ffmpeg`, `yt-dlp` y los demás programas arrancan con un entorno mínimo, sin los secretos. Las librerías de Python van
   con versión y hash (`requirements.txt`, que sale de `requirements.in`), salvo `yt-dlp` y lo suyo, siempre lo último.
+- Whisper gratis da 30 min de audio por hora y 2 h al día. En un vídeo largo sin subtítulos de YouTube, si hay que esperar
+  poco (hasta 15 min), espera; si no, guarda lo transcrito (cifrado, en la entrada del vídeo) y la ronda sigue sola en
+  otro trabajo, hasta 6 veces.
+- El vídeo que se pide al lanzar el workflow (`vod`) se lee del evento, nunca de `env:` ni del nombre de la cola.
 - Con la cuota diaria de YouTube agotada, lo pendiente se reintenta a las 9:05 (hora de España) sin contar como fallo.
 - Si YouTube limita la conexión de casa, no cuenta como fallo: toda la cola que necesita YouTube espera (`shorts/pausa.py`),
   se avisa una vez y se prueba otra vez a la hora y luego cada 3 h. Cada idea espera como mucho hasta media hora antes de

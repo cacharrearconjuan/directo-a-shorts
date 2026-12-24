@@ -11,13 +11,17 @@ positivos); la lista de palabras prohibidas en los títulos sigue.
 En el estado, cada vídeo va como «yt:<id>» dentro de «vods», así /subir, /no, /titulo, /cola…
 funcionan igual que con los directos.
 """
+import base64
 import glob
 import html
+import json
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import time
+import zlib
 from datetime import timedelta
 
 from . import discreto
@@ -556,14 +560,42 @@ def _multipart(campos, archivo):
     return cuerpo, "multipart/form-data; boundary=" + limite
 
 
-def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True, palabras=None):
+# Groq gratis: 1800 s de audio por hora, 7200 por día y 25 MB por archivo. En trozos de 10 min caben tres por hora
+TROZO_S, CUPO_HORA_S = 600, 1800
+ESPERA_CORTA_S = 15 * 60                            # hasta aquí se espera en el mismo trabajo (si cabe)
+SIN_DATO_S = (60, 180)                              # si Groq no dice cuánto esperar
+ESPERAS_HASTA_MIN = 40                              # las esperas de Whisper acaban en los primeros 40 min del trabajo
+TOPE_REANUDACIONES = 6                              # veces que se deja una transcripción para otra ronda
+
+
+class CupoWhisper(Exception):
+    """Groq pide esperar más de lo que cabe en este trabajo. `progreso`: lo ya transcrito, para seguir en otro
+    (transcribir(…, previo=progreso)); `espera`: segundos hasta que merezca la pena."""
+    def __init__(self, texto, progreso, espera):
+        super().__init__(texto)
+        self.progreso, self.espera = progreso, espera
+
+
+def _previo_vale(previo, reales, trozo_s):
+    """¿El progreso guardado es de este mismo audio, partido igual? (se vuelve a bajar, y el vídeo pudo recortarse)"""
+    try:
+        n, partes = int(previo["trozos"]), [float(x) for x in previo["duraciones"]]
+        return (float(previo["trozo_s"]) == trozo_s and 0 < n <= len(reales) == len(partes)
+                and all(a and abs(a - b) <= 1.0 for a, b in zip(reales, partes))
+                and all(len(x) == 3 for x in previo["frases"] + previo["palabras"]))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def transcribir(lista, carpeta, registro=print, trozo_s=TROZO_S, comprobar_voz=True, palabras=None, previo=None,
+                limite=None):
     """Lo que se dice, con Whisper (whisper-large-v3-turbo en Groq, gratis), del vídeo ya bajado: para cuando
     YouTube no da los subtítulos (el 19-dic limitó la conexión de casa; por la API harían falta permisos de
-    editar vídeos, y Juan no los da). Audio mono a 16 kHz y 32 kbit/s en trozos de 20 min (Groq gratis: 25 MB por
-    archivo y 2 h de audio por hora). [] si no hay clave o falla algún trozo (a medias despistaría). Si se pasa la
+    editar vídeos, y Juan no los da). Audio mono a 16 kHz y 32 kbit/s en trozos de `trozo_s`. [] si no hay clave o falla
+    algún trozo (a medias despistaría). Con el cupo de Groq agotado espera lo que pida, si es poco y acaba antes de
+    `limite` (time.time()); si no, CupoWhisper con lo hecho, que se retoma pasándolo en `previo`. Si se pasa la
     lista `palabras`, se llena con (inicio, fin, palabra) de cada palabra dicha (para los subtítulos palabra a
     palabra y para cortar a la décima; Gemini, 20-dic). Si Groq no las da, se queda vacía y todo sigue igual."""
-    import time
     clave = os.environ.get("GROQ_API_KEY", "").strip()
     if not clave or not lista:
         return []
@@ -578,25 +610,51 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True
         registro(f"[largos] Whisper: no pude sacar el audio ({(p.stderr or '')[-120:]})")
         return []
     # Cada trozo empieza donde acabó el anterior DE VERDAD (ffmpeg corta en tramas de audio, no en el
-    # segundo 1200 exacto): sumar k × 20 min desfasaba los subtítulos en vídeos largos (Antigravity)
+    # segundo 600 exacto): sumar k × 10 min desfasaba los subtítulos en vídeos largos (Antigravity)
     reales = [_duracion(x) for x in trozos]
-    duraciones = [d or trozo_s for d in reales]     # (si ffprobe falla, los 20 min de antes, solo para colocar)
+    duraciones = [d or trozo_s for d in reales]     # (si ffprobe falla, lo previsto, solo para colocar)
     inicios = [sum(duraciones[:k]) for k in range(len(trozos))]
-    frases, sueltas_ok = [], []
+    frases, sueltas_ok, hechos = [], [], 0
+    if previo and previo.get("trozos"):
+        if _previo_vale(previo, reales, trozo_s):
+            hechos = int(previo["trozos"])
+            frases, sueltas_ok = [tuple(x) for x in previo["frases"]], [tuple(x) for x in previo["palabras"]]
+            registro(Publico(f"[largos] Whisper: sigo por el trozo {hechos + 1} de {len(trozos)}"))
+        else:
+            registro(Publico("[largos] Whisper: lo guardado no cuadra con este audio; empiezo de cero"))
+
+    def aplazar(espera):
+        # (que en la próxima quepa todo lo que se pueda: menos bajadas por la conexión de casa)
+        espera = max(espera, 3600.0 * min(sum(duraciones[k:]), CUPO_HORA_S) / CUPO_HORA_S)
+        return CupoWhisper(f"cupo de Whisper agotado en el trozo {k + 1} de {len(trozos)}",
+                           {"trozos": k, "trozo_s": trozo_s, "duraciones": reales, "frases": frases, "palabras": sueltas_ok},
+                           espera)
     for k, archivo in enumerate(trozos):
+        if k < hechos:
+            continue
         desde = inicios[k]
         cuerpo, tipo = _multipart([("model", "whisper-large-v3-turbo"), ("language", "es"), ("temperature", "0"),
                                    ("prompt", PISTA_WHISPER),
                                    ("response_format", "verbose_json"), ("timestamp_granularities[]", "word"),
                                    ("timestamp_granularities[]", "segment")], archivo)
-        for intento in range(3):
+        cupos = fallos = 0
+        while True:
             r = red.pedir(GROQ_AUDIO, timeout=300, datos=cuerpo,
                           cabeceras={"Authorization": "Bearer " + clave, "Content-Type": tipo})
-            if (r.status == 429 or r.status >= 500 or r.status == 0) and intento < 2:   # (al último, sin esperar)
-                try:
-                    espera = min(90.0, float(r.cabecera("retry-after") or 20))
-                except ValueError:
-                    espera = 20.0
+            if r.status == 429:
+                pide = red.segundos_espera(r)
+                if cupos >= 3 or (pide is None and cupos >= len(SIN_DATO_S)):
+                    raise aplazar(pide or 1800.0)   # (dice una cosa y luego otra: en otra ronda)
+                espera = max(1.0, pide + 2.0 if pide is not None else float(SIN_DATO_S[cupos]))
+                if espera > ESPERA_CORTA_S + 2 or (limite and time.time() + espera > limite):
+                    raise aplazar(espera)
+                cupos += 1
+                registro(Publico(f"[largos] Whisper: cupo agotado en el trozo {k + 1}; espero {espera:.0f} s"))
+                time.sleep(espera)
+                continue
+            if (r.status >= 500 or r.status == 0) and fallos < 2:   # (al último, sin esperar)
+                fallos += 1
+                espera = min(90.0, red.segundos_espera(r) or 20.0)
                 registro(Publico(f"[largos] Whisper: HTTP {r.status} en el trozo {k + 1}; reintento en {espera:.0f} s"))
                 time.sleep(espera)
                 continue
@@ -628,7 +686,7 @@ def transcribir(lista, carpeta, registro=print, trozo_s=1200, comprobar_voz=True
                     sueltas_ok.append((round(desde + a_, 2), round(desde + max(a_, b_), 2), p_))
     hablado = sum(b - a for a, b, _ in frases)
     n_pal = sum(len(t.split()) for _, _, t in frases)
-    minutos = max(0.1, sum(reales) / 60)           # lo medido: un fallo de ffprobe no inventa 20 min
+    minutos = max(0.1, sum(reales) / 60)           # lo medido: un fallo de ffprobe no inventa minutos
     registro(Publico(f"[largos] Whisper: {len(frases)} líneas, {n_pal} palabras ({n_pal / minutos:.0f} por minuto) en "
                      f"{hablado / 60:.1f} min hablados ({len(trozos)} trozo(s) de audio)"))
     if frases:
@@ -676,7 +734,7 @@ def subtitulos_del_video(yt_id, carpeta, registro=print, intentos=4):
                 raise AunNoSale(red.sin_urls(ex)[:120])
             registro(f"[largos] subtítulos: {red.sin_urls(ex)[:120]} (intento {i + 1})")
             if fuente.es_bloqueo(ex):
-                fuente.CONEXION["bloqueado"] = True
+                fuente.CONEXION["bloqueado"] = est.ahora()
             if discreto.categoria(ex) == "vídeo privado":   # (antes que LIMITADO: también dice «Sign in»)
                 raise Privado("el vídeo es privado")
             if LIMITADO.search(str(ex)):
@@ -1081,6 +1139,51 @@ def _esperar(e, v, ruta_estado, motivo, aviso, horas=1, maximo=4, etiqueta=None)
     return v
 
 
+def _guardar_parcial(yt_id, progreso):
+    """Lo transcrito a medias, comprimido y cifrado (también el de un vídeo público: en la rama no van textos)."""
+    z = zlib.compress(json.dumps(progreso, ensure_ascii=False).encode("utf-8"), 9)
+    return cifrar_discreto({"id": yt_id, "z": base64.b64encode(z).decode("ascii")})
+
+
+def _leer_parcial(v, yt_id):
+    """Lo transcrito a medias en otra ronda; None si no hay, no se puede abrir o es de otro vídeo."""
+    if not v.get("parcial"):
+        return None
+    try:
+        d = descifrar_discreto(v["parcial"])
+        if d.get("id") != yt_id:
+            return None
+        return json.loads(zlib.decompressobj().decompress(base64.b64decode(d["z"]), 32 * 1024 * 1024))
+    except (ValueError, KeyError, TypeError, RuntimeError, zlib.error):
+        return None
+
+
+def _aplazar(e, v, ruta_estado, ex, yt_id, titulo, registro):
+    """Whisper pide esperar más de lo que cabe en este trabajo: se guarda lo hecho y la ronda lanza otro cuando vuelva a
+    haber cupo (como con cualquier vídeo «esperando»). Al acabar, bien o mal, est.marcar borra lo guardado."""
+    veces = int(v.get("reanudaciones") or 0)
+    hechos, total = ex.progreso["trozos"], len(ex.progreso["duraciones"])
+    try:
+        parcial = _guardar_parcial(yt_id, ex.progreso)
+    except RuntimeError:                            # (sin la clave no se puede cifrar: no se guarda)
+        parcial = None
+    if veces >= TOPE_REANUDACIONES or not parcial:
+        est.marcar(v, "error", error="cupo de Whisper agotado")
+        est.guardar(e, ruta_estado)
+        ordenes.mandar(f"⚠️ 🔧 «{titulo}»: no he podido transcribirlo entero con el cupo gratis de Whisper ({hechos} de "
+                       f"{total} partes). Si quieres, pídelo más tarde con /video y el enlace.")
+        return v
+    minutos = min(24 * 60, max(10, int(ex.espera // 60) + 1))
+    est.marcar(v, "esperando", motivo="cupo de Whisper", parcial=parcial, reanudaciones=veces + 1)
+    est.reintento_en(v, minutos)
+    est.guardar(e, ruta_estado)
+    registro(Publico(f"[largos] Whisper: {hechos} de {total} trozos; sigo en otra ronda, en {minutos} min"))
+    if not veces:
+        ordenes.mandar(f"⏳ 🔧 «{titulo}» es largo para el cupo gratis de Whisper (30 min de audio por hora): llevo {hechos} "
+                       f"de {total} partes. Sigo yo solo en unos {minutos} min; no hace falta que lo pidas otra vez.")
+    return v
+
+
 def _paso_a_privado(yt_id):
     """¿Ya no se puede bajar porque lo han puesto en privado o programado? (si no se puede leer, no se supone)"""
     try:
@@ -1253,6 +1356,7 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_
     base = int(base or v.get("base") or 0) or siguiente_decena(e)
     v["base"] = base
     est.guardar(e, ruta_estado)
+    limite, previo = time.time() + 60 * ESPERAS_HASTA_MIN, _leer_parcial(v, yt_id)
     v_ctx = dict(v, titulo=titulo_real, youtube_largo=yt_id) if oculto else v
     try:
         if not fuente.proxy():
@@ -1266,7 +1370,8 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_
         try:                                            # (la carpeta temporal se borra salga por donde salga)
             limitado, bajado, lista, palabras = False, False, None, []
             try:
-                frases = subtitulos_del_video(yt_id, carpeta, registro)
+                # (con la transcripción a medias, se le preguntan una sola vez: quizá ya los tenga)
+                frases = subtitulos_del_video(yt_id, carpeta, registro, **({"intentos": 1} if previo else {}))
             except AunNoSale:
                 return _esperar(e, v, ruta_estado, "aún no sale", "el estreno todavía no ha empezado.",
                                 horas=1, maximo=8, etiqueta=titulo_real)
@@ -1277,7 +1382,10 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_
             if not frases:                                  # YouTube no los da: lo que dices, con Whisper del propio vídeo
                 lista, bajado = bajar_para_mirar(yt_id, carpeta, registro), True
                 try:
-                    frases = transcribir(lista, carpeta, registro, palabras=palabras) if lista else []
+                    frases = transcribir(lista, carpeta, registro, palabras=palabras, previo=previo,
+                                         limite=limite) if lista else []
+                except CupoWhisper as ex:
+                    return _aplazar(e, v, ruta_estado, ex, yt_id, titulo_real, registro)
                 except SinVoz as ex:
                     registro(f"[largos] sin voz: {red.sin_urls(ex)}")
                     est.marcar(v, "sin_voz")
@@ -1468,7 +1576,8 @@ def _montar_idea(yt_id, idea, analisis, archivo, registro=print, conf=None):
             # con su tiempo para los subtítulos palabra a palabra en todos los Shorts que se suben, aunque YouTube
             # diera sus subtítulos (Gemini, 20-dic). Si Whisper no responde, se queda lo que había
             try:
-                tramo = subtitulos_tramo(lista, carpeta, registro)
+                # (sin otros subtítulos hacen falta: con el cupo agotado, un tramo corto cabe en unos minutos)
+                tramo = subtitulos_tramo(lista, carpeta, registro, 90 if (analisis or {}).get("subtitulos") else 300)
             except Exception as ex:                 # nunca frena una subida
                 registro(f"[largos] Whisper del tramo: {type(ex).__name__}")
                 tramo = {}
@@ -1497,11 +1606,11 @@ def _origen_lista(lista):
         return 0.0
 
 
-def subtitulos_tramo(lista, carpeta, registro=print):
+def subtitulos_tramo(lista, carpeta, registro=print, espera=90):
     """Los subtítulos de un tramo ya bajado, con Whisper, en tiempos del vídeo entero. Sin mirar si hay voz:
     un Short de más de 1 min con una espera (una barra de progreso) habla poco y vale igual (Gemini)."""
     palabras = []
-    frases = transcribir(lista, carpeta, registro, comprobar_voz=False, palabras=palabras)
+    frases = transcribir(lista, carpeta, registro, comprobar_voz=False, palabras=palabras, limite=time.time() + espera)
     origen = _origen_lista(lista)
     out = {"subtitulos": eventos([(round(origen + t0, 2), round(origen + t1, 2), t) for t0, t1, t in frases])}
     if palabras:
