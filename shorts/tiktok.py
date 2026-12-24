@@ -22,7 +22,7 @@ import unicodedata
 from datetime import timedelta
 
 from . import estado as est
-from . import ordenes
+from . import ordenes, red
 
 LLAMADA = "Vídeo completo paso a paso en YouTube (Cacharrear con Juan) — enlace en mi perfil 👆"
 TOPE_MB = 48
@@ -88,7 +88,7 @@ def texto(idea, v=None):
 
 def _duracion(ruta):
     p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", ruta],
-                       capture_output=True, text=True, timeout=60)
+                       capture_output=True, text=True, timeout=60, env=red.entorno_minimo())
     try:
         return float(json.loads(p.stdout)["format"]["duration"])
     except (ValueError, KeyError, TypeError):
@@ -109,7 +109,7 @@ def para_telegram(ruta, tope_mb=TOPE_MB):
             subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", ruta, "-c:v", "libx264",
                             "-preset", "veryfast", "-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{2 * kbps}k",
                             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", salida],
-                           capture_output=True, timeout=1800, check=True)
+                           capture_output=True, timeout=1800, check=True, env=red.entorno_minimo())
             if os.path.getsize(salida) <= tope:
                 return salida
         raise RuntimeError(f"el vídeo no baja de {tope_mb} MB")

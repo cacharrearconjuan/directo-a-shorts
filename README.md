@@ -183,7 +183,11 @@ funciona: la IA decide solo con los subtítulos, el volumen y el movimiento.
   guarda en la caché de Actions, para no repetirlo si falla la IA o la subida.
 - Si un paso falla (IA caída, subida), se reintenta en las rondas siguientes, hasta 8 veces. Si
   YouTube rechaza el token o el canal, avisa por Telegram; y al rendirse, también.
-- Todo es público (repo público, Actions gratis): ni el estado ni los registros llevan claves.
+- Todo es público (repo público, Actions gratis): ni el estado ni los registros llevan claves. Las horas de los vídeos
+  largos programados solo van a Telegram.
+- `ffmpeg`, `yt-dlp` y los demás programas arrancan con un entorno mínimo, sin los secretos. Las librerías de Python van
+  con versión y hash (`requirements.txt`, que sale de `requirements.in`), salvo `yt-dlp` y lo suyo, siempre lo último.
+- Con la cuota diaria de YouTube agotada, lo pendiente se reintenta a las 9:05 (hora de España) sin contar como fallo.
 
 ## Cómo se corta sin descuadrar
 
@@ -240,13 +244,14 @@ Antes de montar y antes de subir se mira cómo está el vídeo largo:
 
 En el modo discreto, lo que se guarda de un vídeo en Oculto va cifrado con una clave derivada de `YT_CLIENT_SECRET`
 (`shorts/discreto.py`) y el registro solo enseña estados y cifras. Si se cambia ese secreto, hay que volver a pedir los
-vídeos que siguieran en Oculto. La detección automática, `/video ultimo` y los lotes son solo para vídeos públicos.
+vídeos que siguieran en Oculto (el bot avisa). La detección automática, `/video ultimo` y los lotes son solo para vídeos públicos.
 
 Las claves de YouTube solo tienen permiso para subir y para leer: el bot nunca edita vídeos ya subidos.
 Si un vídeo o un estreno cae a menos de 2 horas de un Short ya programado, avisa con el enlace de Studio
 y la hora buena, y Juan lo cambia allí; el bot lee esos cambios y los apunta.
 
-Las órdenes se leen al final de cada ronda (y con «Run workflow › ordenes»). En un grupo solo se atienden
+Las órdenes se leen al final de cada ronda (y con «Run workflow › ordenes»); lo pedido con `/subir` se monta en un
+trabajo aparte (`montar`), que es el que instala librerías: el que lee las órdenes, con más permisos, no instala nada. En un grupo solo se atienden
 las de sus administradores (el bot se lo pregunta a Telegram; no hace falta ningún secreto más). Avisos automáticos al
 canal: si cron-job.org lleva más de 90 min sin lanzar rondas, si YouTube rechaza o restringe un Short
 (p. ej. por Content ID) y si el permiso de YouTube está a punto de caducar. El estado guarda historial

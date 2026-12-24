@@ -13,7 +13,7 @@ import tempfile
 
 import numpy as np
 
-from . import hls, montaje, senales
+from . import hls, montaje, red, senales
 
 # 8 bloques en la franja de arriba: el bloque k en blanco = bit k del segundo
 FUENTE = ("color=c=black:s=320x180:r=10,format=gray,"
@@ -34,7 +34,7 @@ def tiempos(inicio_emision=8.66):
                         "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k",
                         "-output_ts_offset", str(inicio_emision), "-f", "hls", "-hls_time", "10",
                         "-hls_playlist_type", "vod", "-hls_segment_filename", os.path.join(tmp, "s%03d.ts"),
-                        lista_m3u8], check=True, capture_output=True, timeout=300)
+                        lista_m3u8], check=True, capture_output=True, timeout=300, env=red.entorno_minimo())
         lista = hls.cargar(lista_m3u8)
 
         # 1. Lectura del análisis (fotogramas clave cada 2 s)
@@ -53,13 +53,14 @@ def tiempos(inicio_emision=8.66):
         with open(ass, "w", encoding="utf-8") as f:
             f.write(montaje.ass("Prueba", [{"t0": 0.0, "t1": 0.8, "texto": "SUBTITULO DE PRUEBA"}], 2.0, marca=""))
         p = subprocess.run(montaje.comando(sub, 47.0 - base, 2.0, ass, salida), capture_output=True, text=True,
-                           timeout=300)
+                           timeout=300, env=red.entorno_minimo())
         if p.returncode:
             raise RuntimeError(f"el montaje falló: {(p.stderr or '').strip()[-150:]}")
 
         def fotograma(t):
             crudo = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{t:.2f}", "-i", salida, "-frames:v", "1",
-                                    "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=120).stdout
+                                    "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=120,
+                                   env=red.entorno_minimo()).stdout
             return np.frombuffer(crudo, np.uint8).reshape(montaje.ALTO, montaje.ANCHO)
         primero, ultimo = fotograma(0.0), fotograma(1.8)
         segundo = _segundo(primero[montaje.Y_JUEGO + 20], montaje.ANCHO / 8)

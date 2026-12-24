@@ -24,6 +24,26 @@ class FalloYouTube(Exception):
     pass
 
 
+def sin_cuota(error):
+    """¿Falló porque se agotó la cuota diaria de la API (o el tope de subidas del día)?"""
+    return bool(re.search(r"quotaExceeded|dailyLimitExceeded|uploadLimitExceeded", str(error)))
+
+
+def vuelta_cuota(ahora=None):
+    """Las 9:05 siguientes en España: la cuota diaria se renueva a medianoche de California (las 9:00, o las 8:00 las
+    pocas semanas al año en que no coinciden los cambios de hora)."""
+    try:
+        from zoneinfo import ZoneInfo
+        zona = ZoneInfo("Europe/Madrid")
+    except Exception:  # noqa: BLE001 (sin base de datos de husos: la hora de invierno, que nunca llega antes)
+        zona = timezone(timedelta(hours=1))
+    aqui = (ahora or datetime.now(timezone.utc)).astimezone(zona)
+    las = aqui.replace(hour=9, minute=5, second=0, microsecond=0)
+    if las <= aqui:
+        las += timedelta(days=1)                    # (hora de reloj: también el día del cambio de hora)
+    return las.astimezone(timezone.utc)
+
+
 def _normal(t):
     t = unicodedata.normalize("NFKD", str(t or "")).encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9#]+", " ", t).strip()
@@ -279,7 +299,7 @@ def canal_del_token(acceso):
     r = red.pedir(f"{API}/channels?part=id,snippet&mine=true",
                   cabeceras={"Authorization": "Bearer " + acceso}, timeout=30)
     if not r.ok:
-        raise FalloYouTube(f"no se pudo comprobar el canal ({r.error or r.status})")
+        raise FalloYouTube(f"no se pudo comprobar el canal ({_motivo(r)})")
     items = (r.json() or {}).get("items") or []
     if not items:
         raise FalloYouTube("el token no tiene canal de YouTube")

@@ -161,6 +161,7 @@ def leer_ordenes(conf, ruta_estado):
         return
     print(f"[ordenes] {len(textos)} órdenes nuevas")
     _latido(e)
+    _ocultos_ilegibles(e)
     _pedidos_colgados(e)
     lat = e.setdefault("latido", {})
     lat.pop("fallos_ordenes", None)
@@ -599,25 +600,22 @@ def _avisar_choques(e, subidas):
         ordenes.mandar(f"⚠️ {ordenes.NOMBRE_CANAL[canal]}: el {ordenes.bonito(est.iso(s_[0]))} sale el Short "
                        f"{f'{n} ' if n else ''}«{s_[1][:60]}» y el {ordenes.bonito(est.iso(v[0]))} el vídeo «{v[1][:60]}». "
                        f"{consejo}: {donde}")
-        print(f"[ordenes] aviso de choque: Short {n or '?'} {est.iso(s_[0])} ↔ vídeo {est.iso(v[0])} ({canal})")
+        print(f"[ordenes] aviso de choque entre un Short y un vídeo ({canal})")   # (cuándo salen, solo a Telegram)
     del vistos[:-60]
 
 
 def calendario(conf, ruta_estado, dias=14):
-    """Modo «calendario»: ¿un Short cada día en cada canal? Al registro (público) solo van fechas y
-    cuántos hay; el detalle, con títulos, va a Telegram."""
+    """Modo «calendario»: ¿un Short cada día en cada canal? Al registro (público) solo va cuántos hay cada día; las
+    horas, los vídeos largos programados y los títulos, solo a Telegram."""
     e = est.cargar(ruta_estado)
     programados = _subidas_youtube(n=50)
     tabla = ordenes.shorts_por_dia(e, programados, dias)
-    videos = ordenes.videos_por_dia(programados, dias)
     for canal, por_dia in tabla.items():
         for f, lista in por_dia.items():
-            print(f"[calendario] {f.isoformat()} {canal:9} {len(lista)}"
-                  + "".join(f" {h}" for h, _, _ in lista) + ("  ⚠️ hueco" if not lista else "")
-                  + "".join(f"  🎬 vídeo {h}" for h, _ in videos[canal].get(f, [])))
-    for canal, s_, v in ordenes.choques_short_video(e, programados):
-        n = next((i["n"] for x in e["vods"].values() for i in x.get("ideas") or [] if s_[3] and i.get("youtube") == s_[3]), None)
-        print(f"[calendario] ⚠️ choque en {canal}: Short {n or '(subido a mano)'} {est.iso(s_[0])} ↔ vídeo {est.iso(v[0])}")
+            print(f"[calendario] {f.isoformat()} {canal:9} {len(lista)}" + ("  ⚠️ hueco" if not lista else ""))
+    choques = len(ordenes.choques_short_video(e, programados))
+    if choques:
+        print(f"[calendario] ⚠️ {choques} choque(s) entre un Short y un vídeo (el detalle, en Telegram)")
     ordenes.mandar(ordenes.texto_calendario(e, programados, dias))
 
 
@@ -667,12 +665,13 @@ def _avisar_bloqueos(e, subidas):
     """Avisa una vez por vídeo si YouTube lo ha rechazado o restringido (p. ej. Content ID)."""
     vistos = e.setdefault("avisos_yt", [])
     for x in subidas:
-        if x["bloqueo"] and x["id"] not in vistos:
+        marca = discreto.huella_aviso(f"yt|{x['id']}")   # (el estado es público, y el vídeo puede estar programado)
+        if x["bloqueo"] and marca not in vistos:
             cuando = f" (sale el {ordenes.bonito(x['publicar_en'])})" if x.get("publicar_en") else ""
             ordenes.mandar(f"⚠️ YouTube ha puesto problemas a «{x['titulo']}»{cuando}: {x['bloqueo']}"
                            + (" — dura más de 60 s, puede ser Content ID" if x["segundos"] > 60 else "")
                            + f".\nMíralo en Studio: https://studio.youtube.com/video/{x['id']}/edit")
-            vistos.append(x["id"])
+            vistos.append(marca)
     e["avisos_yt"] = vistos[-60:]
 
 
@@ -715,6 +714,39 @@ def _pedidos_colgados(e, minutos=170, minutos_largo=200, tope_h=48):
                 ordenes.mandar(f"⚠️ No llegué a sacar las ideas de «{_nombre(vid, v)}». "
                                + ("Vuelve a pedirlo con /video cuando quieras." if largos.es_largo(vid)
                                   else "Vuelve a pedirlo con /directo cuando quieras."))
+
+
+def _ocultos_ilegibles(e):
+    """Si se cambia YT_CLIENT_SECRET, lo guardado de los vídeos en Oculto ya no se puede abrir (ni su id): se cierran y
+    se avisa una vez, en vez de quedarse mudos. Sin el secreto en este paso no se puede saber: no se toca nada."""
+    if not os.environ.get("YT_CLIENT_SECRET", "").strip():
+        return
+    cerrados = 0
+    for k, v in (e.get("vods") or {}).items():
+        if not largos.es_oculto(k) or v.get("motivo") == "clave":
+            continue
+        try:
+            if v.get("oculto_enc"):
+                discreto.descifrar_discreto(v["oculto_enc"])
+            if not any(d.get(discreto.ILEGIBLE) for d in [v, *(v.get("ideas") or [])]):
+                continue
+        except (ValueError, RuntimeError):
+            pass
+        for c in ("siguiente", "pedido_en", "reintentos", "aviso_pendiente"):
+            v.pop(c, None)
+        for i in v.get("ideas") or []:
+            if i.get("estado") == "en_cola":
+                i.update(estado="frenada", frenada_por="clave")
+            if i.get("tiktok") == "pedido":
+                i.pop("tiktok")
+            i.pop("reintentar_en", None)
+        est.marcar(v, "error", error="no se puede abrir: cambió YT_CLIENT_SECRET", motivo="clave")
+        cerrados += 1
+    if cerrados:
+        print(f"[largos] {cerrados} vídeo(s) en Oculto que ya no se pueden abrir (cambió YT_CLIENT_SECRET)")
+        ordenes.mandar(f"⚠️ 🔧 Ha cambiado el secreto YT_CLIENT_SECRET y ya no puedo abrir lo que tenía guardado de {cerrados} "
+                       "vídeo(s) en Oculto, ni saber cuáles eran. Los que te interesen, pídelos otra vez con /video y el "
+                       "enlace. Lo que ya estaba subido o programado en YouTube sigue igual.")
 
 
 def _nombre(clave, v):
@@ -911,11 +943,24 @@ def montar_ordenes(conf, ruta_estado, trabajo, registro=print):
         print(f"[tiktok] fallo: {type(ex).__name__}: {red.sin_urls(ex)}")
 
 
+CUOTA_AVISADA = {"hasta": ""}                       # (en este trabajo: un aviso para toda la cola, no uno por idea)
+
+
 def _fallo_idea(idea, que, detalle, publico=None):
-    """Un fallo al montar o subir: se reintenta con espera (30, 60 min) y a la 3.ª se para.
+    """Un fallo al montar o subir: se reintenta con espera (30, 60 min) y a la 3.ª se para. Si es la cuota diaria de
+    YouTube, no cuenta como fallo: se reintenta cuando vuelve (a las 9:05).
     Así un YouTube caído no gasta cuota ni manda un aviso cada 10 minutos. `publico`: lo que se apunta en el estado
     en vez del detalle (la categoría del fallo, si el vídeo está en Oculto)."""
     detalle = red.sin_urls(detalle)                 # sin direcciones de googlevideo (llevan la IP de casa)
+    if youtube.sin_cuota(detalle):
+        hasta = est.iso(youtube.vuelta_cuota())
+        # («esperaba»: si mientras se le pasa la hora, se devuelve en vez de publicarla en el momento)
+        idea.update(error="cuota diaria de YouTube agotada", reintentar_en=hasta, esperaba=True)
+        if CUOTA_AVISADA["hasta"] != hasta:
+            CUOTA_AVISADA["hasta"] = hasta
+            ordenes.mandar(f"⏳ YouTube no me deja hacer más por hoy (cuota diaria agotada). La {idea['n']} y lo demás que "
+                           f"haya en la cola lo reintento yo solo el {ordenes.bonito(hasta)}.")
+        return
     idea["error"] = f"{que}: {publico or detalle}"[:200]
     idea["fallos"] = idea.get("fallos", 0) + 1
     if idea["fallos"] >= 3:
@@ -958,6 +1003,11 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print, ajustar=None
         return
     _alinear_youtube(conf, vod, v, acceso)
     for idea in cola:
+        if largos._hora_pasada(idea):
+            largos._devolver(idea, f"su hora ({ordenes.bonito(idea['publicar_en'])}) pasó mientras esperaba. Pídela otra "
+                                   f"vez con /subir {idea['n']} y la hora nueva.", marca="")
+            est.guardar(e, ruta_estado)
+            continue
         if seleccion.palabras_prohibidas(idea["titulo"]):      # antes de bajar nada
             idea["estado"], idea["frenada_por"] = "frenada", "titulo"
             ordenes.mandar(f"⚠️ La {idea['n']} lleva «{seleccion.palabras_prohibidas(idea['titulo'])}» en el título "
@@ -999,6 +1049,7 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print, ajustar=None
         meta = youtube.metadatos(_titulo_youtube(m, etiqueta), _descripcion(m, vod, v, conf, etiqueta, tags),
                                  [etiqueta, vod["juego"], "Directo con Juan", "gameplay en español"],
                                  privacidad="public", publicar_en=idea.get("publicar_en"))
+        empezada = False
         try:
             token = youtube.token_acceso()
             titulo = meta["snippet"]["title"]
@@ -1007,10 +1058,13 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print, ajustar=None
             vid = ya_subidos.get(titulo) or (idea.get("subiendo_desde")
                                              and youtube.subida_previa(token, titulo, idea["subiendo_desde"]))
             if not vid:
+                empezada = True
                 idea["subiendo_desde"] = est.iso(est.ahora() - timedelta(minutes=2))
                 est.guardar(e, ruta_estado)
                 vid = youtube.subir(token, archivo, meta)
         except youtube.FalloYouTube as ex:
+            if empezada and youtube.sin_cuota(ex):  # (ni llegó a empezar: no hay nada que buscar luego en YouTube)
+                idea.pop("subiendo_desde", None)
             _fallo_idea(idea, "subir", ex)
             est.guardar(e, ruta_estado)
             continue
@@ -1148,7 +1202,7 @@ def _fotogramas(conf, vod, v):
             base = urls["lista_audio"].escribir(a, b + 1, ruta)
             p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *hls.ENTRADA,
                                 "-i", ruta, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", mp3],
-                               capture_output=True, text=True, timeout=300)
+                               capture_output=True, text=True, timeout=300, env=red.entorno_minimo())
             if p.returncode or not os.path.exists(mp3):
                 return ""
             frases = largos.transcribir(mp3, carpeta, lambda *_: None, comprobar_voz=False)
@@ -1613,7 +1667,7 @@ def diagnostico(conf):
             if x["privacidad"] == "public":
                 print(f"   {x['id']} · {x['duracion']} · {x['titulo'][:70]}" + (f" · ⚠️ {x['bloqueo']}" if x['bloqueo'] else ""))
             else:
-                print(f"   (privado o programado) · {x['publicar_en'] or '-'} · {x['duracion']}"
+                print("   (privado o programado)"
                       + (f" · ⚠️ {x['bloqueo']}" if x['bloqueo'] else ""))
         return f"{len(lista)} subidas"
     ok &= _probar("YouTube (últimas subidas)", subidas)
@@ -1629,7 +1683,7 @@ def diagnostico(conf):
         lista = hls.cargar(u["video"])
         p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                             "stream=width,height:format=start_time", "-of", "json", u["video"]],
-                           capture_output=True, text=True, timeout=120)
+                           capture_output=True, text=True, timeout=120, env=red.entorno_minimo())
         try:
             j = json.loads(p.stdout or "{}")
             st = j["streams"][0]
@@ -1648,8 +1702,10 @@ def diagnostico(conf):
     _probar("Twitch (chat del VOD)", chat)          # informativo: sin chat todo sigue igual
 
     def herramientas():
-        ff = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout.split("\n")[0][:40]
-        langs = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True).stdout
+        ff = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True,
+                            env=red.entorno_minimo()).stdout.split("\n")[0][:40]
+        langs = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True,
+                               env=red.entorno_minimo()).stdout
         if "spa" not in langs.split():
             raise RuntimeError("tesseract sin castellano (spa)")
         try:
