@@ -46,7 +46,7 @@
   "cron": "2026-12-24T17:51:10Z",
   "principal": "2026-12-24T18:01:19Z",
   "rendimiento": "2026-12-20T15:31:15Z",
-  "youtube": "2026-12-24T17:40:56Z"
+  "youtube": "2026-12-24T18:10:55Z"
  },
  "principal": {
   "desde": "2026-12-18T23:41:01Z",
@@ -112,7 +112,7 @@
   }
  },
  "telegram": {
-  "offset": 166282938
+  "offset": 166282939
  },
  "version": 1,
  "vods": {
@@ -1905,13 +1905,14 @@
    "ideas": [
     {
      "accion": null,
-     "estado": "propuesta",
+     "estado": "en_cola",
      "fin": 198.47,
      "floja": true,
      "gancho": "Recuperar más gigas de los que tiene el USB",
      "inicio": 164.44,
      "n": 311,
      "nota_juez": 5,
+     "publicar_en": "2026-12-31T18:00:00Z",
      "que_pasa": "Anuncia que va a recuperar más de 8,5 GB de un pendrive formateado y se queda eligiendo la carpeta donde guardar los archivos.",
      "tiktok_comentario": "¿Has perdido alguna vez fotos importantes en un pendrive?",
      "tiktok_gancho": "Mira cuántos gigas puede esconder un USB que dabas por vacío.",
