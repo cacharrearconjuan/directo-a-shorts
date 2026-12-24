@@ -3973,6 +3973,117 @@ class TestPuentePot(unittest.TestCase):
         self.assertNotIn("TOK", " ".join(lineas))
         self.assertNotIn("127.0.0.1", " ".join(lineas))
 
+    # Tablas de `yt-dlp -F` (resumidas): con calidad y como las daba mweb sin token
+    TABLA_1080 = "\n".join([
+        "[info] Available formats for abcdefghijk:",
+        "ID  EXT   RESOLUTION FPS │   FILESIZE   TBR PROTO │ VCODEC          VBR ACODEC      ABR ASR MORE INFO",
+        "sb0 mhtml 320x2160      0 │                  mhtml │ images                                  storyboard",
+        "140 m4a   audio only      │    2.10MiB  129k https │ audio only          mp4a.40.2  129k 44k medium",
+        "18  mp4   640x360     30 │ ~  5.00MiB  400k https │ avc1.42001E         mp4a.40.2       44k 360p",
+        "136 mp4   1280x720    30 │   20.00MiB 1200k https │ avc1.4d401f   1200k video only          720p, mp4_dash",
+        "248 webm  1920x1080   30 │   30.00MiB 1800k https │ vp9           1800k video only          1080p, webm_dash"])
+    TABLA_360 = "\n".join(TABLA_1080.splitlines()[:5])
+
+    def _medir(self, tabla, bajar, probe=("h264", 1080), tokens=1, video="abcdefghijk"):
+        """comprobar_pot sin red: `tabla` = salida de -F (o una excepción); `bajar` = True, False (no deja nada) o la
+        excepción. Devuelve (resultado, líneas, llamadas, carpetas usadas)."""
+        from shorts import fuente
+        srv = self._servidor([])
+        lineas, llamadas, carpetas = [], [], []
+
+        class P:
+            returncode, stdout, stderr = 0, "", ""
+
+        def ytdlp(args, timeout, stats_pot=None):
+            llamadas.append(args)
+            for k, n in (("pings", 1), ("pedidos", 1), ("tokens_ok", tokens)):
+                stats_pot[k] = stats_pot.get(k, 0) + n
+            p = P()
+            if "-F" in args:
+                if isinstance(tabla, Exception):
+                    raise tabla
+                p.stdout = tabla
+            elif "-o" in args:
+                carpetas.append(os.path.dirname(args[args.index("-o") + 1]))
+                self.assertTrue(os.path.isdir(carpetas[-1]))
+                if isinstance(bajar, Exception):
+                    raise bajar
+                if bajar:
+                    open(os.path.join(carpetas[-1], "v.mp4"), "w").close()
+            return p
+        try:
+            with mock.patch.dict(os.environ, {"YT_POT_URL": f"http://127.0.0.1:{srv.server_address[1]}"}), \
+                    mock.patch.object(fuente, "_ytdlp", ytdlp), mock.patch.object(fuente, "_codec_y_alto", lambda a: probe):
+                ok = fuente.comprobar_pot(video, registro=lineas.append)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        for c in carpetas:
+            self.assertFalse(os.path.exists(c))              # (lo bajado se borra siempre)
+        return ok, lineas, llamadas, carpetas
+
+    def test_medir_mweb_con_calidad(self):
+        ok, lineas, llamadas, carpetas = self._medir(self.TABLA_1080, True)
+        self.assertTrue(ok)
+        self.assertEqual(lineas[2:], ["✅ mweb con token: máx 1080p (avc1: sí, hasta 720p)",
+                                      "✅ mweb con token: baja 10 s como al montar (h264, 1080p)",
+                                      "PO tokens en total: pedidos 3, obtenidos 3"])
+        self.assertEqual((len(llamadas), len(carpetas)), (3, 1))
+        for a in llamadas:
+            self.assertEqual(a[a.index("--extractor-args") + 1], "youtube:player_client=mweb")
+        # Los 10 s, cortados como al montar y sin aceptar menos de 720p
+        a = llamadas[2]
+        f = a[a.index("-f") + 1]
+        self.assertEqual(f, "bv*[height>=720][height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height>=720][height<=1080]+ba")
+        self.assertTrue(all("height>=720" in x for x in f.split("/")))
+        self.assertEqual(a[a.index("--download-sections") + 1], "*00:00:30-00:00:40")
+        self.assertIn("--force-keyframes-at-cuts", a)
+
+    def test_medir_mweb_sin_calidad(self):
+        from shorts import fuente
+        ex = fuente.FalloFuente("ERROR: [youtube] abcdefghijk: Requested format is not available. https://rr1.googlevideo.com/x?ip=1.2.3.4")
+        ok, lineas, _, _ = self._medir(self.TABLA_360, ex)
+        self.assertTrue(ok)                                  # (es una medida: no tumba la prueba)
+        self.assertEqual(lineas[2], "⚠️ mweb con token: máx 360p (avc1: sí, hasta 360p)")
+        self.assertTrue(lineas[3].startswith("⚠️ mweb con token: no baja 10 s a 720p o más (ERROR: [youtube]"))
+        self.assertIn("Requested format is not available", lineas[3])
+        for x in ("abcdefghijk", "1.2.3.4", "https://", "127.0.0.1", "TOK"):
+            self.assertNotIn(x, " ".join(lineas))
+        # Aunque yt-dlp diga que sí, manda lo que mide ffprobe
+        _, lineas, _, _ = self._medir(self.TABLA_1080, True, probe=("h264", 360))
+        self.assertEqual(lineas[3], "⚠️ mweb con token: no vale para un Short (h264, 360p)")
+        _, lineas, _, _ = self._medir("", False)
+        self.assertEqual(lineas[2:4], ["⚠️ mweb con token: ningún formato de vídeo",
+                                       "⚠️ mweb con token: no vale para un Short (yt-dlp no dejó ningún vídeo)"])
+
+    def test_medir_mweb_sin_token_o_bloqueado(self):
+        from shorts import fuente
+        ex = fuente.FalloFuente("ERROR: [youtube] abcdefghijk: Sign in to confirm you're not a bot")
+        ok, lineas, _, _ = self._medir(ex, ex, tokens=0)
+        self.assertTrue(ok)
+        self.assertIn("⚠️ mweb SIN token: no da la lista de formatos", lineas[2])
+        self.assertIn("not a bot", lineas[2])
+        self.assertIn("⚠️ mweb SIN token: no baja 10 s", lineas[3])
+        self.assertEqual(lineas[4], "PO tokens en total: pedidos 3, obtenidos 0")
+
+    def test_sin_video_no_se_mide(self):
+        ok, lineas, llamadas, _ = self._medir(self.TABLA_1080, True, video="")
+        self.assertEqual((ok, len(lineas), len(llamadas)), (True, 2, 1))
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "sin ffmpeg")
+    def test_codec_y_alto_con_un_video_de_verdad(self):
+        import subprocess
+        from shorts import fuente
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        ruta = os.path.join(d, "v.mp4")
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=1280x720:d=0.2", "-c:v", "libx264",
+                        ruta], check=True)
+        self.assertEqual(fuente._codec_y_alto(ruta), ("h264", 720))
+        with open(ruta, "w") as f:
+            f.write("esto no es un vídeo")
+        self.assertEqual(fuente._codec_y_alto(ruta), ("", 0))
+
 
 
 class TestAvisoFalloEInstalar(unittest.TestCase):

@@ -373,10 +373,74 @@ def _pot_directo(ruta, cuerpo=None, timeout=10):
         return type(ex).__name__, b""
 
 
+# Calidad de un Short que se sube: de 720p a 1080p y nada más (sin «/b» final: si no la hay, yt-dlp falla sin bajar nada)
+FORMATO_720 = "bv*[height>=720][height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height>=720][height<=1080]+ba"
+
+
+def _alturas(texto):
+    """De la tabla de `yt-dlp -F`: (altura máxima, altura máxima en avc1); 0 si no hay. Sin las miniaturas (mhtml)."""
+    alto = avc = 0
+    for linea in (texto or "").splitlines():
+        m = re.match(r"\S+\s+(\w+)\s+(\d{2,5})x(\d{2,5})\b", linea)
+        if m and m.group(1) != "mhtml":
+            alto = max(alto, int(m.group(3)))
+            if "avc1" in linea:
+                avc = max(avc, int(m.group(3)))
+    return alto, avc
+
+
+def _codec_y_alto(archivo):
+    """(códec, altura) del vídeo, con ffprobe; ("", 0) si no se puede leer."""
+    p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,height",
+                        "-of", "json", archivo], capture_output=True, text=True, env=red.entorno_minimo(), timeout=60)
+    try:
+        s = (json.loads(p.stdout).get("streams") or [{}])[0]
+        return s.get("codec_name") or "", int(s.get("height") or 0)
+    except (ValueError, AttributeError, TypeError):
+        return "", 0
+
+
+def medir_mweb(video, stats, registro=print):
+    """Qué resolución da «mweb» con PO token: la que dice la lista de formatos y la que baja de verdad, con 10 s
+    cortados como al montar un Short. Solo mide: no cambia nada y un mal resultado no es un fallo de la prueba. `stats`:
+    las cuentas de _puente_pot (se suman). Nunca escribe direcciones ni tokens."""
+    url = f"https://www.youtube.com/watch?v={video}"
+    cliente = ["--extractor-args", "youtube:player_client=mweb"]
+
+    def con_token(antes):                           # (si en esa petición no hubo token, no se dice que lo hubo)
+        return "con token" if stats.get("tokens_ok", 0) > antes else "SIN token"
+    antes = stats.get("tokens_ok", 0)
+    try:
+        p = _ytdlp([*cliente, "-F", url], timeout=120, stats_pot=stats)
+        alto, avc = _alturas(p.stdout)
+        registro(f"{'✅' if alto >= 720 else '⚠️'} mweb {con_token(antes)}: " + (
+            f"máx {alto}p (avc1: {f'sí, hasta {avc}p' if avc else 'no'})" if alto else "ningún formato de vídeo"))
+    except (FalloFuente, OSError, subprocess.SubprocessError) as ex:
+        registro(f"⚠️ mweb {con_token(antes)}: no da la lista de formatos ({red.sin_urls(ex)[:200]})")
+    antes = stats.get("tokens_ok", 0)
+    carpeta = tempfile.mkdtemp(prefix="medir_")
+    try:
+        _ytdlp(["-f", FORMATO_720, "--merge-output-format", "mp4", "-o", os.path.join(carpeta, "v.%(ext)s"),
+                "--download-sections", "*00:00:30-00:00:40", "--force-keyframes-at-cuts", *cliente, url],
+               timeout=300, stats_pot=stats)
+        hechos = [x for x in glob.glob(os.path.join(carpeta, "v.*")) if not x.endswith(".part")]
+        codec, alto = _codec_y_alto(hechos[0]) if hechos else ("", 0)
+        if alto >= 720:
+            registro(f"✅ mweb {con_token(antes)}: baja 10 s como al montar ({codec}, {alto}p)")
+        else:
+            registro(f"⚠️ mweb {con_token(antes)}: no vale para un Short ("
+                     + (f"{codec}, {alto}p" if alto else "yt-dlp no dejó ningún vídeo") + ")")
+    except (FalloFuente, OSError, subprocess.SubprocessError) as ex:
+        registro(f"⚠️ mweb {con_token(antes)}: no baja 10 s a 720p o más ({red.sin_urls(ex)[:200]})")
+    finally:
+        shutil.rmtree(carpeta, ignore_errors=True)
+
+
 def comprobar_pot(video="", registro=print):
     """Prueba de los PO tokens (modo «proxy» del workflow): /ping, un token de verdad con POST /get_pot {} y, por el
-    proxy, yt-dlp sin descargar con el cliente mweb (que sí pide token) y -v filtrado. Nunca escribe la dirección ni
-    el token. True si todo bien (o solo avisos)."""
+    proxy, yt-dlp sin descargar con el cliente mweb (que sí pide token) y -v filtrado. Con un vídeo concreto mide,
+    además, qué resolución da ese cliente (medir_mweb). Nunca escribe la dirección ni el token. True si todo bien (o
+    solo avisos)."""
     if not pot_url():
         registro("⚠️ PO tokens: el servidor (puerto 4416) no respondió al entrar; se sigue sin PO token")
         return True
@@ -419,4 +483,7 @@ def comprobar_pot(video="", registro=print):
         registro("❌ " + texto + " (el plugin no se cargó o no llegó al puente)")
         return False
     registro(("✅ " if stats.get("tokens_ok", 0) >= 1 else "⚠️ ") + texto)
+    if video:
+        medir_mweb(video, stats, registro)
+        registro(f"PO tokens en total: pedidos {stats.get('pedidos', 0)}, obtenidos {stats.get('tokens_ok', 0)}")
     return True
