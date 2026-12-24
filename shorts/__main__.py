@@ -51,12 +51,12 @@ def main(argv=None):
         principal.montar_ordenes(conf, a.estado, a.trabajo)
     elif a.orden == "largo-preparar":
         from . import largos
-        crudo = a.vod.strip() or _vod_evento()
+        crudo = largos.leer_envio(a.vod or _vod_evento())   # (un oculto llega cifrado: «enc:…»)
         vid = principal._id_de(crudo) or crudo.removeprefix("yt:").partition("@")[0]
         largos.preparar_largo(conf, vid)
     elif a.orden == "largo":
         from . import largos
-        crudo = a.vod.strip() or _vod_evento()
+        crudo = largos.leer_envio(a.vod or _vod_evento())   # (un oculto llega cifrado: «enc:…»)
         vid, _, base = crudo.removeprefix("yt:").partition("@")   # (antes iba como «id@170»)
         vid = principal._id_de(vid) or vid
         base = a.base.strip() or base

@@ -208,7 +208,7 @@ def _urls_ytdlp(vod_id):
     salida = {}
     for clave, formato in (("video", "bv*/b"), ("audio", "ba/b")):
         p = subprocess.run(["yt-dlp", "-q", "--no-warnings", "-g", "-f", formato, url],
-                           capture_output=True, text=True, timeout=120)
+                           capture_output=True, text=True, timeout=120, env=red.entorno_minimo())
         lineas = [x for x in p.stdout.splitlines() if x.startswith("http")]
         if p.returncode or not lineas:
             raise FalloTwitch(f"yt-dlp no da la URL ({clave})")
