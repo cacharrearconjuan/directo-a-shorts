@@ -232,9 +232,12 @@ def _llamar(p, sistema, contenido):
     if r.status in (401, 403):
         raise FalloIA(f"clave rechazada (HTTP {r.status})")
     if r.status == 429:
-        # Gemini gratis tiene tope por día (unas 20 peticiones en Flash): si es ese, no se insiste hasta mañana
-        raise FalloIA("cupo del día agotado (429)" if cupo_diario(r.texto) else "cupo agotado (429)",
-                      espera=r.cabecera("retry-after") or None)
+        # Gemini gratis tiene tope por día (unas 20 peticiones en Flash) y suele indicar la espera en el cuerpo
+        # («retryDelay": "37s»); Groq usa «Please try again in 32.5s». Si el cupo es 0 («limit: 0»), no esperar.
+        m = re.search(r'(?:retryDelay"?\s*:\s*"?|try again in\s+)(\d+(?:\.\d+)?)s', r.texto, re.I)
+        sin_cupo = re.search(r'(?:"?limit"?|quota_limit_value)"?\s*[:=]\s*"?0\b', r.texto)
+        raise FalloIA("cupo del día agotado (429)" if cupo_diario(r.texto) or sin_cupo else "cupo agotado (429)",
+                      espera=r.cabecera("retry-after") or (m.group(1) if m else None))
     if r.status == 404:
         raise FalloIA("modelo no disponible (HTTP 404)")
     if not r.ok:

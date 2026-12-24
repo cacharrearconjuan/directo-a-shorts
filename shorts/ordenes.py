@@ -52,6 +52,7 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "   (Twitch borra los directos a los 7 días: los más viejos los saco de YouTube)\n"
          "/video <enlace> (o /cacharrea <enlace>) — 5 ideas de un vídeo de Cacharrear con Juan 🔧 · "
          "/video último — el último que subiste\n"
+         "/idiomas <enlace> [fr,hi] [titulos] — lanza cacharrear-idiomas (admite vídeos en Oculto en modo discreto)\n"
          "/tiktok 171 · /tiktok todos — el vídeo y el texto para TikTok de un Short 🔧 ya programado "
          "(los nuevos te llegan solos al programarlos)")
 
@@ -366,6 +367,8 @@ def interpretar(texto):
         return "personaje", (nombre, que.strip()[:120])
     if orden in ("video", "largo"):
         return "video", (resto.strip()[:200] or "último")
+    if orden in ("idiomas", "traducir", "doblaje"):
+        return _parsear_idiomas(resto)
     if orden == "directo":
         if not resto:
             raise FechaMal("ejemplo: /directo 20 · /directo último · /directo 13/12")
@@ -373,6 +376,34 @@ def interpretar(texto):
     if orden in ("ayuda", "help", "start"):
         return "ayuda", None
     return None
+
+
+_RE_IDIOMA = re.compile(r"^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,4})*$")
+
+
+def _parsear_idiomas(resto):
+    """Parsea «<url_o_id> [idiomas] [titulos]» tolerando espacios tras comas de teclado móvil."""
+    partes = (resto or "").split()
+    if not partes:
+        return "idiomas_mal", None
+    primero = partes[0].strip()
+    yt_id = id_de_enlace(primero) or (primero if youtube.es_id(primero) else None)
+    if not yt_id:
+        return "idiomas_mal", None
+    idiomas, solo_titulos = [], False
+    for raw in partes[1:]:
+        for trozo in raw.split(","):
+            tok = trozo.strip()
+            if not tok:
+                continue
+            if _sin_tildes(tok) in ("titulos", "solo_titulos"):
+                solo_titulos = True
+            elif _RE_IDIOMA.fullmatch(tok):
+                if tok not in idiomas:
+                    idiomas.append(tok)
+            else:
+                return "idiomas_mal", None
+    return "idiomas", (yt_id, ",".join(idiomas), solo_titulos)
 
 
 # --- Telegram -----------------------------------------------------------------------------
@@ -408,7 +439,7 @@ def mandar(texto, html=False):
             import time
             time.sleep(3 * (intento + 1))
         if not r.ok:
-            print(f"[telegram] no se pudo mandar ({r.error or r.status}: {r.texto[:150]})")
+            print(f"[telegram] no se pudo mandar ({r.error or r.status}: {red.sin_urls(r.texto[:150])})")
             ok = False
     return ok
 
@@ -495,7 +526,7 @@ def mensajes_nuevos(offset):
     except ValueError:
         j = {}
     if not j.get("ok"):
-        raise RuntimeError(f"getUpdates falló ({r.status}: {r.texto[:200]})")
+        raise RuntimeError(f"getUpdates falló ({r.status}: {red.sin_urls(r.texto[:200])})")
     chat = str(os.environ.get("TELEGRAM_CHAT_ID", "")).strip()
     out, siguiente, admins, ajenos = [], offset, "sin leer", 0
     for u in j.get("result") or []:
@@ -516,12 +547,17 @@ def mensajes_nuevos(offset):
         texto = msg.get("text") or ""
         if not texto.startswith("/"):
             continue
-        if u.get("message") and str((msg.get("sender_chat") or {}).get("id")) != chat:
-            if admins == "sin leer":
-                admins = _administradores(chat)
-            if str((msg.get("from") or {}).get("id")) not in admins:
-                ajenos += 1
-                continue
+        if u.get("message"):
+            anonimo = str((msg.get("sender_chat") or {}).get("id")) == chat
+            if not anonimo:
+                # Bots normales no pueden dar órdenes; admins anónimos (GroupAnonymousBot) sí.
+                if (msg.get("from") or {}).get("is_bot"):
+                    continue
+                if admins == "sin leer":
+                    admins = _administradores(chat)
+                if str((msg.get("from") or {}).get("id")) not in admins:
+                    ajenos += 1
+                    continue
         out.append(texto)
     if ajenos:
         print(f"[ordenes] {ajenos} orden(es) de quien no es administrador del grupo: no se atienden")
@@ -863,25 +899,42 @@ def atender(e, textos, ahora=None, programados=None):
     Una orden que falla contesta con un aviso y no frena a las demás (ni deja el mensaje sin leer)."""
     respuestas = []
     ideas, repetidos = mapa_ideas(e)
+    idiomas_vistos = set()
     for texto in textos:
+        es_idiomas = bool(re.match(r"^/(?:idiomas|traducir|doblaje)(?:@\w+)?\b", (texto or "").strip(), re.I))
         try:
-            _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados)
+            _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiomas_vistos)
         except FechaMal as ex:
             respuestas.append(f"⚠️ {ex}")
         except Exception as ex:                     # nunca se queda atascado en un mensaje
-            print(f"[ordenes] fallo con una orden: {type(ex).__name__}: {red.sin_urls(ex)}")
-            respuestas.append(f"⚠️ No he podido con «{texto.strip()[:60]}» ({type(ex).__name__}). "
-                              "Revisa cómo está escrita o prueba otra vez; /ayuda tiene ejemplos.")
+            print(f"[ordenes] fallo con una orden: {type(ex).__name__}"
+                  + ("" if es_idiomas else f": {red.sin_urls(ex)}"))
+            if es_idiomas:
+                respuestas.append(f"⚠️ No he podido con /idiomas ({type(ex).__name__}). Uso: /idiomas <enlace> [fr,hi] [titulos]")
+            else:
+                respuestas.append(f"⚠️ No he podido con «{texto.strip()[:60]}» ({type(ex).__name__}). "
+                                  "Revisa cómo está escrita o prueba otra vez; /ayuda tiene ejemplos.")
     return respuestas
 
 
-def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados):
+def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiomas_vistos=None):
     r = interpretar(texto)
     if r is None:
         return
     orden, datos = r
     if orden == "ayuda":
         respuestas.append(AYUDA)
+        return
+    if orden == "idiomas_mal":
+        respuestas.append("Uso: /idiomas <enlace> [fr,hi] [titulos]")
+        return
+    if orden == "idiomas":
+        clave = tuple(datos)
+        if idiomas_vistos is not None:
+            if clave in idiomas_vistos:
+                return
+            idiomas_vistos.add(clave)
+        e.setdefault("_pedidos_idiomas", []).append(clave)
         return
     if orden == "directo":
         e["pedido_directo"] = datos

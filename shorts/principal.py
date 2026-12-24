@@ -186,10 +186,17 @@ def leer_ordenes(conf, ruta_estado):
             # publicado hace un rato también cuenta para las 2 horas (antes solo pasaba lo programado)
             programados = subidas
     respuestas = ordenes.atender(e, textos, programados=programados)
+    pedidos_idiomas = e.pop("_pedidos_idiomas", None) or []
     tg["offset"] = siguiente
     est.guardar(e, ruta_estado)
     for r in respuestas:
         ordenes.mandar(r)
+    for yt_id, idiomas, solo_titulos in pedidos_idiomas:
+        try:
+            lanzar_idiomas(yt_id, idiomas=idiomas, solo_titulos=solo_titulos)
+        except Exception as ex:                     # fallo aislado: nunca tumba el resto de órdenes
+            print(f"[ordenes] fallo al despachar /idiomas ({type(ex).__name__})")
+            ordenes.mandar(f"⚠️ No pude lanzar cacharrear-idiomas ({type(ex).__name__}).")
     pedido = e.pop("pedido_directo", None)
     procesar_vod = ""
     try:
@@ -744,6 +751,45 @@ def lanzar_directo(vod_id, modo="directo", base=None, espera=0):
     if r.status == 204:
         return True
     return None if not r.status else False          # sin respuesta: puede que sí se lanzara
+
+
+_RE_IDIOMAS_REPO = "cacharrearconjuan/cacharrear-idiomas"
+
+
+def lanzar_idiomas(yt_id, idiomas="", solo_titulos=False):
+    """Lanza cacharrear-idiomas en modo discreto (sin imprimir ni guardar yt_id ni la URL).
+    Usa IDIOMAS_DISPATCH_TOKEN (fine-grained PAT con actions: write solo sobre cacharrear-idiomas)."""
+    yt_id = str(yt_id or "").strip()
+    if not youtube.es_id(yt_id):
+        ordenes.mandar("Uso: /idiomas <enlace> [fr,hi] [titulos]")
+        return False
+    if os.environ.get("GITHUB_ACTIONS"):
+        print(f"::add-mask::{yt_id}", flush=True)
+    token = os.environ.get("IDIOMAS_DISPATCH_TOKEN", "").strip()
+    if not token:
+        print("[ordenes] /idiomas: falta IDIOMAS_DISPATCH_TOKEN")
+        ordenes.mandar("⚠️ Falta el secreto IDIOMAS_DISPATCH_TOKEN en directo-a-shorts para lanzar idiomas.")
+        return False
+    entradas = {"modo": "procesar", "video": yt_id, "idiomas": str(idiomas or ""), "solo_titulos": bool(solo_titulos)}
+    r = red.pedir(f"https://api.github.com/repos/{_RE_IDIOMAS_REPO}/actions/workflows/idiomas.yml/dispatches",
+                  cabeceras={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                             "X-GitHub-Api-Version": "2022-11-28"},
+                  datos={"ref": "main", "inputs": entradas}, timeout=30, seguir_redirecciones=False)
+    print(f"[ordenes] Orden /idiomas despachada (HTTP {r.status})")
+    if r.status == 204:
+        alcance = "solo títulos" if solo_titulos else "completo"
+        extra = f", idiomas: {idiomas}" if idiomas else ""
+        ordenes.mandar(f"🌍 cacharrear-idiomas en marcha ({alcance}{extra}). "
+                       "Al terminar te enviará el ZIP y las traducciones por aquí.")
+        return True
+    if r.status in (401, 403):
+        ordenes.mandar("⚠️ IDIOMAS_DISPATCH_TOKEN ha caducado o carece del permiso "
+                       "Actions: Read and write sobre cacharrear-idiomas.")
+        return False
+    detalle = red.sin_urls(r.error or r.texto or f"HTTP {r.status}")
+    detalle = detalle.replace(token, "<token>").replace(yt_id, "(oculto)")[:160]
+    ordenes.mandar(f"⚠️ No pude lanzar cacharrear-idiomas ({detalle}).")
+    return False
 
 
 def _aviso_proxy(ruta_estado, conf):

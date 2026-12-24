@@ -4343,5 +4343,233 @@ class TestMejoras22Dic(ConRed):
         self.assertFalse(os.path.exists(creadas[0]))
 
 
+class TestIdiomasYSeguridad(unittest.TestCase):
+    def setUp(self):
+        from shorts import ordenes as _o
+        self.o = _o
+        self.dir = tempfile.mkdtemp()
+        self.ruta = os.path.join(self.dir, "estado.json")
+        est.guardar({"vods": {}, "telegram": {"offset": 10}}, self.ruta)
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+        red.FALSO = None
+
+    def test_interpretar_idiomas_variantes_y_alias(self):
+        o = self.o
+        self.assertEqual(o.interpretar("/idiomas https://youtu.be/AbCdEfGhIjK?si=xyz123"),
+                         ("idiomas", ("AbCdEfGhIjK", "", False)))
+        self.assertEqual(o.interpretar("/idiomas@mibot https://m.youtube.com/watch?v=AbCdEfGhIjK titulos"),
+                         ("idiomas", ("AbCdEfGhIjK", "", True)))
+        self.assertEqual(o.interpretar("/traducir https://www.youtube.com/shorts/AbCdEfGhIjK fr, zh-Hans títulos"),
+                         ("idiomas", ("AbCdEfGhIjK", "fr,zh-Hans", True)))
+        self.assertEqual(o.interpretar("/doblaje AbCdEfGhIjK pt-BR, es-419, hi"),
+                         ("idiomas", ("AbCdEfGhIjK", "pt-BR,es-419,hi", False)))
+        self.assertEqual(o.interpretar("/idiomas AbCdEfGhIjK solo_titulos hi, fr"),
+                         ("idiomas", ("AbCdEfGhIjK", "hi,fr", True)))
+        self.assertEqual(o.interpretar("/idiomas no-es-id"), ("idiomas_mal", None))
+        self.assertEqual(o.interpretar("/idiomas AbCdEfGhIjK idioma_malo!"), ("idiomas_mal", None))
+        self.assertEqual(o.interpretar("/idiomas"), ("idiomas_mal", None))
+
+    def test_idiomas_despacho_204_dedup_y_cero_fugas(self):
+        import io
+        from contextlib import redirect_stdout, redirect_stderr
+        o = self.o
+        vid = "Secr3tVid01"
+        url = f"https://youtu.be/{vid}?si=PRIVADO"
+        llamadas, tg = [], []
+        def falso(u, cab, datos, metodo):
+            if "api.telegram.org" in u and u.endswith("/getUpdates"):
+                return red.Resp(200, json.dumps({"ok": True, "result": [
+                    {"update_id": 10, "channel_post": {"chat": {"id": -1001}, "text": f"/idiomas {url} fr, zh-Hans titulos"}},
+                    {"update_id": 11, "channel_post": {"chat": {"id": -1001}, "text": f"/idiomas {url} fr,zh-Hans titulos"}},
+                    {"update_id": 12, "channel_post": {"chat": {"id": -1001}, "text": "/idiomas malo"}},
+                ]}).encode())
+            if "/dispatches" in u:
+                llamadas.append((u, cab, json.loads(datos.decode()), metodo))
+                return red.Resp(204, b"")
+            return red.Resp(200, b'{"ok":true}')
+        red.FALSO = falso
+        out, err = io.StringIO(), io.StringIO()
+        env = {"TELEGRAM_ORDENES_TOKEN": "tok", "TELEGRAM_CHAT_ID": "-1001",
+               "IDIOMAS_DISPATCH_TOKEN": "pat_secreto", "GITHUB_ACTIONS": ""}
+        with mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch.object(o, "mandar", tg.append), \
+                mock.patch.object(principal, "_subidas_youtube", lambda **k: None), \
+                mock.patch.object(principal, "_videos_largos", lambda *a: None), \
+                mock.patch.object(principal, "_rendimiento_semanal", lambda *a: None), \
+                redirect_stdout(out), redirect_stderr(err):
+            principal.leer_ordenes(CONF, self.ruta)
+        self.assertEqual(len(llamadas), 1)
+        u, cab, payload, metodo = llamadas[0]
+        self.assertEqual(metodo, "POST")
+        self.assertIn("/repos/cacharrearconjuan/cacharrear-idiomas/actions/workflows/idiomas.yml/dispatches", u)
+        self.assertEqual(cab.get("Authorization"), "Bearer pat_secreto")
+        self.assertEqual(cab.get("Accept"), "application/vnd.github+json")
+        self.assertEqual(cab.get("X-GitHub-Api-Version"), "2022-11-28")
+        self.assertEqual(payload, {"ref": "main", "inputs": {
+            "modo": "procesar", "video": vid, "idiomas": "fr,zh-Hans", "solo_titulos": True}})
+        with open(self.ruta, encoding="utf-8") as f:
+            estado_txt = f.read()
+        self.assertNotIn(vid, estado_txt)
+        self.assertNotIn("youtu.be", estado_txt)
+        self.assertNotIn("_pedidos_idiomas", estado_txt)
+        self.assertNotIn(vid, out.getvalue())
+        self.assertNotIn(vid, err.getvalue())
+        self.assertNotIn("youtu.be", out.getvalue())
+        self.assertNotIn("pat_secreto", out.getvalue())
+        self.assertIn("Orden /idiomas despachada", out.getvalue())
+        self.assertEqual(est.cargar(self.ruta)["telegram"]["offset"], 13)
+        self.assertTrue(any("Uso: /idiomas" in m for m in tg))
+        self.assertTrue(any("en marcha" in m for m in tg))
+
+    def test_idiomas_sin_token_y_error_401_403_avanzan_offset(self):
+        import io
+        from contextlib import redirect_stdout
+        o = self.o
+        vid = "Secr3tVid02"
+        tg = []
+        # 1) Token vacío o solo espacios
+        for tok in ("", "   \n  "):
+            tg.clear()
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {"IDIOMAS_DISPATCH_TOKEN": tok, "GITHUB_ACTIONS": ""}, clear=False), \
+                    mock.patch.object(o, "mandar", tg.append), redirect_stdout(out):
+                self.assertFalse(principal.lanzar_idiomas(vid))
+            self.assertIn("Falta el secreto IDIOMAS_DISPATCH_TOKEN", tg[-1])
+            self.assertNotIn(vid, out.getvalue())
+        # 2) HTTP 403 dentro de leer_ordenes avanza offset y avisa limpio
+        def falso(u, cab, datos, metodo):
+            if u.endswith("/getUpdates"):
+                return red.Resp(200, json.dumps({"ok": True, "result": [
+                    {"update_id": 20, "channel_post": {"chat": {"id": -1001}, "text": f"/idiomas {vid}"}},
+                ]}).encode())
+            if "/dispatches" in u:
+                return red.Resp(403, b'{"message":"Resource not accessible"}')
+            return red.Resp(200, b'{"ok":true}')
+        red.FALSO = falso
+        tg.clear()
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "tok", "TELEGRAM_CHAT_ID": "-1001",
+                                          "IDIOMAS_DISPATCH_TOKEN": "pat_mal", "GITHUB_ACTIONS": ""}, clear=False), \
+                mock.patch.object(o, "mandar", tg.append), \
+                mock.patch.object(principal, "_subidas_youtube", lambda **k: None), \
+                mock.patch.object(principal, "_videos_largos", lambda *a: None), \
+                mock.patch.object(principal, "_rendimiento_semanal", lambda *a: None), \
+                redirect_stdout(out):
+            principal.leer_ordenes(CONF, self.ruta)
+        self.assertEqual(est.cargar(self.ruta)["telegram"]["offset"], 21)
+        self.assertTrue(any("Actions: Read and write" in m for m in tg))
+        self.assertNotIn(vid, out.getvalue())
+        self.assertNotIn("pat_mal", out.getvalue())
+
+    def test_lanzar_idiomas_sin_redirecciones_y_mascara_en_actions(self):
+        import io
+        from contextlib import redirect_stdout
+        o = self.o
+        vid = "Secr3tVid03"
+        kwargs_vistos = {}
+        def pedir_espia(url, **kw):
+            kwargs_vistos.update(kw)
+            return red.Resp(204, b"")
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"IDIOMAS_DISPATCH_TOKEN": "pat_ok", "GITHUB_ACTIONS": "true"}, clear=False), \
+                mock.patch.object(red, "pedir", pedir_espia), \
+                mock.patch.object(o, "mandar", lambda *_: True), \
+                redirect_stdout(out):
+            self.assertTrue(principal.lanzar_idiomas(vid))
+        self.assertIs(kwargs_vistos.get("seguir_redirecciones"), False)
+        self.assertIn(f"::add-mask::{vid}", out.getvalue())
+
+    def test_mensajes_nuevos_filtra_bot_normal_pero_acepta_admin_anonimo(self):
+        o = self.o
+        def falso(u, cab, datos, metodo):
+            if u.endswith("/getChatAdministrators"):
+                return red.Resp(200, json.dumps({"ok": True, "result": [{"user": {"id": 42}}]}).encode())
+            return red.Resp(200, json.dumps({"ok": True, "result": [
+                {"update_id": 1, "message": {"chat": {"id": -1001}, "from": {"id": 99, "is_bot": True}, "text": "/cola"}},
+                {"update_id": 2, "message": {"chat": {"id": -1001}, "sender_chat": {"id": -1001},
+                                             "from": {"id": 1087968824, "is_bot": True}, "text": "/ideas"}},
+                {"update_id": 3, "message": {"chat": {"id": -1001}, "from": {"id": 42, "is_bot": False}, "text": "/cola"}},
+            ]}).encode())
+        red.FALSO = falso
+        with mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "tok", "TELEGRAM_CHAT_ID": "-1001"}):
+            textos, sig = o.mensajes_nuevos(0)
+        self.assertEqual(textos, ["/ideas", "/cola"])
+        self.assertEqual(sig, 4)
+
+    def test_mensajes_nuevos_sanitiza_urls_en_error(self):
+        o = self.o
+        red.FALSO = lambda *a: red.Resp(500, b"https://api.telegram.org/bot123456:ABC_def/getUpdates?key=SECRET")
+        with mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "tok", "TELEGRAM_CHAT_ID": "-1001"}):
+            with self.assertRaises(RuntimeError) as ctx:
+                o.mensajes_nuevos(0)
+        self.assertNotIn("123456:ABC_def", str(ctx.exception))
+        self.assertNotIn("SECRET", str(ctx.exception))
+
+    def test_red_max_bytes_gzip_y_sin_urls(self):
+        import gzip
+        # sin_urls redacta /bot<token> y ?key= sin comerse comillas
+        s = red.sin_urls('err api.telegram.org/bot12345:AbC-dE_1/send?key=XYZ99&x=1 "ok"')
+        self.assertIn("/bot<token>", s)
+        self.assertNotIn("12345:AbC-dE_1", s)
+        self.assertIn("?key=<key>&x=1", s)
+        self.assertIn('"ok"', s)
+        self.assertNotIn("XYZ99", s)
+        # descompresión gzip acotada, corrupta y vacía
+        self.assertEqual(red._descomprimir_gzip(b"", 100), (b"", ""))
+        ok_gz = gzip.compress(b"hola")
+        self.assertEqual(red._descomprimir_gzip(ok_gz, 100), (b"hola", ""))
+        bomba = gzip.compress(b"a" * 500)
+        self.assertEqual(red._descomprimir_gzip(bomba, 100)[1], "respuesta demasiado grande")
+        self.assertIn("gzip inválido", red._descomprimir_gzip(b"no-es-gzip", 100)[1])
+        # _leer_con_tope
+        class FakeStream:
+            def __init__(self, d):
+                self.d = d
+            def read(self, n=-1):
+                return self.d[:n] if n >= 0 else self.d
+        self.assertEqual(red._leer_con_tope(FakeStream(b"12345"), 5), (b"12345", False))
+        self.assertEqual(red._leer_con_tope(FakeStream(b"123456"), 5), (b"", True))
+
+    def test_ia_parser_429_retry_delay_y_limit_0(self):
+        from shorts import ia
+        p = {"nombre": "gemini-lite", "modelo": "gemini-3.5-flash-lite", "url": "https://x/v1", "key_env": "K"}
+        with mock.patch.dict(os.environ, {"K": "tok"}):
+            red.FALSO = lambda *a: red.Resp(429, b'{"error":{"retryDelay":"37s"}}')
+            with self.assertRaises(ia.FalloIA) as c1:
+                ia._llamar(p, "s", "u")
+            self.assertEqual(c1.exception.espera, "37")
+            self.assertNotIn("del día", str(c1.exception))
+            red.FALSO = lambda *a: red.Resp(429, b'Please try again in 21.5s')
+            with self.assertRaises(ia.FalloIA) as c2:
+                ia._llamar(p, "s", "u")
+            self.assertEqual(c2.exception.espera, "21.5")
+            red.FALSO = lambda *a: red.Resp(429, b'{"quota_limit_value": "0"}')
+            with self.assertRaises(ia.FalloIA) as c3:
+                ia._llamar(p, "s", "u")
+            self.assertIn("cupo del día", str(c3.exception))
+
+    def test_largos_trabajo_id_bloquea_otro_y_permite_propio(self):
+        from shorts import largos
+        o = self.o
+        vid = "TrabIdTest1"
+        est.guardar({"vods": {largos.PREFIJO + vid: {
+            "youtube_largo": vid, "titulo": "T", "segundos": 600,
+            "estado": "procesando", "trabajo_id": "otro-1", "actualizado": est.iso(est.ahora())}}}, self.ruta)
+        log = []
+        # Otro worker activo → se retira sin tocar nada
+        res = largos.procesar(CONF, self.ruta, vid, self.dir, registro=log.append, trabajo_id="mio-1")
+        self.assertIsNone(res)
+        self.assertTrue(any("ya está en marcha" in x for x in log))
+        self.assertEqual(est.cargar(self.ruta)["vods"][largos.PREFIJO + vid]["trabajo_id"], "otro-1")
+        # Propia reserva → NO se auto-aborta y avanza hasta comprobar proxy
+        with mock.patch("shorts.fuente.proxy", lambda: ""), mock.patch.object(o, "mandar", lambda *_: True):
+            res2 = largos.procesar(CONF, self.ruta, vid, self.dir, registro=log.append, trabajo_id="otro-1")
+        self.assertIsNotNone(res2)
+        self.assertEqual(res2["estado"], "esperando")
+        self.assertNotIn("trabajo_id", est.cargar(self.ruta)["vods"][largos.PREFIJO + vid])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -887,7 +887,7 @@ def _esperar(e, v, ruta_estado, motivo, aviso, horas=1, maximo=4):
     return v
 
 
-def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
+def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_id=None):
     """Ideas de Shorts de un vídeo del canal principal. `base`: la decena reservada para sus números
     (la reparte quien lanza el trabajo; sin ella se coge la siguiente libre)."""
     os.makedirs(os.path.join(trabajo, "salida"), exist_ok=True)
@@ -911,108 +911,128 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0):
             return None
         v = entrada(e, info or {"id": yt_id, "titulo": (v or {}).get("titulo", ""),
                                 "segundos": (v or {}).get("segundos", 0)})
+    run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
+    mi_id = trabajo_id or (f"{run_id}-{os.environ.get('GITHUB_RUN_ATTEMPT', '1').strip()}" if run_id
+                           else os.urandom(8).hex())
+    otro_id = v.get("trabajo_id")
+    if v.get("estado") == "procesando" and otro_id and otro_id != mi_id:
+        act = est.fecha(v.get("actualizado"))
+        if act and est.ahora() - act < timedelta(minutes=175):
+            registro("[largos] ese vídeo ya está en marcha en otro trabajo: no lo repito")
+            return None
+    v["trabajo_id"] = mi_id
+    v["estado"] = "procesando"
+    v["actualizado"] = est.iso(est.ahora())
     base = int(base or v.get("base") or 0) or siguiente_decena(e)
     v["base"] = base
-    if not fuente.proxy():
-        return _esperar(e, v, ruta_estado, "sin proxy", "el proxy de casa no responde y sin él no puedo bajarlo.")
-    registro(f"[largos] {yt_id} «{v.get('titulo')}» ({v.get('segundos', 0) // 60} min), ideas desde {base + 1}")
-    carpeta = tempfile.mkdtemp(prefix=f"largo_{yt_id}_")
-    try:                                            # (la carpeta temporal se borra salga por donde salga)
-        limitado, bajado, lista, palabras = False, False, None, []
-        try:
-            frases = subtitulos_del_video(yt_id, carpeta, registro)
-        except AunNoSale:
-            return _esperar(e, v, ruta_estado, "aún no sale", "el estreno todavía no ha empezado.", horas=1, maximo=8)
-        except Limitado:
-            frases, limitado = [], True
-        if not frases:                                  # YouTube no los da: lo que dices, con Whisper del propio vídeo
-            lista, bajado = bajar_para_mirar(yt_id, carpeta, registro), True
+    est.guardar(e, ruta_estado)
+    try:
+        if not fuente.proxy():
+            return _esperar(e, v, ruta_estado, "sin proxy", "el proxy de casa no responde y sin él no puedo bajarlo.")
+        registro(f"[largos] {yt_id} «{v.get('titulo')}» ({v.get('segundos', 0) // 60} min), ideas desde {base + 1}")
+        carpeta = tempfile.mkdtemp(prefix=f"largo_{yt_id}_")
+        try:                                            # (la carpeta temporal se borra salga por donde salga)
+            limitado, bajado, lista, palabras = False, False, None, []
             try:
-                frases = transcribir(lista, carpeta, registro, palabras=palabras) if lista else []
-            except SinVoz as ex:
-                registro(f"[largos] sin voz: {ex}")
-                est.marcar(v, "sin_voz")
-                v.pop("reintentos", None)
+                frases = subtitulos_del_video(yt_id, carpeta, registro)
+            except AunNoSale:
+                return _esperar(e, v, ruta_estado, "aún no sale", "el estreno todavía no ha empezado.", horas=1, maximo=8)
+            except Limitado:
+                frases, limitado = [], True
+            if not frases:                                  # YouTube no los da: lo que dices, con Whisper del propio vídeo
+                lista, bajado = bajar_para_mirar(yt_id, carpeta, registro), True
+                try:
+                    frases = transcribir(lista, carpeta, registro, palabras=palabras) if lista else []
+                except SinVoz as ex:
+                    registro(f"[largos] sin voz: {ex}")
+                    est.marcar(v, "sin_voz")
+                    v.pop("reintentos", None)
+                    est.guardar(e, ruta_estado)
+                    shutil.rmtree(carpeta, ignore_errors=True)
+                    ordenes.mandar(f"🔇 🔧 «{v.get('titulo')}»: este vídeo no tiene voz (solo música), y las ideas salen de lo "
+                                   "que cuentas. De este no saco ideas.")
+                    return v
+            if not frases:
+                if limitado or not lista:
+                    return _esperar(e, v, ruta_estado, "youtube limita",
+                                    "YouTube está limitando la conexión de casa («demuestra que no eres un bot»: pasa tras "
+                                    "bajar mucho en un día) y no me deja ni leer los subtítulos ni bajar el vídeo.",
+                                    horas=2, maximo=4)
+                return _esperar(e, v, ruta_estado, "sin subtítulos",
+                                "no tengo lo que dices: YouTube aún no da los subtítulos y Whisper no ha respondido.")
+            analisis = {"subtitulos": eventos(frases), "duracion": v.get("segundos") or frases[-1][1]}
+            if palabras:
+                analisis["palabras"] = [list(x) for x in palabras]
+            est.guardar_analisis(ruta_estado, clave, analisis)
+            ctx = {}
+            gustos = ordenes.texto_gustos(e, maximo=8, canal="principal")
+            candidatos = proponer(conf, v, frases, ctx, registro, gustos=gustos)
+            if not candidatos:
+                est.marcar(v, "sin_momentos")
                 est.guardar(e, ruta_estado)
-                shutil.rmtree(carpeta, ignore_errors=True)
-                ordenes.mandar(f"🔇 🔧 «{v.get('titulo')}»: este vídeo no tiene voz (solo música), y las ideas salen de lo "
-                               "que cuentas. De este no saco ideas.")
+                ordenes.mandar(f"🤷 🔧 «{v.get('titulo')}»: no he visto momentos que se entiendan solos como Short.")
                 return v
-        if not frases:
-            if limitado or not lista:
-                return _esperar(e, v, ruta_estado, "youtube limita",
-                                "YouTube está limitando la conexión de casa («demuestra que no eres un bot»: pasa tras "
-                                "bajar mucho en un día) y no me deja ni leer los subtítulos ni bajar el vídeo.",
-                                horas=2, maximo=4)
-            return _esperar(e, v, ruta_estado, "sin subtítulos",
-                            "no tengo lo que dices: YouTube aún no da los subtítulos y Whisper no ha respondido.")
-        analisis = {"subtitulos": eventos(frases), "duracion": v.get("segundos") or frases[-1][1]}
-        if palabras:
-            analisis["palabras"] = [list(x) for x in palabras]
-        est.guardar_analisis(ruta_estado, clave, analisis)
-        ctx = {}
-        gustos = ordenes.texto_gustos(e, maximo=8, canal="principal")
-        candidatos = proponer(conf, v, frases, ctx, registro, gustos=gustos)
-        if not candidatos:
-            est.marcar(v, "sin_momentos")
-            est.guardar(e, ruta_estado)
-            ordenes.mandar(f"🤷 🔧 «{v.get('titulo')}»: no he visto momentos que se entiendan solos como Short.")
-            return v
-        if not bajado:
-            lista = bajar_para_mirar(yt_id, carpeta, registro)
-        momentos, flojas = mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro, gustos, palabras=palabras)
-        if not momentos:
-            est.marcar(v, "sin_momentos")
-            est.guardar(e, ruta_estado)
-            ordenes.mandar(f"🤷 🔧 «{v.get('titulo')}»: el juez no ha visto ningún momento que valga como Short.")
-            return v
-        previas = v.get("ideas") or []
-        nuevos_m = [m for m in momentos if not any(m["inicio"] < i["fin"] and i["inicio"] < m["fin"] for i in previas)]
-        if not nuevos_m:
+            if not bajado:
+                lista = bajar_para_mirar(yt_id, carpeta, registro)
+            momentos, flojas = mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro, gustos, palabras=palabras)
+            if not momentos:
+                est.marcar(v, "sin_momentos")
+                est.guardar(e, ruta_estado)
+                ordenes.mandar(f"🤷 🔧 «{v.get('titulo')}»: el juez no ha visto ningún momento que valga como Short.")
+                return v
+            previas = v.get("ideas") or []
+            nuevos_m = [m for m in momentos if not any(m["inicio"] < i["fin"] and i["inicio"] < m["fin"] for i in previas)]
+            if not nuevos_m:
+                est.marcar(v, "ideas")
+                est.guardar(e, ruta_estado)
+                ordenes.mandar(f"🤷 🔧 «{v.get('titulo')}»: lo que veo ya te lo propuse antes ({', '.join(str(i['n']) for i in previas)}).")
+                return v
+            nuevas = ordenes.crear_ideas(nuevos_m, len(nuevos_m))
+            # Si el vídeo ya tenía ideas en su decena, las nuevas siguen la cuenta (antes se repetían los números);
+            # si no caben, otra decena
+            desde = max([base] + [i["n"] for i in previas if base < i["n"] <= base + 9])
+            if desde + len(nuevas) > base + 9:
+                base = siguiente_decena(e, reservar_para=yt_id)
+                v["base"], desde = base, base
+            for k, i in enumerate(nuevas, 1):
+                i["n"] = desde + k
+            v["ideas"] = previas + nuevas
+            v.pop("reintentos", None)
+            e["ideas_vod_principal"] = clave                # «ideas_vod» es de los directos (números 1-100)
             est.marcar(v, "ideas")
             est.guardar(e, ruta_estado)
-            ordenes.mandar(f"🤷 🔧 «{v.get('titulo')}»: lo que veo ya te lo propuse antes ({', '.join(str(i['n']) for i in previas)}).")
+            texto = (ordenes.mensaje_ideas(clave, f"🔧 {NOMBRE} — {v.get('titulo', '')}", nuevas)
+                     + ("\n(Ninguna llegó al listón del juez: te mando las menos flojas.)" if flojas else "")
+                     + ("" if lista else "\n(Sin vídeos de muestra: YouTube no me dejó bajar el vídeo ahora; al "
+                                         "pedir una con /subir se baja otra vez.)"))
+            if not ordenes.mandar(texto):               # (no se dan por entregadas: la siguiente ronda lo reintenta)
+                v["aviso_pendiente"] = True
+                est.guardar(e, ruta_estado)
+                registro("[largos] Telegram no aceptó el mensaje de ideas: queda pendiente de reenviar")
+            if lista:
+                for idea in nuevas:
+                    archivo = os.path.join(trabajo, "salida", f"idea_{yt_id}_{idea['n']}.mp4")
+                    try:
+                        cp = conf.get("principal") or {}       # (igual que saldrá: palabra a palabra, título breve)
+                        montaje.montar_trozos(lista, idea["trozos"], idea["titulo"],
+                                              lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro, marca="",
+                                              palabras_de=lambda a, b: seleccion.palabras_para(analisis, a, b),
+                                              titulo_s=cp.get("titulo_s"), recorte=cp.get("recorte_lateral", 0))
+                    except montaje.FalloMontaje as ex:
+                        registro(f"[largos] {idea['n']}: no se pudo montar ({ex})")
+                        continue
+                    dur = sum(b - a for a, b in idea["trozos"])
+                    ordenes.mandar_video(archivo, f"🔧 {idea['n']}. {idea['titulo']} ({dur:.0f} s)\n"
+                                                  f"/subir {idea['n']} sábado 19:00 · /no {idea['n']} motivo")
             return v
-        nuevas = ordenes.crear_ideas(nuevos_m, len(nuevos_m))
-        # Si el vídeo ya tenía ideas en su decena, las nuevas siguen la cuenta (antes se repetían los números);
-        # si no caben, otra decena
-        desde = max([base] + [i["n"] for i in previas if base < i["n"] <= base + 9])
-        if desde + len(nuevas) > base + 9:
-            base = siguiente_decena(e, reservar_para=yt_id)
-            v["base"], desde = base, base
-        for k, i in enumerate(nuevas, 1):
-            i["n"] = desde + k
-        v["ideas"] = previas + nuevas
-        v.pop("reintentos", None)
-        e["ideas_vod_principal"] = clave                # «ideas_vod» es de los directos (números 1-100)
-        est.marcar(v, "ideas")
-        est.guardar(e, ruta_estado)
-        texto = (ordenes.mensaje_ideas(clave, f"🔧 {NOMBRE} — {v.get('titulo', '')}", nuevas)
-                 + ("\n(Ninguna llegó al listón del juez: te mando las menos flojas.)" if flojas else "")
-                 + ("" if lista else "\n(Sin vídeos de muestra: YouTube no me dejó bajar el vídeo ahora; al "
-                                     "pedir una con /subir se baja otra vez.)"))
-        if not ordenes.mandar(texto):               # (no se dan por entregadas: la siguiente ronda lo reintenta)
-            v["aviso_pendiente"] = True
-            est.guardar(e, ruta_estado)
-            registro("[largos] Telegram no aceptó el mensaje de ideas: queda pendiente de reenviar")
-        if lista:
-            for idea in nuevas:
-                archivo = os.path.join(trabajo, "salida", f"idea_{yt_id}_{idea['n']}.mp4")
-                try:
-                    cp = conf.get("principal") or {}       # (igual que saldrá: palabra a palabra, título breve)
-                    montaje.montar_trozos(lista, idea["trozos"], idea["titulo"],
-                                          lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro, marca="",
-                                          palabras_de=lambda a, b: seleccion.palabras_para(analisis, a, b),
-                                          titulo_s=cp.get("titulo_s"), recorte=cp.get("recorte_lateral", 0))
-                except montaje.FalloMontaje as ex:
-                    registro(f"[largos] {idea['n']}: no se pudo montar ({ex})")
-                    continue
-                dur = sum(b - a for a, b in idea["trozos"])
-                ordenes.mandar_video(archivo, f"🔧 {idea['n']}. {idea['titulo']} ({dur:.0f} s)\n"
-                                              f"/subir {idea['n']} sábado 19:00 · /no {idea['n']} motivo")
-        return v
+        finally:
+            shutil.rmtree(carpeta, ignore_errors=True)
     finally:
-        shutil.rmtree(carpeta, ignore_errors=True)
+        e_fin = est.cargar(ruta_estado)
+        vf = (e_fin.get("vods") or {}).get(clave)
+        if vf and vf.get("trabajo_id") == mi_id:
+            vf.pop("trabajo_id", None)
+            est.guardar(e_fin, ruta_estado)
 
 
 # --- Subir lo pedido con /subir --------------------------------------------------------------

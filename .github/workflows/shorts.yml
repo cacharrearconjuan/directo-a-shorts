@@ -175,8 +175,6 @@ jobs:
     env:
       PYTHONUNBUFFERED: "1"
       SHORTS_CACHE: _cache
-      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
       RONDA_DE: ${{ github.event_name == 'schedule' && 'schedule' || inputs.modo }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
@@ -188,6 +186,9 @@ jobs:
         id: leer
         env:
           GH_TOKEN: ${{ github.token }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
+          IDIOMAS_DISPATCH_TOKEN: ${{ secrets.IDIOMAS_DISPATCH_TOKEN }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
@@ -238,6 +239,8 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
         run: python -m shorts procesar --vod="$PROCESAR" --estado _estado/estado.json --trabajo trabajo
       - name: Guardar el análisis en la caché
         if: always() && steps.leer.outputs.procesar != '' && steps.cache.outputs.cache-hit != 'true' && hashFiles('_cache/*') != ''
@@ -259,6 +262,8 @@ jobs:
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           YT_REFRESH_TOKEN_PRINCIPAL: ${{ secrets.YT_REFRESH_TOKEN_PRINCIPAL }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ORDENES_TOKEN: ${{ secrets.TELEGRAM_ORDENES_TOKEN }}
           SHORTS_VOD_ANALISIS: ${{ steps.leer.outputs.vod }}
         run: python -m shorts ordenes-montar --estado _estado/estado.json --trabajo trabajo
       - name: Guardar el estado
