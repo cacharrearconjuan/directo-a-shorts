@@ -45,7 +45,12 @@
  "ideas_vod_principal": "yt:e2QwCWMDXDg",
  "latido": {
   "cron": "2026-12-25T21:50:54Z",
-  "pausa_youtube_modificada": "2026-12-25T19:29:43Z",
+  "pausa_youtube_avisada": true,
+  "pausa_youtube_desde": "2026-12-25T21:52:08Z",
+  "pausa_youtube_hasta": "2026-12-25T22:52:08Z",
+  "pausa_youtube_modificada": "2026-12-25T21:52:08Z",
+  "pausa_youtube_ultimo": "2026-12-25T21:52:08Z",
+  "pausa_youtube_veces": 1,
   "principal": "2026-12-25T21:31:12Z",
   "rendimiento": "2026-12-20T15:31:15Z",
   "youtube": "2026-12-25T21:50:56Z",
@@ -2471,16 +2476,20 @@
     },
     {
      "accion": 3,
+     "error": "YouTube limita la conexión",
+     "esperaba": true,
      "estado": "en_cola",
      "filtro": "filtro de desnudos: ok (158 fotogramas)",
      "fin": 1179.0,
      "floja": true,
      "gancho": "Momento clave de la misión en el aparcamiento.",
      "inicio": 1100.0,
+     "limitada_desde": "2026-12-25T21:52:08Z",
      "n": 5,
      "nota_juez": 6,
      "publicar_en": "2026-12-27T18:00:00Z",
      "que_pasa": "Llegan a un aparcamiento subterráneo, dejan el coche negro, le piden a Lucía que lo queme para no dejar huellas ni ADN y se suben a una furgoneta rumbo a Bayside.",
+     "reintentar_en": "2026-12-25T22:52:08Z",
      "tipo": "accion",
      "titulo": "Quemamos el coche para borrar huellas 🔥",
      "trozos": [
@@ -2493,16 +2502,20 @@
     },
     {
      "accion": 3,
+     "error": "YouTube limita la conexión",
+     "esperaba": true,
      "estado": "en_cola",
      "filtro": "filtro de desnudos: ok (210 fotogramas)",
      "fin": 12912.0,
      "floja": true,
      "gancho": "¡Menudo planazo de robar coches!",
      "inicio": 12807.0,
+     "limitada_desde": "2026-12-25T21:52:08Z",
      "n": 6,
      "nota_juez": 5,
      "publicar_en": "2026-12-26T18:00:00Z",
      "que_pasa": "Roban el descapotable de DWNPLY en un aparcamiento entre pullas sobre un gorila, los descubren al momento y arrancan perseguidos.",
+     "reintentar_en": "2026-12-25T22:52:08Z",
      "sin_final": true,
      "tipo": "accion",
      "titulo": "Robo el descapotable de DWNPLY y me pillan al momento 🏎️",
@@ -2988,13 +3001,22 @@
    ]
   },
   "ytd-LbjSdg4ZdQk": {
-   "actualizado": "2026-12-25T21:51:01Z",
+   "actualizado": "2026-12-25T21:52:08Z",
    "creado": "2026-12-08T10:33:30Z",
-   "estado": "pedido",
+   "error": "YouTube: YouTube limita la conexión de casa y Twitch ya borró este directo",
+   "estado": "error",
    "intentos": 0,
    "pedido_en": "2026-12-25T21:51:01Z",
    "segundos": 8027,
-   "titulo": "GTA 6 Modo Historia #14 | CAPITULO 3 | PS5"
+   "titulo": "GTA 6 Modo Historia #14 | CAPITULO 3 | PS5",
+   "yt_directo": "LbjSdg4ZdQk",
+   "yt_tramos": [
+    [
+     "LbjSdg4ZdQk",
+     0.0,
+     8027
+    ]
+   ]
   },
   "ytd-RC7-XlRIX98": {
    "actualizado": "2026-12-19T18:59:51Z",
