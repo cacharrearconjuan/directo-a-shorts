@@ -316,7 +316,7 @@ jobs:
   directo:
     if: github.event_name == 'workflow_dispatch' && inputs.modo == 'directo'
     runs-on: ubuntu-latest
-    timeout-minutes: 160                  # (menos que los 170 min de principal._pedidos_colgados)
+    timeout-minutes: 240                  # (menos que los 250 min de principal._pedidos_colgados)
     permissions:
       contents: write
     env:
@@ -359,7 +359,7 @@ jobs:
       - name: Preparar el directo (sin perder sus ideas de antes)
         run: python3 -m shorts preparar --estado _estado/estado.json
       - name: Sacar ideas del directo pedido
-        timeout-minutes: 120
+        timeout-minutes: 200
         env:
           SUPER_IA_URL: ${{ secrets.SUPER_IA_URL }}
           SUPER_IA_KEY: ${{ secrets.SUPER_IA_KEY }}

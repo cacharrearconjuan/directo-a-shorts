@@ -574,6 +574,19 @@ def mensajes_nuevos(offset):
 
 # --- Ideas --------------------------------------------------------------------------------
 
+MINUTO = 60                                         # a partir de aquí, una reclamación de Content ID bloquea el Short
+MARGEN_LARGO_H = 2                                  # los de más de 1 minuto, con tiempo para ver si YouTube los bloquea
+
+
+def duracion_idea(i):
+    trozos = i.get("trozos") or ([[i["inicio"], i["fin"]]] if "inicio" in i and "fin" in i else [])
+    return sum(b - a for a, b in trozos)
+
+
+def es_de_mas_de_un_minuto(i):
+    return duracion_idea(i) > MINUTO
+
+
 def crear_ideas(momentos, maximo=7):
     ideas = []
     for i, m in enumerate(momentos[:maximo], 1):
@@ -587,13 +600,16 @@ def crear_ideas(momentos, maximo=7):
         for k in ("tiktok_gancho", "tiktok_comentario"):   # (el juez del canal principal los da en la misma llamada)
             if (m.get("juez") or {}).get(k):
                 idea[k] = m["juez"][k]
-        if m.get("floja"):
-            idea["floja"] = True
+        for k in ("floja", "relleno"):
+            if m.get(k):
+                idea[k] = True
+        if (m.get("juez") or {}).get("tiene_final") is False:
+            idea["sin_final"] = True
         ideas.append(idea)
     return ideas
 
 
-def mensaje_ideas(vod_id, titulo_vod, ideas, v=None):
+def mensaje_ideas(vod_id, titulo_vod, ideas, v=None, resumen=""):
     lineas = [f"🎬 Ideas de Shorts — {titulo_vod}", ""]
     for i in ideas:
         dur = sum(b - a for a, b in i["trozos"])
@@ -602,11 +618,17 @@ def mensaje_ideas(vod_id, titulo_vod, ideas, v=None):
         extra = f" · racha de {len(i['trozos'])} intentos" if len(i["trozos"]) > 1 else ""
         lineas.append(f"{i['n']}. {i['titulo']}{marca}")
         lineas.append(f"   {hms(i['inicio'])} · {dur:.0f} s{extra} · {enlace(vod_id, i['inicio'], v)}")
+        if es_de_mas_de_un_minuto(i):
+            lineas.append(f"   ⚠️ {dur:.0f} s: si suena música con derechos, YouTube puede bloquearlo")
         if i.get("nota_juez") is not None and i.get("que_pasa"):
-            lineas.append(f"   ⭐ {i['nota_juez']}/10{' (floja)' if i.get('floja') else ''} · {i['que_pasa'][:200]}")
+            marca = " (relleno)" if i.get("relleno") else " (floja)" if i.get("floja") else ""
+            marca += " (no se ve el final)" if i.get("sin_final") else ""
+            lineas.append(f"   ⭐ {i['nota_juez']}/10{marca} · {i['que_pasa'][:200]}")
         elif i.get("vista") and not re.search(r"\b(?:let's|the user)\b", i["vista"], re.I):
             lineas.append(f"   👁 {i['vista'][:220]}")
         lineas.append("")
+    if resumen:
+        lineas += [resumen, ""]
     lineas.append("Contesta aquí, por ejemplo: /subir 1 hoy 19:00, 3 sábado 19:00 · /no 2 motivo · /ayuda")
     return "\n".join(lineas)
 
@@ -1085,6 +1107,16 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                                           f"(a menos de 1 hora). No subo la {n}: elige otra hora, o escribe "
                                           f"/subir {n} {cuando_txt} igual")
                     continue
+                if es_de_mas_de_un_minuto(i):       # (ni con «igual»: hace falta tiempo para ver si la bloquean)
+                    minima = (ahora or est.ahora()) + timedelta(hours=MARGEN_LARGO_H)
+                    if not cuando or est.fecha(cuando) < minima:
+                        desde = minima + timedelta(minutes=14)      # (lo siguiente en punto de 5 min, con algo de aire)
+                        desde -= timedelta(minutes=desde.minute % 5, seconds=desde.second, microseconds=desde.microsecond)
+                        respuestas.append(f"⚠️ La {n} dura {duracion_idea(i):.0f} s. Si pasa de 1 minuto, tiene que salir "
+                                          f"dentro de {MARGEN_LARGO_H} horas como poco, para ver antes si YouTube la "
+                                          f"bloquea por la música. Por ejemplo: /subir {n} "
+                                          f"{desde.astimezone(MADRID):%d/%m %H:%M}")
+                        continue
                 i.update(estado="en_cola", publicar_en=cuando)
                 for k in ("fallos", "reintentar_en", "error", "frenada_por", "espera_publicacion", "esperaba", "limitada_desde"):
                     i.pop(k, None)
@@ -1154,7 +1186,8 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                 respuestas.append(f"✅ La {n} queda marcada como revisada: si el filtro avisa, no la frena.")
                 continue
             caducada = (i.get("publicar_en") and est.fecha(i["publicar_en"])
-                        <= (ahora or est.ahora()) + timedelta(minutes=20))
+                        <= (ahora or est.ahora()) + (timedelta(hours=MARGEN_LARGO_H) if es_de_mas_de_un_minuto(i)
+                                                     else timedelta(minutes=20)))
             # Por qué se paró: /forzar solo salta el filtro de desnudos, y solo si fue él. Una idea parada por el
             # título nunca pasó el filtro: aunque luego se cambie el título, /forzar no la da por revisada
             # (auditoría del 20-dic). Las ideas de antes, sin «frenada_por»: solo si el filtro dejó su aviso
@@ -1178,7 +1211,9 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                 i.pop("frenada_por", None)
                 for k in ("publicar_en", "fallos", "reintentar_en", "error"):
                     i.pop(k, None)
-                respuestas.append(f"✅ La {n} queda revisada, pero su hora ya pasó. Pídela otra vez con /subir {n} "
+                respuestas.append(f"✅ La {n} queda revisada, pero su hora ya pasó"
+                                  + (" o está demasiado cerca (dura más de 1 minuto)" if es_de_mas_de_un_minuto(i) else "")
+                                  + f". Pídela otra vez con /subir {n} "
                                   f"y la hora nueva.")
             elif "publicar_en" in i:                # ya pedida con /subir («ya» guarda None: ahora mismo)
                 i.update(estado="en_cola", revisado_a_mano=True)

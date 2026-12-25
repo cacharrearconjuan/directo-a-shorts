@@ -478,6 +478,7 @@ def listar_subidas(acceso, n=20):
                     "privacidad": st.get("privacyStatus"), "publicar_en": publicar_en,
                     "estreno": emision == "upcoming",
                     "duracion": dur, "segundos": segundos, "bloqueo": bloqueo,
+                    "estado_subida": st.get("uploadStatus"), "rechazo": st.get("rejectionReason"), "region": bool(rr),
                     "directo": es_directo(v, segundos),
                     "emision": (v.get("snippet") or {}).get("liveBroadcastContent", "none"),
                     "publicado": (v.get("snippet") or {}).get("publishedAt")})

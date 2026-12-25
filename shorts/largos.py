@@ -1549,6 +1549,18 @@ def _hora_pasada(idea):
                 and f and f <= est.ahora() + timedelta(minutes=10))
 
 
+MOTIVO_MARGEN = ("dura más de 1 minuto y ya no queda tiempo para ver si YouTube la bloquea antes de que salga. Pídela otra "
+                 "vez con /subir {n} y una hora dentro de 2 horas o más.")
+
+
+def _sin_margen(idea):
+    """¿Un Short de más de 1 minuto que saldría antes de que la revisión de cada hora (_avisar_bloqueos) pueda verlo?
+    Al pedirlo se exigen 2 horas; aquí, tras esperar en la cola, que quede al menos 1."""
+    f = est.fecha(idea.get("publicar_en"))
+    return (ordenes.es_de_mas_de_un_minuto(idea) and not idea.get("subiendo_desde")
+            and (not f or f < est.ahora() + timedelta(minutes=60)))
+
+
 def _devolver(idea, motivo, marca=" 🔧"):
     """La idea vuelve a la lista sin subirse (no es un fallo) y se dice por qué."""
     idea["estado"] = "propuesta"

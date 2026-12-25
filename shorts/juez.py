@@ -12,8 +12,8 @@ Flash-Lite), nunca otro, y el código pone los topes:
 - «flojo»: como mucho un 6; sin final: como mucho un 5;
 - canal principal sin gancho en los primeros segundos: 2 puntos menos;
 - sin imagen: como mucho un 6 en los directos (nunca pasa a ciegas) y un 7 en el canal principal.
-Solo le llegan a Juan los que pasan el listón (7), hasta 5; si no pasa ninguno, los 2 mejores, marcados
-como flojos. Plan revisado con Gemini el 19-dic.
+Le llegan a Juan los que pasan el listón (7), hasta 5; si faltan, los mejores de los que no llegan, marcados
+como flojos o, al final, como relleno (Juan quiere 5 para elegir). Plan revisado con Gemini el 19 y el 25-dic.
 """
 import re
 
@@ -24,7 +24,8 @@ CRITERIOS = {
         "Canal «Directo con Juan»: Shorts de sus directos de GTA 6 (modo historia), en castellano de España.\n"
         "Juan SÍ elige algo concreto que se recuerda y se entiende sin haber visto el directo, con principio y "
         "final: infiltrarse en una misión, un personaje que la lía, un choque o un tortazo espectacular, una "
-        "huida en un vehículo raro, algo absurdo o con gracia.\n"
+        "huida en un vehículo raro o con historia (se ve de quién huye, qué se complica y cómo acaba), algo absurdo "
+        "o con gracia, aunque sea una conversación.\n"
         "Juan DESCARTA siempre: conducir de un sitio a otro (aunque sea deprisa, de noche o con la poli detrás), "
         "las persecuciones o tiroteos cualquiera sin nada especial, los clips que se cortan antes del desenlace y "
         "los que no se entienden sin el resto del directo. Una muerte o un «HAS FALLADO» solo vale si se ve qué "
@@ -81,9 +82,9 @@ ANCLAS = {
 
 SISTEMA = (
     "Eres el editor jefe de los Shorts de Juan. Te paso varios clips candidatos sacados {que}. Compáralos "
-    "entre sí y decide cuáles merecen proponérselos. Sé exigente: Juan prefiere 3 buenos a 5 de relleno, y "
-    "hasta ahora descartaba casi todo lo que se le proponía. La mayoría de los candidatos son «flojo» o "
-    "«descartar»; marca «subir» solo los que de verdad destacan.\n"
+    "entre sí y decide cuáles merecen proponérselos. Juan quiere 5 para elegir: ordénalos de mejor a peor y di "
+    "con sinceridad cuáles son flojos. No regales notas: marca «subir» solo los que de verdad destacan, «flojo» "
+    "los que se entienden pero son del montón y «descartar» los que no valdrían ni de relleno.\n"
     "{criterios}\n"
     "Así decide Juan:\n{anclas}\n"
     "{gustos}"
@@ -123,8 +124,9 @@ EXTRA = {
         "«¿En qué versión tienes tu PS5 ahora?»).\n",
         "\"termina_en\": \"\", \"tiktok_gancho\": \"...\", \"tiktok_comentario\": \"...\", "),
     "directo": (
-        "- «alargar_fin_s»: 8 o 15 solo si el clip es bueno (nota 7 o más) pero se corta antes del desenlace "
-        "(lo último que se ve aún es la acción a medias); si no, 0.\n",
+        "- «alargar_fin_s»: 8, 15, 30, 45 o 60 si el clip se corta antes del desenlace (lo último que se ve aún es la "
+        "acción a medias), lo que creas que falta para verlo; si no, 0. «Después del corte» te dice lo que viene "
+        "justo después: eso NO sale en el clip, así que no cuenta para «tiene_final».\n",
         "\"alargar_fin_s\": 0, "),
 }
 
@@ -159,6 +161,13 @@ def ficha(k, c):
         lineas.append("Se dice: " + _corto(c["dicho"]))
     if c.get("voz"):
         lineas.append("Se oye (Juan y el juego, transcrito): " + _corto(c["voz"], 500, 320, 160))
+    if c.get("cortado_por"):
+        lineas.append("El final lo ha cortado el programa porque " + (
+            "se abre el menú de pausa" if c["cortado_por"] == "menu" else
+            "desaparece el minimapa (cinemática o pantalla de carga)") + ": puede faltar el desenlace")
+    if c.get("desenlace") in ("no_se_resuelve", "cinematica"):
+        lineas.append("Se ha mirado lo que sigue: " + ("no se resuelve en el minuto siguiente"
+                      if c["desenlace"] == "no_se_resuelve" else "el desenlace cae ya en una cinemática o un menú"))
     if c.get("despues"):
         lineas.append("Después del corte (por si se corta a medias): " + _corto(c["despues"], 300, 300, 0))
     lineas.append("Título propuesto: " + str(c.get("titulo") or "")[:95])
@@ -245,12 +254,12 @@ def leer(out, ids):
 
 
 def _segundos_mas(v):
-    """0, 8 o 15 (lo más cercano a lo que pida el modelo; nada raro)."""
+    """0, 8, 15, 30, 45 o 60 (lo más cercano a lo que pida el modelo; nada raro)."""
     try:
         s = float(v) if not isinstance(v, bool) else 0.0
     except (TypeError, ValueError):
         return 0
-    return 0 if s < 4 else 8 if s < 11.5 else 15
+    return min((8, 15, 30, 45, 60), key=lambda x: abs(x - s)) if s >= 4 else 0
 
 
 def nota_final(v, canal, con_imagen):
@@ -400,13 +409,13 @@ def _titulo_vale(t):
     return 12 <= len(t) <= 90 and not idioma.es_ingles(t) and not seleccion.palabras_prohibidas(t)
 
 
-def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2, minimo=0):
+def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2, minimo=0, suelos=(4, 1)):
     """(elegidos, resto, son_flojas): por la nota del juez, solo los que llegan al listón, sin pisarse y,
     si se pide, con `max_fallos` como mucho que acaben en muerte o fallo. Si no llega ninguno, los
     `flojas` mejores (con nota 4 o más), marcados con «floja». Con `minimo`, se completa hasta ese número con
     los mejores de los que no llegan (primero los de 4 o más; si faltan, cualquiera que el juez no tirara),
-    también marcados con «floja»: Juan quiere al menos 5 para elegir (20-dic). Los que no se juzgaron no
-    entran."""
+    también marcados con «floja»: Juan quiere al menos 5 para elegir (20-dic). `suelos`: las notas mínimas de cada
+    vuelta de relleno (los directos, solo de 4 en adelante: luego va `rellenar`). Los que no se juzgaron no entran."""
     juzgados = sorted((c for c in candidatos if c.get("juez_nota") is not None),
                       key=lambda c: (-c["juez_nota"], -(c.get("puntos") or c.get("nota") or 0)))
 
@@ -424,7 +433,7 @@ def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2
         elegidos.append(c)
     buenos = len(elegidos)
     objetivo = max(minimo, flojas if not elegidos else 0)
-    for suelo in (4, 1):                            # (0 = descartado, repetido o relleno: nunca)
+    for suelo in suelos:                            # (0 = descartado, repetido o relleno: nunca)
         for c in juzgados:
             if len(elegidos) >= objetivo:
                 break
@@ -439,6 +448,31 @@ def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2
     son_flojas = not buenos and bool(elegidos)
     resto = [c for c in candidatos if all(c is not e for e in elegidos)]
     return sorted(elegidos, key=lambda c: c["inicio"]), resto, son_flojas
+
+
+def rellenar(elegidos, juzgados, minimo, poca_accion, separacion=0, max_fallos=None):
+    """El último recurso para llegar a `minimo` ideas de un directo: los que se han quedado fuera solo por tener poca
+    acción (de 3 a `poca_accion`), si el juez les da al menos un 3 y no los descarta, marcados con «relleno». Nunca spoilers,
+    cinemáticas, contenido sexual, repetidos ni lo que no se entiende solo."""
+    def vale(c):
+        v = c.get("juez") or {}
+        return (all(c is not e for e in elegidos) and (v.get("nota") or 0) >= 3 and c.get("tipo") != "racha"
+                and v.get("decision") != "descartar"
+                and c.get("accion") is not None and c["accion"] < poca_accion
+                and v.get("se_entiende_solo") is not False and not v.get("repetido_de")
+                and not any(c.get(k) for k in ("spoiler", "cinematica", "sexual")))
+    elegidos = list(elegidos)
+    for c in sorted((c for c in juzgados if vale(c)), key=lambda c: (-c["juez"]["nota"], -(c.get("puntos") or 0))):
+        if len(elegidos) >= minimo:
+            break
+        if any(c["fin"] + separacion > e["inicio"] and e["fin"] + separacion > c["inicio"] for e in elegidos):
+            continue
+        if max_fallos is not None and c.get("fallo") is not None and \
+                sum(e.get("fallo") is not None or e.get("tipo") == "racha" for e in elegidos) >= max_fallos:
+            continue
+        c["relleno"], c["juez_nota"] = True, min(4, c["juez"]["nota"])
+        elegidos.append(c)
+    return sorted(elegidos, key=lambda c: c["inicio"])
 
 
 def gancho(frases, ini, fin, empieza_en, dmin, max_recorte=10.0, margen=0.35, palabras=None):

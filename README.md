@@ -25,7 +25,7 @@ YouTube sin un `/subir` de Juan.** Si super-ia no responde, usa Groq u OpenRoute
 4. **Monta** cada Short en vertical 1080×1920:
    - el juego entero en el centro, con fondo difuminado;
    - el título arriba y los subtítulos del juego en grande debajo;
-   - menos de 1 minuto (59 s como mucho).
+   - de 30 a 59 s; hasta 120 s solo si hace falta para que se vea cómo acaba.
 5. **Filtra** desnudos con NudeNet, dos veces por segundo, sobre la imagen del juego entera y en
    tres cuadrados para ver a las personas con más detalle. Descarta el Short con una detección
    clara o repetida en dos fotogramas; un aviso flojo y suelto se apunta en el registro y se
@@ -42,11 +42,13 @@ YouTube sin un `/subir` de Juan.** Si super-ia no responde, usa Groq u OpenRoute
 - **Solo partida, nada de cinemáticas sueltas ni spoilers.** Rockstar retira los vídeos sueltos de
   cinemáticas y los que destripan la historia, y Capcom pide no trocear sus juegos ni hacer
   spoilers. En GTA 6 se mira segundo a segundo: el Short se ajusta a la partida seguida (se ve el
-  minimapa; se toleran cortes de 2 s) y, si no quedan 25 s seguidos, se descarta. Un segundo sin
+  minimapa; se toleran cortes de 5 s) y, si no quedan 25 s seguidos, se descarta. Un segundo sin
   datos cuenta como cinemática. El perfil del juego sale de la categoría de Twitch o, si no casa,
   del título del directo.
-- **Menos de 1 minuto**: YouTube bloquea los Shorts de más de 1 minuto con cualquier reclamación de
-  Content ID (la radio del GTA, por ejemplo).
+- **Más de 1 minuto, solo con cuidado**: YouTube bloquea los Shorts de más de 1 minuto con cualquier reclamación
+  de Content ID (la radio del GTA, por ejemplo). El contexto y las rachas nunca pasan de 59 s; si un clip los pasa
+  para que se vea el final, el mensaje lo avisa y `/subir` exige 2 horas de margen, para que la revisión de cada
+  hora lo vea bloqueado antes de que salga.
 - **Nada de desnudos ni contenido sexual**, por el filtro y por lo que se le pide a la IA.
 - **Antes de subir, comprueba que el token es del canal Directo con Juan.** Si no lo es, no sube.
 
@@ -135,9 +137,14 @@ El flujo lleva además un `schedule` cada 30 min de respaldo.
 - `ideas_por_directo` (5): cuántas ideas se proponen de cada directo como mucho.
 - `ideas_minimas` (5): cuántas ideas llegan como poco, de un directo o de un vídeo del canal principal. Si
   no llegan tantas al listón del juez, se completa con las mejores de las que no llegan (nunca las que el
-  juez descarta), marcadas como flojas.
-- `duracion` (30-59 s en los directos), `separacion` (150 s entre ideas) y `hueco_partida` (2 s de
-  corte tolerado en la partida).
+  juez descarta), marcadas como flojas y, en los directos, al final con las de poca acción (relleno).
+- `duracion` (en los directos: `min` 30, `preferida` 59 y `max` 120 s, que solo se usa para llegar al desenlace),
+  `separacion` (150 s entre ideas) y `hueco_partida` (5 s de corte tolerado en la partida).
+- `vision.max_revisiones` (20): cuántos momentos de un directo se miran en la primera ronda, con al menos 2 por cada
+  media hora; `segundas_rondas` y `por_ronda`: cuántos más si no salen 5.
+- `desenlace`: cada cuántos segundos y hasta dónde se busca cómo acaba la acción. `tramos_vacios`: a partir de cuántos
+  minutos de partida se vuelve a preguntar por un tramo sin propuestas, y a qué modelos. `voz`: el ritmo y los topes de
+  audio de Whisper (plan gratis de Groq).
 - `juez`: el listón y cuántos candidatos se miran (ver «El juez»).
 - `principal.titulo_s` (5): en los Shorts del canal principal, el título se ve solo los primeros segundos (0 =
   todo el clip). `principal.recorte_lateral` (0,08): se quita un 8 % de cada lado de la pantalla en los
@@ -277,7 +284,8 @@ casi todo: 4 de 25 ideas en los directos y 13 de 47 en el canal principal. Ahora
 1. **Proponer** (como antes, pero con nota sincera): la IA de texto propone de más (hasta 3 por tramo de 15 min
    en los directos; en el canal principal, hasta 4 por trozo de 8 min o n+2 si el vídeo es corto). El volumen,
    el movimiento y las muertes ya casi no pesan.
-2. **Mirar y juzgar**: los 12 mejores de un directo (10 de un vídeo largo) se miran con visión (9 fotogramas: el
+2. **Mirar y juzgar**: hasta 20 de un directo (los 2 mejores de cada media hora y luego los de
+   más puntos) y 10 de un vídeo largo se miran con visión (9 fotogramas: el
    principio, el medio y tres en los últimos 12 s; en los vídeos largos, sin repetir la misma pantalla quieta) y
    con lo que se dice. Después, el juez (`shorts/juez.py`) los compara todos en una sola llamada, con los modelos
    de su lista en `config.json` y en ese orden (Gemini Flash con la clave propia; luego Groq, freellm y, como
@@ -288,7 +296,11 @@ casi todo: 4 de 25 ideas en los directos y 13 de 47 en el canal principal. Ahora
    Si el clip arranca con muletillas, se recorta hasta la frase buena.
 
 Solo llegan las que pasan el listón (7), hasta 5, con su nota y lo que pasa (⭐); en los directos, como mucho 2
-que acaben en muerte o fallo. Si no pasa ninguna, llegan las 2 menos flojas, marcadas. Se ajusta en
+que acaben en muerte o fallo. Si un clip que valdría se corta antes del desenlace, se miran los 60 s siguientes y se
+alarga hasta donde se resuelve (sin entrar en una cinemática). Si en un directo no salen 5: se miran los que faltaban,
+se vuelve a preguntar una vez por los tramos con partida y sin propuestas, entran las flojas (de 4 a 6) y, al final, las
+de poca acción (relleno), siempre marcadas. Nunca se rellena con spoilers, cinemáticas, repetidos o lo que no se entiende
+solo: si no llegan a 5, el mensaje dice por qué. Se ajusta en
 `config.json` › `juez`. Para probarlo con vídeos concretos del canal principal: «Run workflow › lote» con
 `vod=ids:VeoHzFHckiA,mIJNxNlFCCU` (solo vídeos públicos).
 
