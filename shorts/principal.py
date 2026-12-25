@@ -335,7 +335,7 @@ def _pedido_directo(conf, e, pedido):
     procesar_vod = ""
     v = est.entrada(e, vod)
     pedido_en = est.fecha(v.get("pedido_en")) if v.get("estado") == "pedido" else None
-    if pedido_en and est.ahora() - pedido_en < timedelta(minutes=170):   # (como _pedidos_colgados: luego se libera)
+    if pedido_en and est.ahora() - pedido_en < timedelta(minutes=250):   # (como _pedidos_colgados: luego se libera)
         ordenes.mandar(f"⏳ Ya estoy con «{vod['titulo']}»: te mando las ideas en cuanto acabe.")
         return ""
     for k in ("momentos", "reserva", "siguiente", "error"):   # las ideas de antes se quedan
@@ -673,6 +673,14 @@ def _subidas_youtube(n=20, e=None):
 def _avisar_bloqueos(e, subidas):
     """Avisa una vez por vídeo si YouTube lo ha rechazado o restringido (p. ej. Content ID)."""
     vistos = e.setdefault("avisos_yt", [])
+    # Qué dice la API de los Shorts de más de 1 minuto (con una reclamación de Content ID, YouTube los bloquea): sin
+    # ids ni títulos, para saber en qué campo se ve un bloqueo de verdad
+    largos_ = collections.Counter(
+        (x.get("estado_subida") or "-", x.get("rechazo") or "-", "sí" if x.get("region") else "no")
+        for x in subidas if 60 < (x.get("segundos") or 0) <= 180 and not x.get("directo"))
+    for (subida, rechazo, region), k in sorted(largos_.items(), key=str):
+        print(f"[bloqueos] {k} Shorts de más de 60 s: uploadStatus={subida} rejectionReason={rechazo} "
+              f"regionRestriction={region}")
     for x in subidas:
         marca = discreto.huella_aviso(f"yt|{x['id']}")   # (el estado es público, y el vídeo puede estar programado)
         if x["bloqueo"] and marca not in vistos:
@@ -715,7 +723,7 @@ def clave_cache_directo(ruta_estado, vod_id):
     return ""
 
 
-def _pedidos_colgados(e, minutos=170, minutos_largo=200, tope_h=48):
+def _pedidos_colgados(e, minutos=250, minutos_largo=200, tope_h=48):
     """Un /directo cuyo trabajo murió o GitHub canceló se quedaría «pedido» para siempre: se libera y se avisa. Los
     vídeos largos van de uno en uno (cola «shorts-largo»): el tiempo cuenta desde que acabó el último, y con margen
     para los que tiene delante. Con `tope_h` horas se libera en cualquier caso."""
@@ -1040,6 +1048,10 @@ def _montar_vod(conf, ruta_estado, trabajo, vod_id, registro=print, ajustar=None
                                    f"vez con /subir {idea['n']} y la hora nueva.", marca="")
             est.guardar(e, ruta_estado)
             continue
+        if largos._sin_margen(idea):
+            largos._devolver(idea, largos.MOTIVO_MARGEN.format(n=idea["n"]), marca="")
+            est.guardar(e, ruta_estado)
+            continue
         if seleccion.palabras_prohibidas(idea["titulo"]):      # antes de bajar nada
             idea["estado"], idea["frenada_por"] = "frenada", "titulo"
             ordenes.mandar(f"⚠️ La {idea['n']} lleva «{seleccion.palabras_prohibidas(idea['titulo'])}» en el título "
@@ -1243,8 +1255,11 @@ def _fotogramas(conf, vod, v):
                                capture_output=True, text=True, timeout=300, env=red.entorno_minimo())
             if p.returncode or not os.path.exists(mp3):
                 return ""
-            frases = largos.transcribir(mp3, carpeta, lambda *_: None, comprobar_voz=False, limite=time.time() + 180)
+            frases = largos.transcribir(mp3, carpeta, lambda *_: None, comprobar_voz=False, limite=time.time() + 45)
             return " ".join(t for t0, t1, t in frases if t1 > a - base and t0 < b - base)
+        except largos.CupoWhisper:                  # sin cupo de Groq: no se pide más, se sigue sin voz
+            oir.sin_cupo = True
+            return ""
         except Exception:  # sin Whisper, el juez juzga como antes
             return ""
         finally:
@@ -1323,10 +1338,13 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
             conf_sel = dict(conf, personajes={**(conf.get("personajes") or {}), **(e.get("personajes") or {})})
             if modo_ideas:
                 conf_sel["shorts_por_directo"] = conf.get("ideas_por_directo", 7)
+                # (nunca menos de 2 por cada media hora del directo: seleccion.a_revisar)
+                bloques = int(max(0, analisis["duracion"] - 1) // seleccion.BLOQUE_S) + 1
                 conf_sel["vision"] = dict(conf.get("vision") or {}, max_revisiones=max(
-                    (conf.get("vision") or {}).get("max_revisiones", 6), conf.get("ideas_por_directo", 7) + 5))
+                    (conf.get("vision") or {}).get("max_revisiones", 20), conf.get("ideas_por_directo", 7) + 5, 2 * bloques))
+            ctx = {}
             elegidos, reserva, informe = seleccion.elegir_momentos(
-                vod, analisis, perfil, etiqueta, conf_sel, {}, registro, cobertura=0.01 if ultimo_intento else None,
+                vod, analisis, perfil, etiqueta, conf_sel, ctx, registro, cobertura=0.01 if ultimo_intento else None,
                 fotograma=fotograma, gustos=ordenes.texto_gustos(e))
         except ia.FalloIA as ex:
             if v["intentos"] >= conf.get("max_intentos", 8):
@@ -1338,7 +1356,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
             guardar()
             registro(f"[procesar] sin IA ({ex}); se reintenta más tarde")
             return v
-        v["momentos"], v["reserva"] = elegidos, reserva
+        v["momentos"], v["reserva"], v["resumen"] = elegidos, reserva, ctx.get("resumen")
         with open(os.path.join(trabajo, "salida", "informe.json"), "w", encoding="utf-8") as f:
             json.dump({"elegidos": elegidos, "reserva": reserva, "descartes": informe}, f, ensure_ascii=False, indent=1)
         est.marcar(v, "elegido")
@@ -1348,7 +1366,8 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         guardar()
         registro("[procesar] la IA no vio ningún momento que valga la pena")
         if modo == "ronda" and informe is not None:        # (una vez: solo cuando se acaban de elegir)
-            ordenes.mandar(texto_sin_momentos(vod, informe))
+            ordenes.mandar("\n\n".join(x for x in (texto_sin_momentos(vod, informe),
+                                                   seleccion.texto_resumen(v.get("resumen"))) if x))
         return v
 
     if modo_ideas:
@@ -1374,7 +1393,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
             ordenes.mandar(f"🤷 En «{vod['titulo']}» no encuentro momentos nuevos que no te haya propuesto ya.")
             guardar()
             return v
-        ordenes.mandar(ordenes.mensaje_ideas(vod_id, vod["titulo"], nuevas, v))
+        ordenes.mandar(ordenes.mensaje_ideas(vod_id, vod["titulo"], nuevas, v, seleccion.texto_resumen(v.get("resumen"))))
         try:
             urls = fuente.urls(conf, vod, v, registro=registro)
         except Exception as ex:                     # las ideas ya han llegado: van sin vídeos de muestra

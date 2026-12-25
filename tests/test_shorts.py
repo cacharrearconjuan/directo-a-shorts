@@ -3,7 +3,9 @@ imágenes sintéticas; y el flujo completo de «procesar» con el análisis y el
 
     python3 -m unittest discover -s tests -t .
 """
+import contextlib
 import copy
+import io
 import json
 import os
 import re
@@ -18,7 +20,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from shorts import estado as est  # noqa: E402
-from shorts import ia, montaje, perfiles, principal, red, seleccion, twitch, youtube  # noqa: E402
+from shorts import ia, montaje, ordenes, perfiles, principal, red, seleccion, twitch, youtube  # noqa: E402
 
 DATOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos")
 
@@ -282,7 +284,9 @@ class TestSeleccion(unittest.TestCase):
         self.assertEqual(seleccion.tramo_de_partida(linea, 150, 200), (150, 192))       # corta antes del menú
         self.assertEqual(seleccion.tramo_de_partida(linea, 90, 120), (100, 125))        # empieza en la partida
         self.assertIsNone(seleccion.tramo_de_partida(linea, 260, 300))                  # solo cinemática
-        self.assertIsNone(seleccion.tramo_de_partida("1" * 20 + "000" + "1" * 20, 5, 40))  # hueco de 3 s no
+        self.assertEqual(seleccion.tramo_de_partida("1" * 20 + "0" * 5 + "1" * 20, 5, 40), (5, 40))   # hasta 5 s vale
+        self.assertIsNone(seleccion.tramo_de_partida("1" * 20 + "0" * 6 + "1" * 20, 5, 40))  # hueco de 6 s no
+        self.assertIsNone(seleccion.tramo_de_partida("1" * 20 + "m" + "1" * 20, 5, 40))      # el menú, nunca
         a = analisis_falso()
         a["linea_hud"] = linea + "1" * 300
         m = momento(90, 120)
@@ -2046,7 +2050,8 @@ class TestJuez(unittest.TestCase):
         self.assertNotIn('"nota": 7', s)
         self.assertNotIn('"se_entiende_solo": true,', s)
         self.assertIn("true|false", s)
-        self.assertIn("La mayoría de los candidatos", s)
+        self.assertIn("Juan quiere 5 para elegir", s)
+        self.assertNotIn("prefiere 3 buenos", s)
 
     def test_leer(self):
         from shorts import juez
@@ -3133,8 +3138,8 @@ class TestCerosCortesAMedias(unittest.TestCase):
         c = {"inicio": 100.0, "fin": 150.0, "titulo": "Huida en avioneta", "vista": "vuela bajo", "puntos": 50,
              "juez": {"nota": 8, "decision": "subir", "relleno": False, "se_entiende_solo": True, "tiene_final": False,
                       "gancho_inicio": True, "repetido_de": None, "alargar_fin_s": 8}, "juez_nota": 5}
-        otro = {"inicio": 300.0, "fin": 340.0, "juez": {"nota": 6, "alargar_fin_s": 8, "tiene_final": False},
-                "juez_nota": 5}
+        otro = {"inicio": 300.0, "fin": 340.0, "juez": {"nota": 4, "alargar_fin_s": 8, "tiene_final": False},
+                "juez_nota": 4}
         mirados, juzgados = [], []
 
         def mirar(m, *a_, **k):
@@ -5307,7 +5312,7 @@ class TestColaYEntorno(BaseOculto):
         e = {"vods": {"yt:A": {"estado": "pedido", "pedido_en": hace(minutes=190), "titulo": "A"},
                       "yt:B": {"estado": "pedido", "pedido_en": hace(minutes=350), "titulo": "B"},
                       "yt:C": {"estado": "ideas", "actualizado": hace(minutes=100), "titulo": "C"},
-                      "1234567": {"estado": "pedido", "pedido_en": hace(minutes=175), "titulo": "D"}}}
+                      "1234567": {"estado": "pedido", "pedido_en": hace(minutes=255), "titulo": "D"}}}
         principal._pedidos_colgados(e)
         self.assertEqual({k: v["estado"] for k, v in e["vods"].items()},
                          {"yt:A": "pedido", "yt:B": "pedido", "yt:C": "ideas", "1234567": "error"})
@@ -6341,7 +6346,7 @@ class TestAjustesMenores(unittest.TestCase):
             pasos = sum(p.get("timeout-minutes", 0) for p in job["steps"])
             if pasos:
                 self.assertGreaterEqual(job["timeout-minutes"], pasos + 10, nombre)
-        self.assertLess(wf["jobs"]["directo"]["timeout-minutes"], 170)          # (principal._pedidos_colgados)
+        self.assertLess(wf["jobs"]["directo"]["timeout-minutes"], 250)          # (principal._pedidos_colgados)
         from shorts import largos                                               # (las esperas dejan sitio al resto)
         paso = next(p for p in wf["jobs"]["largo"]["steps"] if "shorts largo " in str(p.get("run")))
         self.assertGreaterEqual(paso["timeout-minutes"] - largos.ESPERAS_HASTA_MIN, 75)
@@ -6431,12 +6436,329 @@ class TestAjustesMenores(unittest.TestCase):
                 mock.patch.object(principal.ordenes, "buscar_directo", lambda p, c: (vod, "")), \
                 mock.patch.object(principal.ordenes, "mandar", lambda m, **k: mandados.append(m) or True), \
                 mock.patch.object(principal, "lanzar_directo", lambda v, **k: lanzados.append(v) or True):
-            for hace, n in ((0, 1), (10, 1), (200, 2)):         # (nuevo; en marcha; colgado hace horas: otra vez)
+            for hace, n in ((0, 1), (10, 1), (200, 1), (260, 2)):         # (nuevo; en marcha; colgado hace horas: otra vez)
                 if e["vods"]:
                     e["vods"][vod["id"]]["pedido_en"] = est.iso(est.ahora() - timedelta(minutes=hace))
                 principal._pedido_directo({"twitch": "x"}, e, "1")
                 self.assertEqual(len(lanzados), n)
         self.assertIn("Ya estoy con", mandados[1])
+
+
+class TestCincoIdeasYDesenlaces(unittest.TestCase):
+    """Reparto por zonas, segunda ronda hasta 5 ideas y acción completa (25-dic)."""
+
+    CONF5 = dict(CONF, shorts_por_directo=5, ideas_minimas=5, separacion=150, hueco_partida=5,
+                 duracion={"min": 30, "preferida": 59, "max": 120, "contexto_s": 15, "fin_extra_s": 12},
+                 vision={"accion_minima": 5, "accion_juez": 3, "max_revisiones": 20}, juez={"umbral": 7})
+
+    def setUp(self):
+        seleccion.AUDIO.clear()
+        self.addCleanup(seleccion.AUDIO.clear)
+
+    def analisis(self, duracion=16200, linea=None):
+        a = analisis_falso(duracion)
+        a["misiones"], a["subtitulos"] = [], []
+        for v in a["ventanas"]:
+            v.update(hud=1.0, menu=False, acc=2.0)
+        a["linea_hud"] = linea or "1" * duracion
+        return a
+
+    @staticmethod
+    def candidatos(tiempos, puntos=None):
+        return [momento(float(t), t + 40.0, f"Un momento cualquiera número {k}", puntos=(puntos or {}).get(t, 50))
+                for k, t in enumerate(tiempos)]
+
+    @staticmethod
+    def veredicto(nota, **k):
+        return dict({"nota": nota, "decision": "subir" if nota >= 7 else "flojo", "relleno": False, "se_entiende_solo": True,
+                     "tiene_final": True, "gancho_inicio": True, "repetido_de": None, "alargar_fin_s": 0, "titulo": "",
+                     "que_pasa": "pasa algo", "motivo": ""}, **k)
+
+    def elegir(self, cs, notas, acciones=None, mas=None, conf=None, a=None, max_accion=7):
+        """revisar_y_elegir con visión y juez de mentira: `notas` y `acciones` por segundo de inicio."""
+        from shorts import juez
+        mirados, ctx, registro = [], {}, []
+
+        def mirar(c, *a_, **k):
+            mirados.append(c["inicio"])
+            c["vista"], c["accion"] = "se ve algo", (acciones or {}).get(c["inicio"], max_accion)
+            return True
+
+        def juzgar(conf_, canal, lote, ctx_, registro=print, que="", gustos=""):
+            for c in lote:
+                v = notas.get(c["inicio"], 5)
+                c["juez"] = v if isinstance(v, dict) else self.veredicto(v, decision="descartar" if v == 0 else (
+                    "subir" if v >= 7 else "flojo"))
+                c["juez_nota"] = juez.nota_final(c["juez"], "directo", True)
+            return bool(lote)
+        with mock.patch.object(seleccion, "mirar_clip", mirar), mock.patch.object(juez, "juzgar", juzgar), \
+                mock.patch.object(seleccion, "poner_titulo", lambda *a_, **k: None):
+            elegidos, resto = seleccion.revisar_y_elegir(cs, a or self.analisis(), conf or self.CONF5, ctx, lambda t: None,
+                                                         registro.append, mas=mas)
+        return elegidos, mirados, ctx["resumen"], registro
+
+    def test_1_dos_mirados_por_cada_media_hora(self):
+        tiempos = [600, 1200, 2000, 2700] + [3700 + 400 * k for k in range(13)]       # 17, la primera hora con un 5
+        cs = self.candidatos(tiempos, {t: 90 for t in tiempos[4:]})
+        for c in cs[:4]:
+            c["puntos"] = 50
+        conf = dict(self.CONF5, vision=dict(self.CONF5["vision"], max_revisiones=14, segundas_rondas=0))
+        _, mirados, resumen, registro = self.elegir(cs, {}, conf=conf)
+        self.assertEqual(len(mirados), 14)
+        for bloque in range(5):
+            hay = sum(t // 1800 == bloque for t in tiempos)
+            self.assertGreaterEqual(sum(t // 1800 == bloque for t in mirados), min(2, hay), bloque)
+        self.assertEqual((resumen["vistos"], resumen["total"], resumen["hora1_vistos"]), (14, 17, 4))
+        self.assertTrue(any(x.startswith("[bloque] 0:00:00: propuestos 2 · mirados 2") for x in registro), registro)
+
+    def test_2_segunda_ronda_hasta_cinco(self):
+        primeros = [4000, 5000, 6000, 7600, 8600, 9600]
+        nuevos = [600, 1500, 2500, 11000, 12000]
+        cs = self.candidatos(primeros + nuevos, {t: 90 for t in primeros})
+        notas = {**dict(zip(primeros, (8, 0, 5, 5, 8, 0))), 600: 8, 1500: 3, 2500: 7, 11000: 4, 12000: 4}
+        conf = dict(self.CONF5, vision=dict(self.CONF5["vision"], max_revisiones=0))
+        with mock.patch.object(seleccion, "a_revisar", lambda c, *_: [x for x in c if x["inicio"] in primeros]):
+            elegidos, mirados, resumen, _ = self.elegir(cs, notas, conf=conf)
+        self.assertEqual(sorted(mirados), sorted(primeros + nuevos))
+        self.assertEqual(mirados[6:9], [600, 1500, 2500])               # primero, las zonas sin ninguna idea
+        self.assertEqual(len(elegidos), 5)
+        self.assertTrue({4000, 8600, 600, 2500} <= {c["inicio"] for c in elegidos})
+        self.assertEqual(sum(bool(c.get("floja")) for c in elegidos), 1)
+        self.assertNotIn("faltan", resumen)
+
+    def test_3_sin_cinco_se_mandan_los_que_hay_y_se_explica(self):
+        cs = self.candidatos([600, 3000, 6000, 9000], {600: 80})
+        elegidos, _, resumen, _ = self.elegir(cs, {600: 8, 3000: 5, 6000: 0, 9000: 0}, acciones={9000: 1})
+        self.assertEqual([c["inicio"] for c in elegidos], [600, 3000])
+        self.assertEqual((resumen["faltan"]["hay"], resumen["faltan"]["sin_accion"], resumen["faltan"]["descartados"]), (2, 1, 1))
+        texto = seleccion.texto_resumen(resumen)
+        self.assertIn("Revisados 4 de 4 momentos · 1.ª hora: 2 mirados, 2 elegidos", texto)
+        self.assertIn("Hay 2 y no 5", texto)
+        msg = ordenes.mensaje_ideas("1", "Directo", ordenes.crear_ideas(elegidos), {}, texto)
+        self.assertIn("Hay 2 y no 5", msg)
+
+    def test_4_nunca_se_rellena_con_lo_prohibido(self):
+        tiempos = [600, 1500, 2500, 4000, 6000, 8000, 10000]
+        cs = self.candidatos(tiempos)
+        cs[0]["spoiler"] = cs[1]["cinematica"] = cs[2]["sexual"] = True
+        flojos = {t: self.veredicto(4, tiene_final=False) for t in tiempos}
+        flojos[4000]["repetido_de"], flojos[6000]["se_entiende_solo"] = 1, False
+        flojos[10000]["nota"] = 3
+        elegidos, _, resumen, _ = self.elegir(cs[3:], flojos, acciones={t: 4 for t in tiempos})
+        self.assertEqual([c["inicio"] for c in elegidos], [8000, 10000])
+        self.assertTrue(elegidos[1]["relleno"])
+        self.assertEqual(resumen["faltan"]["hay"], 2)
+        # (validar ya los tira antes; si alguno llegara al juez, el relleno tampoco lo coge)
+        from shorts import juez
+        for c in cs[:3]:
+            c.update(accion=4, juez=self.veredicto(4), juez_nota=4)
+        self.assertEqual(juez.rellenar([], cs[:3], 5, 5), [])
+        self.assertTrue(all(seleccion.validar(dict(c), self.analisis(), GTA, self.CONF5) for c in cs[:3]))
+
+    def test_5_accion_de_95_s_entera(self):
+        m = momento(1000, 1095)
+        conf = dict(self.CONF5, duracion=dict(self.CONF5["duracion"], fin_extra_s=0))
+        self.assertIsNone(seleccion.validar(m, self.analisis(), GTA, conf))
+        self.assertEqual((m["inicio"], m["fin"], m["pedida"]), (1000.0, 1095.0, 95.0))
+
+    def test_6_el_contexto_no_pasa_de_59(self):
+        for largo in (35, 45, 47):
+            m = momento(1000, 1000 + largo)
+            self.assertIsNone(seleccion.validar(m, self.analisis(), GTA, self.CONF5))
+            self.assertLessEqual(m["fin"] - m["inicio"], 59)
+            self.assertLessEqual(m["inicio"], 1000)
+            self.assertGreaterEqual(m["fin"], 1000 + largo)
+
+    def _desenlace(self, a, respuesta, ve_final=True, nota=6):
+        from shorts import juez, vision
+        c = momento(1000.0, 1050.0, "Una huida que no acaba nunca", puntos=60, vista="huye", accion=7, trozos=[[1000.0, 1050.0]])
+        c["juez"] = self.veredicto(nota, tiene_final=False, decision="flojo")
+        c["juez_nota"] = juez.nota_final(c["juez"], "directo", True)
+        pedidos, preguntas = [], []
+
+        def mirar(fotos, conf, registro, caidos, pregunta="", **k):
+            preguntas.append((len(fotos), pregunta))
+            return {"descripcion": "", "accion": 5, "bruto": respuesta}
+
+        def juzgar(conf_, canal, lote, ctx, registro=print, que="", gustos=""):
+            for x in lote:
+                x["juez"] = dict(x["juez"], tiene_final=ve_final)
+                x["juez_nota"] = juez.nota_final(x["juez"], "directo", True)
+            return True
+        with mock.patch.object(vision, "mirar", mirar), mock.patch.object(juez, "juzgar", juzgar), \
+                mock.patch.object(seleccion, "mirar_clip", lambda *a_, **k: True):
+            seleccion._buscar_finales([c], a, self.CONF5, {}, lambda t: pedidos.append(t) or b"x", lambda *_: None)
+        return c, pedidos, preguntas
+
+    def test_7_nota_6_sin_final_busca_el_desenlace(self):
+        c, pedidos, preguntas = self._desenlace(self.analisis(), {"se_resuelve": True, "segundo": 25})
+        self.assertEqual(pedidos, [1050.0 + 5 * k for k in range(1, 12)] + [1109.5])
+        self.assertEqual(preguntas[0][0], 12)
+        self.assertEqual((c["inicio"], c["fin"], c["desenlace"], c["juez_nota"]), (1000.0, 1077.0, "resuelto", 6))
+        c, _, _ = self._desenlace(self.analisis(), {"se_resuelve": True, "segundo": 25}, ve_final=False)
+        self.assertEqual((c["fin"], c["desenlace"]), (1050.0, "sin_mejora"))   # si no mejora, como estaba
+        c, _, _ = self._desenlace(self.analisis(), {"se_resuelve": False, "segundo": 0})
+        self.assertEqual((c["fin"], c["desenlace"]), (1050.0, "no_se_resuelve"))
+        _, pedidos, _ = self._desenlace(self.analisis(), {"se_resuelve": True, "segundo": 25}, nota=4)
+        self.assertEqual(pedidos, [])                                   # con un 4 no merece la pena
+
+    def test_8_desenlace_en_cinematica_para_antes_y_queda_marcado(self):
+        from shorts import juez
+        linea = "1" * 1070 + "0" * 200 + "1" * 15000
+        c, pedidos, _ = self._desenlace(self.analisis(linea=linea), {"se_resuelve": False, "segundo": 0}, ve_final=False)
+        self.assertTrue(pedidos and max(pedidos) < 1070)                # ni un fotograma de la cinemática
+        self.assertLessEqual(c["fin"], 1070)
+        self.assertEqual(c["desenlace"], "cinematica")
+        self.assertIn("cinemática", juez.ficha(1, c))
+        msg = ordenes.mensaje_ideas("1", "Directo", ordenes.crear_ideas([c]), {})
+        self.assertIn("no se ve el final", msg)
+        # Aunque la IA diga que se resuelve ya dentro de la cinemática, no se entra
+        c, _, _ = self._desenlace(self.analisis(linea=linea), {"se_resuelve": True, "segundo": 40})
+        self.assertLessEqual(c["fin"], 1070)
+
+    def test_9_racha_como_mucho_59_s(self):
+        a = self.analisis()
+        fallos = [2000.0, 2070.0, 2140.0, 2210.0]
+        r = seleccion.racha(fallos, dict(a, fallos=fallos), dict(self.CONF5, racha={"trozo_s": 25}))
+        if r is None:
+            self.fail("no hay racha")
+        self.assertLessEqual(sum(y - x for x, y in r["trozos"]), 59)
+
+    def _tramos(self, linea, respuestas, fallos=()):
+        from shorts import juez
+        llamadas, registro = [], []
+
+        def pedir(conf, sistema, texto, ctx, validar=None, orden=None, max_tokens=None, solo_orden=False):
+            llamadas.append((orden, solo_orden, texto))
+            ctx.setdefault("usados", []).append("a" if not orden else orden[0])
+            return respuestas[min(len(llamadas), len(respuestas)) - 1]
+        conf = dict(self.CONF5, ia={"proveedores": []}, tramos_vacios={"minutos_partida": 3, "proveedores": ["a", "b", "c"]})
+        a = dict(self.analisis(900, linea), fallos=list(fallos))
+        provs = [{"nombre": "a", "modelo": "m1"}, {"nombre": "b", "modelo": "m1"}, {"nombre": "c", "modelo": "m2"}]
+        with mock.patch.object(ia, "pedir", pedir), mock.patch.object(ia, "proveedores", lambda c: provs), \
+                mock.patch.object(juez, "juzgar", lambda *a_, **k: False):
+            elegidos, _, _ = seleccion.elegir_momentos({"titulo": "D", "id": "1"}, a, GTA, "GTA 6", conf, {}, registro.append)
+        return elegidos, llamadas, registro
+
+    def test_10_tramo_vacio_con_partida_se_repite_una_vez_con_otro_modelo(self):
+        _, llamadas, registro = self._tramos("1" * 900, [{"momentos": [], "motivo": "TEXTO PRIVADO"}])
+        self.assertEqual(len(llamadas), 2)
+        self.assertEqual(llamadas[1][:2], (["c"], True))                # ni el mismo proveedor ni el mismo modelo
+        self.assertIn("aunque le pongas un 3", llamadas[1][2])
+        self.assertTrue(any("con motivo" in x and "partida 15" in x for x in registro), registro)
+        self.assertFalse(any("TEXTO PRIVADO" in x for x in registro))
+
+    def test_11_tramo_solo_de_cinematica_no_se_repite(self):
+        for linea in ("0" * 900, "m" * 900, "1" * 120 + "0" * 780):
+            _, llamadas, _ = self._tramos(linea, [{"momentos": [], "motivo": "cinemática"}])
+            self.assertEqual(len(llamadas), 1)
+
+    def test_12_groq_429_sigue_sin_voz(self):
+        cs = self.candidatos([600, 3000, 6000])
+        pedidos = []
+
+        def oir(a, b):
+            pedidos.append(a)
+            oir.sin_cupo = True                                         # (lo pone principal al recibir CupoWhisper)
+            return ""
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": "g"}), mock.patch.object(seleccion.time, "sleep") as dormir:
+            self.assertEqual(seleccion.oir_candidatos(cs, oir, self.CONF5, lambda *_: None), 0)
+            self.assertEqual(pedidos, [600])                            # tras el 429, no se insiste
+            self.assertEqual(seleccion.oir_candidatos(cs, oir, self.CONF5, lambda *_: None), 0)
+        self.assertEqual(pedidos, [600])
+        dormir.assert_not_called()
+        elegidos, _, _, _ = self.elegir(cs, {600: 8, 3000: 8, 6000: 8})
+        self.assertEqual(len(elegidos), 3)
+
+    def test_429_de_whisper_marca_sin_cupo(self):
+        with mock.patch.object(principal.hls, "cargar") as cargar, mock.patch.object(principal.fuente, "urls", lambda *a: {
+                "video": "v", "audio": "a"}), mock.patch.object(principal.subprocess, "run") as run, \
+                mock.patch.object(principal.os.path, "exists", lambda p: True), \
+                mock.patch.object(principal.largos, "transcribir", side_effect=principal.largos.CupoWhisper("x", {}, 60)):
+            cargar.return_value.escribir.return_value = 0
+            run.return_value.returncode = 0
+            foto = principal._fotogramas({}, {}, {})
+            self.assertEqual(foto.oir(0, 30), "")
+        self.assertTrue(foto.oir.sin_cupo)
+
+    def test_voz_tope_por_hora_y_separacion(self):
+        esperas = []
+        with mock.patch.object(seleccion.time, "sleep", esperas.append):
+            conf = dict(self.CONF5, voz={"max_segundos_hora": 9999})    # (nunca más de 1.800 s, diga lo que diga)
+            dichos = [seleccion._escuchar(lambda a, b: "hola", 0, 600, conf) for _ in range(4)]
+        self.assertEqual(dichos, ["hola", "hola", "hola", None])
+        self.assertEqual(len(esperas), 2)
+        self.assertTrue(all(6 < x <= 6.5 for x in esperas))
+
+    def test_fallo_sin_proponer_entra_por_codigo(self):
+        elegidos, _, registro = self._tramos("1" * 900, [{"momentos": [], "motivo": "nada"}], fallos=[500.0])
+        self.assertEqual([(c["inicio"], c["fin"], c["fallo"]) for c in elegidos][0][1:], (504.0, 500.0))
+        self.assertLessEqual(elegidos[0]["inicio"], 460.0)
+        self.assertTrue(any("puesto por código" in x for x in registro))
+
+    def test_el_final_cortado_se_cuenta_al_juez(self):
+        from shorts import juez
+        linea = "1" * 1050 + "0" * 200 + "1" * 15000
+        m = momento(1000, 1060)
+        self.assertIsNone(seleccion.validar(m, self.analisis(linea=linea), GTA, self.CONF5))
+        self.assertEqual((m["fin"], m["cortado_por"], m["recorte"]), (1050, "hud", "hud"))
+        self.assertIn("puede faltar el desenlace", juez.ficha(1, m))
+        self.assertIn("a los 0 s empieza una cinemática", seleccion.despues_del_corte(self.analisis(linea=linea), 1050))
+        self.assertEqual(seleccion._primer_corte(1000, 1060, self.analisis(linea="1" * 1010 + "0" * 5 + "1" * 200), 5), 1060)
+        self.assertEqual(seleccion._primer_corte(1012, 1060, self.analisis(linea="1" * 1005 + "0" * 10 + "1" * 200), 5), 1012)
+
+    def test_mas_de_un_minuto_aviso_y_dos_horas(self):
+        ahora = datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc)
+        idea = {"n": 1, "inicio": 100.0, "fin": 195.0, "trozos": [[100.0, 195.0]], "titulo": "Una huida larga que acaba bien",
+                "estado": "propuesta"}
+        self.assertIn("⚠️ 95 s: si suena música con derechos, YouTube puede bloquearlo",
+                      ordenes.mensaje_ideas("1", "D", [idea], {}))
+        self.assertNotIn("música con derechos", ordenes.mensaje_ideas("1", "D", [dict(idea, fin=159.0, trozos=[[100.0, 159.0]])], {}))
+        with mock.patch.object(est, "ahora", lambda: ahora):
+            for horas, sin in ((None, True), (0.5, True), (1.5, False), (3, False)):
+                i = dict(idea, publicar_en=est.iso(ahora + timedelta(hours=horas)) if horas else None)
+                self.assertEqual(principal.largos._sin_margen(i), sin, horas)
+                self.assertFalse(principal.largos._sin_margen(dict(i, fin=159.0, trozos=[[100.0, 159.0]])))
+
+    def test_bloqueos_en_el_registro_sin_ids(self):
+        subidas = [{"id": "SECRETO", "titulo": "Título oculto", "privacidad": "private", "segundos": 95, "bloqueo": "",
+                    "estado_subida": "processed", "rechazo": None, "region": True, "directo": False},
+                   {"id": "x", "titulo": "corto", "privacidad": "public", "segundos": 50, "bloqueo": ""}]
+        with contextlib.redirect_stdout(io.StringIO()) as s, mock.patch.object(ordenes, "mandar", lambda *a, **k: True):
+            principal._avisar_bloqueos({}, subidas)
+        self.assertIn("[bloqueos] 1 Shorts de más de 60 s: uploadStatus=processed rejectionReason=- "
+                      "regionRestriction=sí", s.getvalue())
+        self.assertNotIn("SECRETO", s.getvalue())
+        self.assertNotIn("oculto", s.getvalue())
+
+    def test_subir_mas_de_un_minuto_exige_dos_horas(self):
+        ahora = datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc)
+
+        def pedir(fin, texto):
+            i = {"n": 1, "inicio": 100.0, "fin": fin, "trozos": [[100.0, fin]], "titulo": "Una huida larga que acaba bien",
+                 "estado": "propuesta"}
+            e = {"ideas_vod": "123", "vods": {"123": {"id": "123", "titulo": "D", "estado": "ideas", "ideas": [i]}}}
+            with mock.patch.object(est, "ahora", lambda: ahora):
+                resp = ordenes.atender(e, [texto], ahora)
+            return i["estado"], str(resp)
+        self.assertEqual(pedir(159.0, "/subir 1 hoy 14:00")[0], "en_cola")
+        for texto in ("/subir 1 hoy 14:00", "/subir 1 hoy 14:00 igual", "/subir 1 ya"):
+            estado, resp = pedir(195.0, texto)
+            self.assertEqual(estado, "propuesta", texto)
+            self.assertIn("dentro de 2 horas", resp)
+            self.assertIn("/subir 1 25/12 15:10", resp)
+        self.assertEqual(pedir(195.0, "/subir 1 hoy 15:30")[0], "en_cola")
+
+    def test_config_y_topes(self):
+        d = json.loads(_leer_repo("config.json"))
+        self.assertEqual(d["duracion"], {"min": 30, "preferida": 59, "max": 120, "contexto_s": 15, "fin_extra_s": 12})
+        self.assertEqual((d["hueco_partida"], d["vision"]["max_revisiones"]), (5, 20))
+        nombres = {p["nombre"] for p in d["ia"]["proveedores"]}
+        self.assertLessEqual(set(d["tramos_vacios"]["proveedores"]), nombres)
+
+    def test_segundos_mas(self):
+        from shorts import juez
+        self.assertEqual([juez._segundos_mas(x) for x in (0, 3, 8, 14, 28, 44, 90)], [0, 0, 8, 15, 30, 45, 60])
 
 
 if __name__ == "__main__":

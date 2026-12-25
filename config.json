@@ -8,7 +8,8 @@
   "ideas_minimas": 5,
   "duracion": {
     "min": 30,
-    "max": 59,
+    "preferida": 59,
+    "max": 120,
     "contexto_s": 15,
     "fin_extra_s": 12
   },
@@ -24,7 +25,7 @@
     "partida_min": 0.6
   },
   "hud_minimo": 0.9,
-  "hueco_partida": 2,
+  "hueco_partida": 5,
   "tramo_minutos": 15,
   "max_caracteres_tramo": 12000,
   "cobertura_ia_minima": 0.8,
@@ -196,12 +197,37 @@
       }
     ]
   },
+  "voz": {
+    "separacion_s": 6.5,
+    "max_segundos": 1400,
+    "max_segundos_hora": 1700
+  },
+  "desenlace": {
+    "paso_s": 5,
+    "ventana_s": 60,
+    "maximo": 6
+  },
+  "tramos_vacios": {
+    "minutos_partida": 3,
+    "proveedores": [
+      "gemini-helium",
+      "gemini",
+      "gemini-36",
+      "gemini-lite",
+      "gemini-lite-31",
+      "freellm",
+      "groq-directo"
+    ]
+  },
   "vision": {
     "excluir_autores": [
       "google"
     ],
     "accion_minima": 5,
-    "max_revisiones": 12,
+    "accion_juez": 3,
+    "max_revisiones": 20,
+    "segundas_rondas": 2,
+    "por_ronda": 10,
     "modelos_zai": [
       "glm-4.6v-flash"
     ],
@@ -250,7 +276,6 @@
     ],
     "umbral": 7,
     "revisar_principal": 10,
-    "revisar_directo": 12,
     "max_fallos_directo": 2,
     "tokens_entrada": 4800,
     "tokens_respuesta": 2500,
