@@ -44,11 +44,11 @@
  "ideas_vod": "ytd-HMvT2WQTh3E",
  "ideas_vod_principal": "yt:e2QwCWMDXDg",
  "latido": {
-  "cron": "2026-12-25T21:11:15Z",
+  "cron": "2026-12-25T21:50:54Z",
   "pausa_youtube_modificada": "2026-12-25T19:29:43Z",
   "principal": "2026-12-25T21:31:12Z",
   "rendimiento": "2026-12-20T15:31:15Z",
-  "youtube": "2026-12-25T21:11:17Z",
+  "youtube": "2026-12-25T21:50:56Z",
   "youtube_bajada": "2026-12-25T19:29:43Z"
  },
  "principal": {
@@ -115,7 +115,7 @@
   }
  },
  "telegram": {
-  "offset": 166282941
+  "offset": 166282946
  },
  "version": 1,
  "vods": {
@@ -2471,7 +2471,7 @@
     },
     {
      "accion": 3,
-     "estado": "propuesta",
+     "estado": "en_cola",
      "filtro": "filtro de desnudos: ok (158 fotogramas)",
      "fin": 1179.0,
      "floja": true,
@@ -2479,6 +2479,7 @@
      "inicio": 1100.0,
      "n": 5,
      "nota_juez": 6,
+     "publicar_en": "2026-12-27T18:00:00Z",
      "que_pasa": "Llegan a un aparcamiento subterráneo, dejan el coche negro, le piden a Lucía que lo queme para no dejar huellas ni ADN y se suben a una furgoneta rumbo a Bayside.",
      "tipo": "accion",
      "titulo": "Quemamos el coche para borrar huellas 🔥",
@@ -2492,7 +2493,7 @@
     },
     {
      "accion": 3,
-     "estado": "propuesta",
+     "estado": "en_cola",
      "filtro": "filtro de desnudos: ok (210 fotogramas)",
      "fin": 12912.0,
      "floja": true,
@@ -2500,10 +2501,11 @@
      "inicio": 12807.0,
      "n": 6,
      "nota_juez": 5,
+     "publicar_en": "2026-12-26T18:00:00Z",
      "que_pasa": "Roban el descapotable de DWNPLY en un aparcamiento entre pullas sobre un gorila, los descubren al momento y arrancan perseguidos.",
      "sin_final": true,
      "tipo": "accion",
-     "titulo": "Robo este descapotable y nos calan en el parking 🏎️",
+     "titulo": "Robo el descapotable de DWNPLY y me pillan al momento 🏎️",
      "trozos": [
       [
        12807.0,
@@ -2984,6 +2986,15 @@
      13121
     ]
    ]
+  },
+  "ytd-LbjSdg4ZdQk": {
+   "actualizado": "2026-12-25T21:51:01Z",
+   "creado": "2026-12-08T10:33:30Z",
+   "estado": "pedido",
+   "intentos": 0,
+   "pedido_en": "2026-12-25T21:51:01Z",
+   "segundos": 8027,
+   "titulo": "GTA 6 Modo Historia #14 | CAPITULO 3 | PS5"
   },
   "ytd-RC7-XlRIX98": {
    "actualizado": "2026-12-19T18:59:51Z",
