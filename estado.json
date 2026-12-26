@@ -2998,9 +2998,10 @@
    ]
   },
   "ytd-LbjSdg4ZdQk": {
-   "actualizado": "2026-12-26T18:13:32Z",
+   "actualizado": "2026-12-26T19:50:52Z",
    "creado": "2026-12-08T10:33:30Z",
-   "estado": "pedido",
+   "error": "el trabajo de /directo no terminó",
+   "estado": "error",
    "ideas": [
     {
      "accion": 3,
@@ -3118,7 +3119,6 @@
     }
    ],
    "intentos": 0,
-   "pedido_en": "2026-12-26T15:31:13Z",
    "resumen": {
     "faltan": {
      "descartados": 12,
