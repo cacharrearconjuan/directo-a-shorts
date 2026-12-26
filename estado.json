@@ -23,7 +23,9 @@
    "Huyo de la poli con la caja fuerte en GTA 6 🚗",
    "Escapo en moto de agua bajo la noche mientras me persiguen 🚤",
    "Quemamos el coche para borrar huellas 🔥",
-   "Robo el descapotable de DWNPLY y me pillan al momento 🏎️"
+   "Robo el descapotable de DWNPLY y me pillan al momento 🏎️",
+   "Tiroteo en plena calle y huida en coche 🚗",
+   "Me estampo contra unos contenedores y vuelco el coche 💥"
   ]
  },
  "gustos_principal": {
@@ -51,11 +53,11 @@
  "ideas_vod_principal": "yt:e2QwCWMDXDg",
  "latido": {
   "cron": "2026-12-26T21:41:11Z",
-  "pausa_youtube_modificada": "2026-12-26T20:02:45Z",
+  "pausa_youtube_modificada": "2026-12-26T21:57:01Z",
   "principal": "2026-12-26T21:41:11Z",
   "rendimiento": "2026-12-20T15:31:15Z",
   "youtube": "2026-12-26T21:50:53Z",
-  "youtube_bajada": "2026-12-26T20:02:45Z"
+  "youtube_bajada": "2026-12-26T21:57:01Z"
  },
  "principal": {
   "desde": "2026-12-18T23:41:01Z",
@@ -3119,7 +3121,7 @@
     },
     {
      "accion": 8,
-     "estado": "en_cola",
+     "estado": "programada",
      "filtro": "filtro de desnudos: ok (128 fotogramas)",
      "fin": 761.0,
      "floja": true,
@@ -3129,6 +3131,7 @@
      "nota_juez": 5,
      "publicar_en": "2026-12-28T18:00:00Z",
      "que_pasa": "Tiroteo nocturno a pie en plena calle seguido de una fuga rápida en coche.",
+     "se_ve": "En un callejón nocturno, un personaje con camiseta naranja y una bolsa al hombro camina y se encuentra con otro hombre armado. Posteriormente, el protagonista huye hacia una calle donde hay varios coches aparcados y finalmente se sube a uno de ellos para conducir.",
      "tipo": "accion",
      "titulo": "Tiroteo en plena calle y huida en coche 🚗",
      "trozos": [
@@ -3137,11 +3140,12 @@
        761.0
       ]
      ],
-     "vista": "Un personaje con camiseta naranja dispara y se enfrenta a otros en la calle de noche, y después huye en un coche."
+     "vista": "Un personaje con camiseta naranja dispara y se enfrenta a otros en la calle de noche, y después huye en un coche.",
+     "youtube": "G-TZw104ymY"
     },
     {
      "accion": 8,
-     "estado": "en_cola",
+     "estado": "programada",
      "filtro": "filtro de desnudos: ok (68 fotogramas)",
      "fin": 1040.0,
      "gancho": "¡Menuda hostia me pego!",
@@ -3150,6 +3154,7 @@
      "nota_juez": 7,
      "publicar_en": "2026-12-29T18:00:00Z",
      "que_pasa": "Un deportivo derrapa de noche por una zona industrial hasta que choca y queda volcado.",
+     "se_ve": "En un aparcamiento exterior e interior nocturno, un personaje sube a un coche rosa con alerón y luces azules en los bajos. El vehículo circula marcha atrás y choca contra elementos del entorno volcándose de lado.",
      "tipo": "accion",
      "titulo": "Me estampo contra unos contenedores y vuelco el coche 💥",
      "trozos": [
@@ -3158,7 +3163,8 @@
        1040.0
       ]
      ],
-     "vista": "Un coche deportivo con luces de neón circula por una zona industrial nocturna hasta que vuelca y queda inmovilizado."
+     "vista": "Un coche deportivo con luces de neón circula por una zona industrial nocturna hasta que vuelca y queda inmovilizado.",
+     "youtube": "KfTHRtagXFw"
     }
    ],
    "intentos": 0,
