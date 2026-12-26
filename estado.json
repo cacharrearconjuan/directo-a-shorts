@@ -50,11 +50,11 @@
  "ideas_vod": "ytd-LbjSdg4ZdQk",
  "ideas_vod_principal": "yt:e2QwCWMDXDg",
  "latido": {
-  "cron": "2026-12-26T15:31:10Z",
+  "cron": "2026-12-26T16:01:20Z",
   "pausa_youtube_modificada": "2026-12-26T15:46:23Z",
   "principal": "2026-12-26T15:40:54Z",
   "rendimiento": "2026-12-20T15:31:15Z",
-  "youtube": "2026-12-26T15:01:22Z",
+  "youtube": "2026-12-26T16:01:22Z",
   "youtube_bajada": "2026-12-26T15:46:23Z"
  },
  "principal": {
@@ -121,7 +121,7 @@
   }
  },
  "telegram": {
-  "offset": 166282953
+  "offset": 166282954
  },
  "version": 1,
  "vods": {
@@ -3774,6 +3774,15 @@
      10607
     ]
    ]
+  },
+  "ytd-UXBo_DvZZlA": {
+   "actualizado": "2026-12-26T16:01:25Z",
+   "creado": "2026-12-07T09:58:21Z",
+   "estado": "pedido",
+   "intentos": 0,
+   "pedido_en": "2026-12-26T16:01:25Z",
+   "segundos": 9066,
+   "titulo": "GTA 6 Modo Historia #13 | CAPITULO 3 | PS5"
   }
  }
 }
