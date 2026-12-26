@@ -17,7 +17,9 @@
    "Me estampo en moto y salgo disparado 💀",
    "Pete me la lía: escapo y entrego cocaína a ras de mar ✈️",
    "Huyo de la poli con la caja fuerte en GTA 6 🚗",
-   "Escapo en moto de agua bajo la noche mientras me persiguen 🚤"
+   "Escapo en moto de agua bajo la noche mientras me persiguen 🚤",
+   "Quemamos el coche para borrar huellas 🔥",
+   "Robo el descapotable de DWNPLY y me pillan al momento 🏎️"
   ]
  },
  "gustos_principal": {
@@ -45,16 +47,11 @@
  "ideas_vod_principal": "yt:e2QwCWMDXDg",
  "latido": {
   "cron": "2026-12-26T02:11:04Z",
-  "pausa_youtube_avisada": true,
-  "pausa_youtube_desde": "2026-12-25T21:52:34Z",
-  "pausa_youtube_hasta": "2026-12-26T02:03:03Z",
-  "pausa_youtube_modificada": "2026-12-25T23:03:03Z",
-  "pausa_youtube_ultimo": "2026-12-25T23:03:03Z",
-  "pausa_youtube_veces": 2,
+  "pausa_youtube_modificada": "2026-12-26T02:17:29Z",
   "principal": "2026-12-26T02:11:04Z",
   "rendimiento": "2026-12-20T15:31:15Z",
   "youtube": "2026-12-26T01:50:53Z",
-  "youtube_bajada": "2026-12-25T19:29:43Z"
+  "youtube_bajada": "2026-12-26T02:17:29Z"
  },
  "principal": {
   "desde": "2026-12-18T23:41:01Z",
@@ -2476,20 +2473,17 @@
     },
     {
      "accion": 3,
-     "error": "YouTube limita la conexión",
-     "esperaba": true,
-     "estado": "en_cola",
+     "estado": "programada",
      "filtro": "filtro de desnudos: ok (158 fotogramas)",
      "fin": 1179.0,
      "floja": true,
      "gancho": "Momento clave de la misión en el aparcamiento.",
      "inicio": 1100.0,
-     "limitada_desde": "2026-12-25T21:52:34Z",
      "n": 5,
      "nota_juez": 6,
      "publicar_en": "2026-12-27T18:00:00Z",
      "que_pasa": "Llegan a un aparcamiento subterráneo, dejan el coche negro, le piden a Lucía que lo queme para no dejar huellas ni ADN y se suben a una furgoneta rumbo a Bayside.",
-     "reintentar_en": "2026-12-26T02:03:03Z",
+     "se_ve": "En un videojuego, una chica y un hombre corren a un aparcamiento subterráneo con coches. Allí sacan a un conductor de su coche, prenden fuego al vehículo y escapan subiéndose a una furgoneta.",
      "tipo": "accion",
      "titulo": "Quemamos el coche para borrar huellas 🔥",
      "trozos": [
@@ -2498,24 +2492,22 @@
        1179.0
       ]
      ],
-     "vista": "Una mujer se baja de un coche negro en un aparcamiento subterráneo y habla con otras personas junto a una furgoneta."
+     "vista": "Una mujer se baja de un coche negro en un aparcamiento subterráneo y habla con otras personas junto a una furgoneta.",
+     "youtube": "8VMt38EoJuA"
     },
     {
      "accion": 3,
-     "error": "YouTube limita la conexión",
-     "esperaba": true,
-     "estado": "en_cola",
+     "estado": "programada",
      "filtro": "filtro de desnudos: ok (210 fotogramas)",
      "fin": 12912.0,
      "floja": true,
      "gancho": "¡Menudo planazo de robar coches!",
      "inicio": 12807.0,
-     "limitada_desde": "2026-12-25T21:52:34Z",
      "n": 6,
      "nota_juez": 5,
      "publicar_en": "2026-12-26T18:00:00Z",
      "que_pasa": "Roban el descapotable de DWNPLY en un aparcamiento entre pullas sobre un gorila, los descubren al momento y arrancan perseguidos.",
-     "reintentar_en": "2026-12-26T02:03:03Z",
+     "se_ve": "Dos personajes masculinos se encuentran en un aparcamiento subterráneo junto a varios coches y posteriormente se suben a un deportivo descapotable de color rosa. A continuación, conducen el vehículo por las calles de una ciudad con tráfico y edificios.",
      "sin_final": true,
      "tipo": "accion",
      "titulo": "Robo el descapotable de DWNPLY y me pillan al momento 🏎️",
@@ -2525,7 +2517,8 @@
        12912.0
       ]
      ],
-     "vista": "Dos personas caminan hacia un coche descapotable en un aparcamiento y luego lo conducen por una calle de la ciudad."
+     "vista": "Dos personas caminan hacia un coche descapotable en un aparcamiento y luego lo conducen por una calle de la ciudad.",
+     "youtube": "Fa17RoHSFhs"
     }
    ],
    "intentos": 0,
