@@ -10,7 +10,9 @@
    "«Me han jodido con la entrega de la estatua en GTA 6 😱» — es solo conducción",
    "«Me escapo en taxi amarillo entre el caos de la ciudad 🚓» — es de conducción, y ademas no es un taxis",
    "«Me lanzo a la persecución nocturna por la ciudad 🚗» — Es de conducción",
-   "«Me pierdo en la charla mientras manejo el descapotable verde 🚗» — Es de conducción"
+   "«Me pierdo en la charla mientras manejo el descapotable verde 🚗» — Es de conducción",
+   "«Me hacen un control de sobriedad y se lía 🥴» — no tiene nada que ver el titulo con la imagen",
+   "«Dos formas de palmarla en el barco 💀» — dura muy poco. Y en la imsgen solo muero 1 vez"
   ],
   "si": [
    "Me infiltro en la planta: sigilo y pistola en la nuca",
@@ -50,7 +52,7 @@
   "pausa_youtube_modificada": "2026-12-26T06:05:32Z",
   "principal": "2026-12-26T14:40:55Z",
   "rendimiento": "2026-12-20T15:31:15Z",
-  "youtube": "2026-12-26T14:50:56Z",
+  "youtube": "2026-12-26T15:01:22Z",
   "youtube_bajada": "2026-12-26T06:05:32Z"
  },
  "principal": {
@@ -117,7 +119,7 @@
   }
  },
  "telegram": {
-  "offset": 166282947
+  "offset": 166282950
  },
  "version": 1,
  "vods": {
@@ -3000,11 +3002,12 @@
    "ideas": [
     {
      "accion": 3,
-     "estado": "propuesta",
+     "estado": "descartada",
      "filtro": "filtro de desnudos: ok (118 fotogramas)",
      "fin": 2154.0,
      "gancho": "Cuidado con la poli en el coche",
      "inicio": 2095.0,
+     "motivo": "no tiene nada que ver el titulo con la imagen",
      "n": 1,
      "nota_juez": 9,
      "que_pasa": "Juan es detenido para un test de sobriedad, hace ruidos absurdos y acaba a tiros.",
@@ -3020,12 +3023,13 @@
     },
     {
      "accion": 10,
-     "estado": "propuesta",
+     "estado": "descartada",
      "filtro": "filtro de desnudos: ok (54 fotogramas; ignoro un aviso suelto (buttocks_exposed 0.55 en el segundo 23.5))",
      "fin": 4571.2,
      "floja": true,
      "gancho": "Menuda emboscada en el barco",
      "inicio": 4489.7,
+     "motivo": "dura muy poco. Y en la imsgen solo muero 1 vez",
      "n": 2,
      "nota_juez": 6,
      "que_pasa": "Montaje de dos intentos fallidos seguidos muriendo en un barco.",
