@@ -6626,6 +6626,11 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
         self.assertIn("la 5", previas[0]["motivo"])
         self.assertEqual(previas[1]["motivo"], "co")
         self.assertEqual(principal._ideas_nuevas([idea(1, 1000, 1050, sin_final=True)], [momento(1000.0, 1060.0, final_visto=False)]), [])
+        # Una frenada por el filtro solo tapa su escena (#13: la 6, 44:14-46:14, dejaba fuera el robo de 45:58 a 46:34)
+        robo = momento(2758.0, 2794.0, final_visto=True)
+        self.assertEqual([i["n"] for i in principal._ideas_nuevas([dict(idea(6, 2654, 2774), estado="frenada")], [robo])], [7])
+        self.assertEqual(principal._ideas_nuevas([idea(6, 2654, 2774)], [robo]), [])
+        self.assertEqual(principal._ideas_nuevas([dict(idea(6, 2654, 2774), estado="frenada")], [momento(2700.0, 2780.0, final_visto=True)]), [])
 
     def test_13_barrido_mira_solo_la_partida(self):
         linea = "1" * 400 + "0" * 3 + "1" * 97 + "0" * 200 + "1" * 20 + "m" * 80 + "1" * 200

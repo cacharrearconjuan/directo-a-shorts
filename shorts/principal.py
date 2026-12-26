@@ -1224,9 +1224,11 @@ def texto_sin_momentos(vod, informe):
 
 def _ideas_nuevas(previas, momentos, maximo=7):
     """Las ideas de `momentos` que no pisan una ya propuesta, con los números que siguen. Una propuesta que se cortaba
-    antes del final deja sitio a la misma escena ya con su final (26-dic); lo que Juan descartó o subió no se repite."""
+    antes del final deja sitio a la misma escena ya con su final (26-dic); lo que Juan descartó o subió no se repite.
+    Una frenada por el filtro solo tapa su propia escena: la 6 del #13 dejó fuera un robo de coche por 16 s comunes."""
     def ocupa(i, m):
-        return m["inicio"] < i["fin"] and i["inicio"] < m["fin"]
+        comun = min(i["fin"], m["fin"]) - max(i["inicio"], m["inicio"])
+        return comun > (0.5 * (m["fin"] - m["inicio"]) if i.get("estado") == "frenada" else 0)
 
     def cortada(i):
         return bool(i.get("sin_final")) and i.get("estado") in ("propuesta", "frenada")
