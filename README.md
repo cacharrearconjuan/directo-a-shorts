@@ -135,11 +135,12 @@ El flujo lleva además un `schedule` cada 30 min de respaldo.
 ## Ajustes (`config.json`)
 
 - `ideas_por_directo` (5): cuántas ideas se proponen de cada directo como mucho.
-- `ideas_minimas` (5): cuántas ideas llegan como poco, de un directo o de un vídeo del canal principal. Si
+- `ideas_minimas` (5): a cuántas ideas se intenta llegar, de un directo o de un vídeo del canal principal. Si
   no llegan tantas al listón del juez, se completa con las mejores de las que no llegan (nunca las que el
-  juez descarta), marcadas como flojas y, en los directos, al final con las de poca acción (relleno).
-- `duracion` (en los directos: `min` 30, `preferida` 59 y `max` 120 s, que solo se usa para llegar al desenlace),
-  `separacion` (150 s entre ideas) y `hueco_partida` (5 s de corte tolerado en la partida).
+  juez descarta), marcadas como flojas. En los directos, solo con las que acaban: algunos días serán menos de 5.
+- `duracion` (en los directos: `min` 30, `preferida` 59 y `max` 120 s, que solo se usa para llegar al desenlace;
+  `mirar_max` 180: hasta dónde se mira para elegir el trozo con la acción), `racha.min_s` (35: una racha más corta no
+  se propone), `separacion` (150 s entre ideas) y `hueco_partida` (5 s de corte tolerado en la partida).
 - `vision.max_revisiones` (20): cuántos momentos de un directo se miran en la primera ronda, con al menos 2 por cada
   media hora; `segundas_rondas` y `por_ronda`: cuántos más si no salen 5.
 - `desenlace`: cada cuántos segundos y hasta dónde se busca cómo acaba la acción. `tramos_vacios`: a partir de cuántos
@@ -285,22 +286,26 @@ casi todo: 4 de 25 ideas en los directos y 13 de 47 en el canal principal. Ahora
    en los directos; en el canal principal, hasta 4 por trozo de 8 min o n+2 si el vídeo es corto). El volumen,
    el movimiento y las muertes ya casi no pesan.
 2. **Mirar y juzgar**: hasta 20 de un directo (los 2 mejores de cada media hora y luego los de
-   más puntos) y 10 de un vídeo largo se miran con visión (9 fotogramas: el
+   más puntos) y 10 de un vídeo largo se miran con visión (de 9 a 12 fotogramas: el
    principio, el medio y tres en los últimos 12 s; en los vídeos largos, sin repetir la misma pantalla quieta) y
-   con lo que se dice. Después, el juez (`shorts/juez.py`) los compara todos en una sola llamada, con los modelos
+   con lo que se dice. En los directos, la visión dice también en qué momento arranca la historia y en cuál se ve
+   resuelta; el clip se queda con ese trozo. Si se corta a medias, se miran los 60 s siguientes y se alarga hasta
+   donde se resuelve (sin entrar en una cinemática). Después, el juez (`shorts/juez.py`) los compara todos en una sola llamada, con los modelos
    de su lista en `config.json` y en ese orden (Gemini Flash con la clave propia; luego Groq, freellm y, como
    último recurso, Flash-Lite; nunca otro), con los criterios de cada canal, ejemplos reales de
    lo que Juan sube y descarta, y sus `/no`. Los topes los pone el código: si no se entiende solo, es relleno o
-   está repetido, fuera; «flojo», como mucho un 6; sin final, un 5; en el canal principal, sin gancho en los
+   está repetido, fuera; «flojo», como mucho un 6; sin final, un 5; en los directos, si solo se oye y no se ve, un 4,
+   y si hay final lo dice la imagen y no el juez, que solo lee una frase de lo que se ve; en el canal principal, sin gancho en los
    primeros segundos, 2 puntos menos; sin imagen, como mucho un 6 en los directos y un 7 en el canal principal.
    Si el clip arranca con muletillas, se recorta hasta la frase buena.
 
 Solo llegan las que pasan el listón (7), hasta 5, con su nota y lo que pasa (⭐); en los directos, como mucho 2
-que acaben en muerte o fallo. Si un clip que valdría se corta antes del desenlace, se miran los 60 s siguientes y se
-alarga hasta donde se resuelve (sin entrar en una cinemática). Si en un directo no salen 5: se miran los que faltaban,
-se vuelve a preguntar una vez por los tramos con partida y sin propuestas, entran las flojas (de 4 a 6) y, al final, las
-de poca acción (relleno), siempre marcadas. Nunca se rellena con spoilers, cinemáticas, repetidos o lo que no se entiende
-solo: si no llegan a 5, el mensaje dice por qué. Se ajusta en
+que acaben en muerte o fallo. **Nunca llega un clip que se corta antes del final** (desde el 26-dic): mejor 2 que acaben
+que 5 cortados. Si en un directo no salen 5: se miran los que faltaban, se vuelve a preguntar una vez por los tramos con
+partida y sin propuestas y entran las flojas (5 y 6), marcadas. Una racha solo cuenta los intentos en los que se lee el
+cartel (ELIMINADO o HAS FALLADO). Nunca se rellena con spoilers, cinemáticas, repetidos o lo que no se entiende solo: si no
+llegan a 5, el mensaje dice por qué. Al volver a pedir un directo, la misma escena ya con su final cambia a la propuesta
+que se cortaba. Se ajusta en
 `config.json` › `juez`. Para probarlo con vídeos concretos del canal principal: «Run workflow › lote» con
 `vod=ids:VeoHzFHckiA,mIJNxNlFCCU` (solo vídeos públicos).
 

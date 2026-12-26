@@ -1222,6 +1222,25 @@ def texto_sin_momentos(vod, informe):
     return texto
 
 
+def _ideas_nuevas(previas, momentos, maximo=7):
+    """Las ideas de `momentos` que no pisan una ya propuesta, con los números que siguen. Una propuesta que se cortaba
+    antes del final deja sitio a la misma escena ya con su final (26-dic); lo que Juan descartó o subió no se repite."""
+    def ocupa(i, m):
+        return m["inicio"] < i["fin"] and i["inicio"] < m["fin"]
+
+    def cortada(i):
+        return bool(i.get("sin_final")) and i.get("estado") in ("propuesta", "frenada")
+    nuevos = [m for m in momentos if not any(ocupa(i, m) and not (cortada(i) and seleccion.con_final(m)) for i in previas)]
+    nuevas = ordenes.crear_ideas(nuevos, maximo)
+    base = max((i["n"] for i in previas), default=0)
+    for idea in nuevas:
+        idea["n"] += base
+        for i in previas:
+            if cortada(i) and ocupa(i, idea):
+                i["estado"], i["motivo"] = "descartada", f"la cambia la {idea['n']}, que ya tiene final"
+    return nuevas
+
+
 def _fotogramas(conf, vod, v):
     """Función t -> fotograma del directo (para mirar la imagen antes de poner título). Lleva `foto.oir(a, b)`:
     lo que se oye entre a y b, con Whisper (Groq, gratis), o "" si no se puede."""
@@ -1375,11 +1394,7 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
         # Si ya había ideas de este directo (se pidió otra vez con /directo), se quedan con su número
         # y las nuevas siguen la cuenta (6, 7…), sin repetir momentos ya propuestos.
         previas = v.get("ideas") or []
-        nuevos = [m for m in v["momentos"] if not any(m["inicio"] < i["fin"] and i["inicio"] < m["fin"] for i in previas)]
-        nuevas = ordenes.crear_ideas(nuevos, conf.get("ideas_por_directo", 7))
-        base = max((i["n"] for i in previas), default=0)
-        for idea in nuevas:
-            idea["n"] += base
+        nuevas = _ideas_nuevas(previas, v["momentos"], conf.get("ideas_por_directo", 7))
         v["ideas"] = previas + nuevas
         for idea in nuevas:
             if seleccion.palabras_prohibidas(idea["titulo"]):

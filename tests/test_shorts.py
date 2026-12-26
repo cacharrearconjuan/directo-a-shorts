@@ -2288,7 +2288,7 @@ class TestDirectosConJuez(unittest.TestCase):
             return True
         titulados = []
         with mock.patch.object(juez, "juzgar", juzgar), \
-                mock.patch.object(seleccion, "mirar_clip", lambda c, *a, **k: c.update(vista="se ve algo", cartel=[])), \
+                mock.patch.object(seleccion, "mirar_clip", lambda c, *a, **k: c.update(vista="se ve algo", cartel=[], final_visto=True)), \
                 mock.patch.object(seleccion, "poner_titulo", lambda c, *a, **k: titulados.append(c["inicio"])):
             elegidos, resto = seleccion.revisar_y_elegir(cands, a, dict(CONF, shorts_por_directo=5), {},
                                                          lambda t: None, lambda *_: None, gustos="me gusta lo concreto")
@@ -2307,7 +2307,7 @@ class TestDirectosConJuez(unittest.TestCase):
         juzgados = []
 
         def mirar(c, *a, **k):
-            c.update(vista="se ve algo", cartel=[], accion=1 if c["inicio"] == 310 else 7)
+            c.update(vista="se ve algo", cartel=[], accion=1 if c["inicio"] == 310 else 7, final_visto=True)
 
         def juzgar(conf, canal, revisar, ctx, registro=print, que="", gustos=""):
             juzgados.extend(c["inicio"] for c in revisar)
@@ -3067,14 +3067,18 @@ class TestCerosCortesAMedias(unittest.TestCase):
         self.assertIsNone(juez.cierre(self.FRASES, 0.0, 43.0, "", 120))
         self.assertIsNone(juez.cierre(self.FRASES, 0.0, 43.0, "palabras que no están", 120))
 
-    def test_juez_lee_termina_en_y_segundos_de_mas(self):
+    def test_juez_lee_termina_en_y_si_se_ve(self):
         from shorts import juez
-        out = {"candidatos": [{"id": 1, "nota": 8, "decision": "subir", "termina_en": "otra vez sin cortes",
-                               "alargar_fin_s": 12}, {"id": 2, "nota": 7, "decision": "subir", "alargar_fin_s": True},
-                              {"id": 3, "nota": 7, "decision": "subir", "alargar_fin_s": "8"}]}
+        out = {"candidatos": [{"id": 1, "nota": 8, "decision": "subir", "termina_en": "otra vez sin cortes", "se_ve": "no"},
+                              {"id": 2, "nota": 7, "decision": "subir", "se_ve": True},
+                              {"id": 3, "nota": 7, "decision": "subir"}]}
         r = juez.leer(out, {1, 2, 3})
         self.assertEqual(r[1]["termina_en"], "otra vez sin cortes")
-        self.assertEqual([r[k]["alargar_fin_s"] for k in (1, 2, 3)], [15, 0, 8])
+        self.assertEqual([r[k]["se_ve"] for k in (1, 2, 3)], [False, True, None])
+        # Un control de la policía que solo se oye, con un coche circulando en la imagen, no llega ni a floja (#14)
+        for v, nota in ((r[1], 4), (r[2], 7), (r[3], 7)):
+            self.assertEqual(juez.nota_final(dict(v, tiene_final=True), "directo", True), nota)
+        self.assertEqual(juez.nota_final(dict(r[1], tiene_final=True, gancho_inicio=True), "principal", True), 8)
         self.assertIn("Después del corte", juez.ficha(1, {"inicio": 0, "fin": 43, "despues": "internet funcionando"}))
         self.assertIn('"termina_en"', juez.SISTEMA.format(que="", criterios="", anclas="", gustos="",
                                                          extra=juez.EXTRA["principal"][0], campos=juez.EXTRA["principal"][1]))
@@ -3130,44 +3134,6 @@ class TestCerosCortesAMedias(unittest.TestCase):
         self.assertEqual(largos.ajustar_a_pausas(lista, 2.0, 12.4, 5, 30), (2.0, 12.4))   # nunca hacia atrás
         self.assertEqual(largos.ajustar_a_pausas(None, 2.0, 12.4, 5, 30), (2.0, 12.4))
         shutil.rmtree(d, ignore_errors=True)
-
-    def _rescate(self, ve_final):
-        from shorts import juez
-        a = analisis_falso(600)
-        a["linea_hud"] = "1" * 600
-        c = {"inicio": 100.0, "fin": 150.0, "titulo": "Huida en avioneta", "vista": "vuela bajo", "puntos": 50,
-             "juez": {"nota": 8, "decision": "subir", "relleno": False, "se_entiende_solo": True, "tiene_final": False,
-                      "gancho_inicio": True, "repetido_de": None, "alargar_fin_s": 8}, "juez_nota": 5}
-        otro = {"inicio": 300.0, "fin": 340.0, "juez": {"nota": 4, "alargar_fin_s": 8, "tiene_final": False},
-                "juez_nota": 4}
-        mirados, juzgados = [], []
-
-        def mirar(m, *a_, **k):
-            mirados.append((m["inicio"], m["fin"]))
-            m["vista"] = "aterriza en la playa" if ve_final else "sigue volando"
-            return True
-
-        def juzgar(conf, canal, cs, ctx, registro=print, que="", gustos=""):
-            juzgados.append(len(cs))
-            for x in cs:
-                x["juez"] = dict(x["juez"], tiene_final=ve_final, alargar_fin_s=0)
-                x["juez_nota"] = juez.nota_final(x["juez"], "directo", True)
-            return True
-        with mock.patch.object(seleccion, "mirar_clip", mirar), mock.patch.object(juez, "juzgar", juzgar):
-            seleccion._rescatar_finales([c, otro], a, CONF, {}, lambda t: None, lambda *_: None)
-        return c, otro, mirados, juzgados
-
-    def test_directo_rescata_el_final_si_se_ve(self):
-        c, otro, mirados, juzgados = self._rescate(True)
-        self.assertEqual(mirados, [(103.0, 158.0)])              # solo el bueno; 55 s como mucho: sobra el principio
-        self.assertEqual(juzgados, [1])
-        self.assertEqual((c["inicio"], c["fin"], c["juez_nota"]), (103.0, 158.0, 8))
-        self.assertEqual(otro["fin"], 340.0)
-
-    def test_directo_si_sigue_sin_final_queda_igual(self):
-        c, _, _, _ = self._rescate(False)
-        self.assertEqual((c["inicio"], c["fin"], c["juez_nota"], c["vista"]), (100.0, 150.0, 5, "vuela bajo"))
-        self.assertEqual(c["juez"]["alargar_fin_s"], 8)
 
 
 class TestVozYChat(ConRed):
@@ -3379,26 +3345,6 @@ class TestAuditoriaFc5d52a(ConRed):
                 return resp(*fallos[d["model"]].pop(0))
             return resp(200, {"model": d["model"], "choices": [{"message": {"content": '{"momentos": []}'}}]})
         return r
-
-    # 1. «nota»: null no tumba el rescate de finales; sin imagen nueva no se gasta el juez
-    def test_rescate_con_nota_none_y_sin_vista_nueva(self):
-        from shorts import juez
-        a = analisis_falso(600)
-        a["linea_hud"] = "1" * 600
-        sin_nota = {"inicio": 300.0, "fin": 340.0, "vista": "x", "juez": {"nota": None, "alargar_fin_s": 8,
-                                                                         "tiene_final": False}}
-        c = {"inicio": 100.0, "fin": 150.0, "vista": "vuela bajo", "juez": {"nota": 8, "alargar_fin_s": 8,
-                                                                           "tiene_final": False}, "juez_nota": 5}
-        juzgados = []
-
-        def mirar(m, *a_, **k):
-            m["vista"] = ""                                    # la visión no respondió esta vez
-            return False
-        with mock.patch.object(seleccion, "mirar_clip", mirar), \
-                mock.patch.object(juez, "juzgar", lambda *a_, **k: juzgados.append(1) or True):
-            seleccion._rescatar_finales([sin_nota, c], a, CONF, {}, lambda t: None, lambda *_: None)
-        self.assertEqual(juzgados, [])
-        self.assertEqual((c["inicio"], c["fin"], c["vista"], c["juez_nota"]), (100.0, 150.0, "vuela bajo", 5))
 
     # 2. cola_lote vaciada por un lado mientras el otro añade
     def test_mezclar_cola_lote_borrada_en_paralelo(self):
@@ -6471,7 +6417,7 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
     @staticmethod
     def veredicto(nota, **k):
         return dict({"nota": nota, "decision": "subir" if nota >= 7 else "flojo", "relleno": False, "se_entiende_solo": True,
-                     "tiene_final": True, "gancho_inicio": True, "repetido_de": None, "alargar_fin_s": 0, "titulo": "",
+                     "tiene_final": True, "gancho_inicio": True, "repetido_de": None, "titulo": "",
                      "que_pasa": "pasa algo", "motivo": ""}, **k)
 
     def elegir(self, cs, notas, acciones=None, mas=None, conf=None, a=None, max_accion=7):
@@ -6537,23 +6483,19 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
         msg = ordenes.mensaje_ideas("1", "Directo", ordenes.crear_ideas(elegidos), {}, texto)
         self.assertIn("Hay 2 y no 5", msg)
 
-    def test_4_nunca_se_rellena_con_lo_prohibido(self):
-        tiempos = [600, 1500, 2500, 4000, 6000, 8000, 10000]
-        cs = self.candidatos(tiempos)
-        cs[0]["spoiler"] = cs[1]["cinematica"] = cs[2]["sexual"] = True
-        flojos = {t: self.veredicto(4, tiene_final=False) for t in tiempos}
-        flojos[4000]["repetido_de"], flojos[6000]["se_entiende_solo"] = 1, False
-        flojos[10000]["nota"] = 3
-        elegidos, _, resumen, _ = self.elegir(cs[3:], flojos, acciones={t: 4 for t in tiempos})
-        self.assertEqual([c["inicio"] for c in elegidos], [8000, 10000])
-        self.assertTrue(elegidos[1]["relleno"])
-        self.assertEqual(resumen["faltan"]["hay"], 2)
-        # (validar ya los tira antes; si alguno llegara al juez, el relleno tampoco lo coge)
-        from shorts import juez
-        for c in cs[:3]:
-            c.update(accion=4, juez=self.veredicto(4), juez_nota=4)
-        self.assertEqual(juez.rellenar([], cs[:3], 5, 5), [])
-        self.assertTrue(all(seleccion.validar(dict(c), self.analisis(), GTA, self.CONF5) for c in cs[:3]))
+    def test_4_sin_final_ni_relleno_no_se_propone_nada(self):
+        """Juan, 26-dic: mejor 2 que acaben que 5 cortados. Y nada de relleno."""
+        cs = self.candidatos([600, 1500, 2500, 4000, 6000, 8000, 10000])
+        notas = {600: 8, 1500: self.veredicto(9, tiene_final=False), 2500: self.veredicto(4), 4000: 6,
+                 6000: self.veredicto(8, se_entiende_solo=False), 8000: self.veredicto(8, repetido_de=1),
+                 10000: self.veredicto(9, se_ve=False)}
+        elegidos, _, resumen, _ = self.elegir(cs, notas, acciones={2500: 3})
+        self.assertEqual([c["inicio"] for c in elegidos], [600, 4000])
+        self.assertEqual([bool(c.get("floja")) for c in elegidos], [False, True])
+        self.assertEqual((resumen["faltan"]["hay"], resumen["faltan"]["sin_final"]), (2, 1))
+        self.assertIn("en 1 no se veía cómo acababan", seleccion.texto_resumen(resumen))
+        self.assertTrue(all(seleccion.validar(dict(momento(1000.0, 1050.0), **{k: True}), self.analisis(), GTA, self.CONF5)
+                            for k in ("spoiler", "cinematica", "sexual")))
 
     def test_5_accion_de_95_s_entera(self):
         m = momento(1000, 1095)
@@ -6569,52 +6511,138 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
             self.assertLessEqual(m["inicio"], 1000)
             self.assertGreaterEqual(m["fin"], 1000 + largo)
 
-    def _desenlace(self, a, respuesta, ve_final=True, nota=6):
+    def historia(self, respuestas, c=None, a=None, nota=8, final_juez=False, conf=None):
+        """revisar_y_elegir con un clip y la visión de mentira (una respuesta por llamada, en orden)."""
         from shorts import juez, vision
-        c = momento(1000.0, 1050.0, "Una huida que no acaba nunca", puntos=60, vista="huye", accion=7, trozos=[[1000.0, 1050.0]])
-        c["juez"] = self.veredicto(nota, tiene_final=False, decision="flojo")
-        c["juez_nota"] = juez.nota_final(c["juez"], "directo", True)
-        pedidos, preguntas = [], []
+        c = c or momento(1000.0, 1050.0, "Una huida que no acaba nunca", puntos=60)
+        preguntas, fichas, registro, ctx = [], [], [], {}
 
-        def mirar(fotos, conf, registro, caidos, pregunta="", **k):
+        def mirar(fotos, conf_, reg, caidos, pregunta="", **k):
             preguntas.append((len(fotos), pregunta))
-            return {"descripcion": "", "accion": 5, "bruto": respuesta}
+            r = respuestas[min(len(preguntas), len(respuestas)) - 1]
+            return r and {"descripcion": r.get("descripcion", "corre por un pasillo"), "accion": r.get("accion", 7), "bruto": r}
 
-        def juzgar(conf_, canal, lote, ctx, registro=print, que="", gustos=""):
-            for x in lote:
-                x["juez"] = dict(x["juez"], tiene_final=ve_final)
-                x["juez_nota"] = juez.nota_final(x["juez"], "directo", True)
-            return True
-        with mock.patch.object(vision, "mirar", mirar), mock.patch.object(juez, "juzgar", juzgar), \
-                mock.patch.object(seleccion, "mirar_clip", lambda *a_, **k: True):
-            seleccion._buscar_finales([c], a, self.CONF5, {}, lambda t: pedidos.append(t) or b"x", lambda *_: None)
-        return c, pedidos, preguntas
+        def pedir(conf_, sistema, texto, ctx_, validar=None, **k):
+            fichas.append(texto)
+            n = texto.count("Título propuesto:")
+            return {"candidatos": [dict(self.veredicto(nota), id=k_, tiene_final=final_juez) for k_ in range(1, n + 1)]}
+        with mock.patch.object(vision, "mirar", mirar), mock.patch.object(vision, "cartel", lambda f: ""), \
+                mock.patch.object(juez.ia, "pedir", pedir), mock.patch.object(seleccion, "poner_titulo", lambda *a_, **k: None):
+            elegidos, _ = seleccion.revisar_y_elegir([c], a or self.analisis(), conf or self.CONF5, ctx, lambda t: ("foto", t),
+                                                     registro.append)
+        return elegidos, preguntas, fichas, ctx["resumen"], registro
 
-    def test_7_nota_6_sin_final_busca_el_desenlace(self):
-        c, pedidos, preguntas = self._desenlace(self.analisis(), {"se_resuelve": True, "segundo": 25})
-        self.assertEqual(pedidos, [1050.0 + 5 * k for k in range(1, 12)] + [1109.5])
+    MEDIAS = {"empieza": 1, "acaba": 0, "como_acaba": ""}
+
+    def test_7_el_final_encontrado_manda_y_no_se_vuelve_al_cortado(self):
+        """#13: se encontró el final de 3 clips y se mandaron cortados, porque el juez, que no ve la imagen, dijo que no."""
+        elegidos, preguntas, fichas, _, _ = self.historia(
+            [self.MEDIAS, {"descripcion": "huye por la calle de noche", "se_resuelve": True, "segundo": 22}], final_juez=False)
+        self.assertEqual(preguntas[1][0], 12)
+        c, = elegidos
+        self.assertEqual((c["inicio"], c["fin"], c["desenlace"], c["juez_nota"]), (1000.0, 1074.0, "resuelto", 8))
+        self.assertEqual(len(fichas), 1)                                # el juez, una sola vez y con el clip entero
+        self.assertIn("Final (comprobado en la imagen): sí, huye por la calle de noche", fichas[0])
+        self.assertIn("[1] 74 s", fichas[0])
+        self.assertNotIn("no se ve el final", ordenes.mensaje_ideas("1", "D", ordenes.crear_ideas(elegidos), {}))
+        # Si el clip entero no le gusta al juez, fuera: tampoco se manda el cortado
+        elegidos, _, _, resumen, _ = self.historia(
+            [self.MEDIAS, {"descripcion": "huye por la calle", "se_resuelve": True, "segundo": 22}], nota=3)
+        self.assertEqual((elegidos, resumen["faltan"]["hay"]), ([], 0))
+
+    def test_7b_si_ya_acaba_bien_se_respeta(self):
+        """La moto de agua del #13: la imagen decía «ya resuelto» y salió con «no se ve el final» y un 5."""
+        elegidos, _, _, _, _ = self.historia([self.MEDIAS, {"descripcion": "se aleja y nadie le sigue", "se_resuelve": True,
+                                                           "segundo": 0}], nota=7)
+        self.assertEqual((elegidos[0]["fin"], elegidos[0]["desenlace"], elegidos[0]["juez_nota"]), (1050.0, "ya_resuelto", 7))
+        self.assertNotIn("floja", elegidos[0])
+        elegidos, preguntas, _, _, _ = self.historia([{"empieza": 1, "acaba": 9, "como_acaba": "el coche vuelca"}])
+        self.assertEqual((len(preguntas), elegidos[0]["fin"]), (1, 1050.0))      # se ve en el clip: no se busca más
+
+    def test_7c_sin_final_no_se_propone(self):
+        elegidos, _, fichas, resumen, _ = self.historia([self.MEDIAS, {"se_resuelve": False, "segundo": 0}], nota=9,
+                                                        final_juez=True)
+        self.assertEqual(elegidos, [])                                  # (aunque el juez diga que sí tiene)
+        self.assertEqual(resumen["faltan"]["sin_final"], 1)
+        self.assertIn("no, se queda a medias", fichas[0])
+        # Sin visión no se sabe: se propone como antes, y si el juez no ve el final, marcado
+        elegidos, _, _, _, _ = self.historia([None], nota=9)
+        self.assertEqual((len(elegidos), elegidos[0]["juez_nota"]), (1, 5))
+        self.assertIn("no se ve el final", ordenes.mensaje_ideas("1", "D", ordenes.crear_ideas(elegidos), {}))
+
+    def test_7d_se_queda_con_la_accion_y_no_con_lo_que_sobra(self):
+        """La huida del #13: pidió 200 s, se quedó con los 120 últimos y la huida estaba al principio."""
+        m = momento(1000.0, 1200.0, "Despisto a la poli en la autovía", puntos=60)
+        conf = dict(self.CONF5, duracion=dict(self.CONF5["duracion"], mirar_max=180, fin_extra_s=0))
+        self.assertIsNone(seleccion.validar(m, self.analisis(), GTA, conf))
+        self.assertEqual(m["fin"] - m["inicio"], 180.0)
+        m["puntos"] = 60
+        elegidos, preguntas, _, _, _ = self.historia([{"empieza": 2, "acaba": 6, "como_acaba": "la poli se queda atrás"}], c=m,
+                                                     conf=conf)
+        c, = elegidos
         self.assertEqual(preguntas[0][0], 12)
-        self.assertEqual((c["inicio"], c["fin"], c["desenlace"], c["juez_nota"]), (1000.0, 1077.0, "resuelto", 6))
-        c, _, _ = self._desenlace(self.analisis(), {"se_resuelve": True, "segundo": 25}, ve_final=False)
-        self.assertEqual((c["fin"], c["desenlace"]), (1050.0, "sin_mejora"))   # si no mejora, como estaba
-        c, _, _ = self._desenlace(self.analisis(), {"se_resuelve": False, "segundo": 0})
-        self.assertEqual((c["fin"], c["desenlace"]), (1050.0, "no_se_resuelve"))
-        _, pedidos, _ = self._desenlace(self.analisis(), {"se_resuelve": True, "segundo": 25}, nota=4)
-        self.assertEqual(pedidos, [])                                   # con un 4 no merece la pena
+        self.assertLess(c["fin"], 1130)                                 # fuera el minuto largo de conducir
+        self.assertLessEqual(c["fin"] - c["inicio"], 120)
+        self.assertGreaterEqual(c["fin"] - c["inicio"], 30)
+        self.assertGreaterEqual(c["fin"], c["acaba_s"] + 3)
+        # Sin fotogramas, al menos no pasa de la duración máxima
+        m = momento(1000.0, 1180.0)
+        self.assertFalse(seleccion.mirar_clip(m, self.analisis(), conf, {}, None))
+        self.assertEqual((m["inicio"], m["fin"]), (1060.0, 1180.0))
 
-    def test_8_desenlace_en_cinematica_para_antes_y_queda_marcado(self):
-        from shorts import juez
+    def test_7e_respuestas_raras_de_la_vision(self):
+        from shorts import vision
+        for bruto, visto in (({"acaba": "9", "como_acaba": "el coche vuelca"}, True), ({"acaba": 99, "como_acaba": "x" * 9}, False),
+                             ({"acaba": 9, "como_acaba": ""}, False), ({"acaba": True, "como_acaba": "vuelca"}, None),
+                             ({}, None), ({"acaba": None}, None)):
+            m = momento(1000.0, 1050.0)
+            with mock.patch.object(vision, "mirar", lambda *a_, **k: {"descripcion": "d", "accion": 5, "bruto": bruto}):
+                seleccion.mirar_clip(m, self.analisis(), self.CONF5, {}, lambda t: "f", lambda *_: None)
+            self.assertIs(m.get("final_visto"), visto, bruto)
+
+    def test_8_no_se_entra_en_una_cinematica(self):
         linea = "1" * 1070 + "0" * 200 + "1" * 15000
-        c, pedidos, _ = self._desenlace(self.analisis(linea=linea), {"se_resuelve": False, "segundo": 0}, ve_final=False)
-        self.assertTrue(pedidos and max(pedidos) < 1070)                # ni un fotograma de la cinemática
-        self.assertLessEqual(c["fin"], 1070)
-        self.assertEqual(c["desenlace"], "cinematica")
-        self.assertIn("cinemática", juez.ficha(1, c))
-        msg = ordenes.mensaje_ideas("1", "Directo", ordenes.crear_ideas([c]), {})
-        self.assertIn("no se ve el final", msg)
+        elegidos, preguntas, _, _, registro = self.historia([self.MEDIAS, {"se_resuelve": False, "segundo": 0}],
+                                                            a=self.analisis(linea=linea))
+        self.assertEqual(elegidos, [])
+        self.assertEqual(preguntas[1][0], 4)                            # ni un fotograma de la cinemática
+        self.assertTrue(any("cinematica" in x for x in registro), registro)
         # Aunque la IA diga que se resuelve ya dentro de la cinemática, no se entra
-        c, _, _ = self._desenlace(self.analisis(linea=linea), {"se_resuelve": True, "segundo": 40})
-        self.assertLessEqual(c["fin"], 1070)
+        elegidos, _, _, _, _ = self.historia([self.MEDIAS, {"descripcion": "llega al coche", "se_resuelve": True, "segundo": 19}],
+                                             a=self.analisis(linea=linea))
+        self.assertLessEqual(elegidos[0]["fin"], 1070)
+
+    def test_8b_la_misma_escena_ya_con_final_cambia_a_la_cortada(self):
+        def idea(n, ini, fin, **k):
+            return dict({"n": n, "inicio": ini, "fin": fin, "estado": "propuesta", "titulo": "x"}, **k)
+        previas = [idea(1, 1000, 1050, sin_final=True), idea(2, 2000, 2050, sin_final=True, estado="descartada", motivo="co"),
+                   idea(3, 3000, 3050), idea(4, 4000, 4050, sin_final=True, estado="programada")]
+        nuevos = [momento(t, t + 80.0, final_visto=True) for t in (1000.0, 2000.0, 3000.0, 4000.0, 5000.0)]
+        nuevas = principal._ideas_nuevas(previas, nuevos)
+        self.assertEqual([(i["n"], i["inicio"]) for i in nuevas], [(5, 1000.0), (6, 5000.0)])
+        self.assertEqual([i["estado"] for i in previas], ["descartada", "descartada", "propuesta", "programada"])
+        self.assertIn("la 5", previas[0]["motivo"])
+        self.assertEqual(previas[1]["motivo"], "co")
+        self.assertEqual(principal._ideas_nuevas([idea(1, 1000, 1050, sin_final=True)], [momento(1000.0, 1060.0, final_visto=False)]), [])
+
+    def test_9b_racha_de_35_s_y_solo_con_carteles_leidos(self):
+        """#14: «dos formas de palmarla» duraba 27 s y en la imagen solo moría una vez."""
+        conf = dict(self.CONF5, racha={"antes_s": 11, "despues_s": 2.5, "min_s": 35, "antes_max_s": 20, "min_trozos": 2})
+        a = self.analisis()
+        r = seleccion.racha([2000.0, 2070.0], a, conf)
+        self.assertGreaterEqual(sum(y - x for x, y in r["trozos"]), 35)
+        self.assertLessEqual(sum(y - x for x, y in r["trozos"]), 59)
+        self.assertIsNone(seleccion.racha([2000.0, 2010.0], a, conf))   # tan seguidos no dan para 35 s
+        self.assertIsNone(seleccion.racha_de_verdad(dict(r, cartel=["ELIMINADO", "pantalla roja"]), a, conf))
+        self.assertEqual(len(seleccion.racha_de_verdad(dict(r, cartel=["ELIMINADO", "ELIMINADO"]), a, conf)["fallos"]), 2)
+        r3 = seleccion.racha([2000.0, 2070.0, 2140.0], a, conf)
+        real = seleccion.racha_de_verdad(dict(r3, cartel=["ELIMINADO", "pantalla roja", "HAS FALLADO"]), a, conf)
+        self.assertEqual((real["fallos"], real["cartel"]), ([2000.0, 2140.0], ["ELIMINADO", "HAS FALLADO"]))
+        self.assertGreaterEqual(sum(y - x for x, y in real["trozos"]), 35)
+        # Y en la elección, una racha sin carteles leídos no se propone
+        elegidos, _, _, _, registro = self.historia([{"accion": 10}], c=dict(r, puntos=170), conf=conf)
+        self.assertEqual(elegidos, [])
+        self.assertTrue(any(x.startswith("[racha]") for x in registro))
 
     def test_9_racha_como_mucho_59_s(self):
         a = self.analisis()
@@ -6751,14 +6779,12 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
 
     def test_config_y_topes(self):
         d = json.loads(_leer_repo("config.json"))
-        self.assertEqual(d["duracion"], {"min": 30, "preferida": 59, "max": 120, "contexto_s": 15, "fin_extra_s": 12})
+        self.assertEqual(d["duracion"], {"min": 30, "preferida": 59, "max": 120, "mirar_max": 180, "contexto_s": 15,
+                                         "fin_extra_s": 12})
+        self.assertEqual((d["racha"]["min_s"], d["desenlace"]["maximo"]), (35, 20))
         self.assertEqual((d["hueco_partida"], d["vision"]["max_revisiones"]), (5, 20))
         nombres = {p["nombre"] for p in d["ia"]["proveedores"]}
         self.assertLessEqual(set(d["tramos_vacios"]["proveedores"]), nombres)
-
-    def test_segundos_mas(self):
-        from shorts import juez
-        self.assertEqual([juez._segundos_mas(x) for x in (0, 3, 8, 14, 28, 44, 90)], [0, 0, 8, 15, 30, 45, 60])
 
 
 if __name__ == "__main__":
