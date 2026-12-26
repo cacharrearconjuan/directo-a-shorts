@@ -48,7 +48,7 @@
  "latido": {
   "cron": "2026-12-26T05:21:03Z",
   "pausa_youtube_modificada": "2026-12-26T02:17:29Z",
-  "principal": "2026-12-26T05:10:53Z",
+  "principal": "2026-12-26T05:41:09Z",
   "rendimiento": "2026-12-20T15:31:15Z",
   "youtube": "2026-12-26T04:50:55Z",
   "youtube_bajada": "2026-12-26T02:17:29Z"
@@ -117,7 +117,7 @@
   }
  },
  "telegram": {
-  "offset": 166282946
+  "offset": 166282947
  },
  "version": 1,
  "vods": {
@@ -2994,12 +2994,11 @@
    ]
   },
   "ytd-LbjSdg4ZdQk": {
-   "actualizado": "2026-12-25T21:52:08Z",
+   "actualizado": "2026-12-26T05:41:08Z",
    "creado": "2026-12-08T10:33:30Z",
-   "error": "YouTube: YouTube limita la conexión de casa y Twitch ya borró este directo",
-   "estado": "error",
+   "estado": "pedido",
    "intentos": 0,
-   "pedido_en": "2026-12-25T21:51:01Z",
+   "pedido_en": "2026-12-26T05:41:08Z",
    "segundos": 8027,
    "titulo": "GTA 6 Modo Historia #14 | CAPITULO 3 | PS5",
    "yt_directo": "LbjSdg4ZdQk",
