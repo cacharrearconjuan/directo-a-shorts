@@ -54,7 +54,7 @@
   "pausa_youtube_modificada": "2026-12-26T20:02:45Z",
   "principal": "2026-12-26T21:41:11Z",
   "rendimiento": "2026-12-20T15:31:15Z",
-  "youtube": "2026-12-26T21:01:18Z",
+  "youtube": "2026-12-26T21:50:53Z",
   "youtube_bajada": "2026-12-26T20:02:45Z"
  },
  "principal": {
@@ -121,7 +121,7 @@
   }
  },
  "telegram": {
-  "offset": 166282954
+  "offset": 166282956
  },
  "version": 1,
  "vods": {
@@ -3119,7 +3119,7 @@
     },
     {
      "accion": 8,
-     "estado": "propuesta",
+     "estado": "en_cola",
      "filtro": "filtro de desnudos: ok (128 fotogramas)",
      "fin": 761.0,
      "floja": true,
@@ -3127,6 +3127,7 @@
      "inicio": 697.0,
      "n": 6,
      "nota_juez": 5,
+     "publicar_en": "2026-12-28T18:00:00Z",
      "que_pasa": "Tiroteo nocturno a pie en plena calle seguido de una fuga rápida en coche.",
      "tipo": "accion",
      "titulo": "Tiroteo en plena calle y huida en coche 🚗",
@@ -3140,13 +3141,14 @@
     },
     {
      "accion": 8,
-     "estado": "propuesta",
+     "estado": "en_cola",
      "filtro": "filtro de desnudos: ok (68 fotogramas)",
      "fin": 1040.0,
      "gancho": "¡Menuda hostia me pego!",
      "inicio": 1006.0,
      "n": 7,
      "nota_juez": 7,
+     "publicar_en": "2026-12-29T18:00:00Z",
      "que_pasa": "Un deportivo derrapa de noche por una zona industrial hasta que choca y queda volcado.",
      "tipo": "accion",
      "titulo": "Me estampo contra unos contenedores y vuelco el coche 💥",
