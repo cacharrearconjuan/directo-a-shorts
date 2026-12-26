@@ -44,14 +44,14 @@
  "ideas_vod": "ytd-HMvT2WQTh3E",
  "ideas_vod_principal": "yt:e2QwCWMDXDg",
  "latido": {
-  "cron": "2026-12-26T01:40:52Z",
+  "cron": "2026-12-26T02:11:04Z",
   "pausa_youtube_avisada": true,
   "pausa_youtube_desde": "2026-12-25T21:52:34Z",
   "pausa_youtube_hasta": "2026-12-26T02:03:03Z",
   "pausa_youtube_modificada": "2026-12-25T23:03:03Z",
   "pausa_youtube_ultimo": "2026-12-25T23:03:03Z",
   "pausa_youtube_veces": 2,
-  "principal": "2026-12-25T23:01:36Z",
+  "principal": "2026-12-26T02:11:04Z",
   "rendimiento": "2026-12-20T15:31:15Z",
   "youtube": "2026-12-26T01:50:53Z",
   "youtube_bajada": "2026-12-25T19:29:43Z"
