@@ -6633,7 +6633,7 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
         conf = dict(self.CONF5, ignorar_inicio_s=300, barrido={"ventana_s": 100, "paso_s": 80, "maximo": 70})
         a = self.analisis(1000, linea)
         vs = seleccion.ventanas_barrido(a, conf)
-        self.assertEqual(vs, [(300.0, 400.0), (380.0, 480.0), (460.0, 500.0), (800.0, 900.0), (880.0, 980.0), (960.0, 1000.0)])
+        self.assertEqual(sorted(vs), [(300.0, 400.0), (380.0, 480.0), (460.0, 500.0), (800.0, 900.0), (880.0, 980.0), (960.0, 1000.0)])
         self.assertEqual(len(seleccion.ventanas_barrido(a, dict(conf, barrido={"maximo": 2}))), 2)
 
     def test_14_lo_que_se_ve_va_antes_que_lo_que_propone_el_texto(self):
@@ -6648,7 +6648,7 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
             pedidas.append(pregunta)
             if "UNA escena" in pregunta:
                 t = fotos[0][1]
-                r = {"hay": t == 461.0, "que_pasa": "Asalta un almacén y tumba a tres guardias", "empieza": 3, "acaba": 14,
+                r = {"hay": t == 461.0, "que_pasa": "Asalta un almacén y tumba a tres guardias", "clave": 7, "empieza": 3, "acaba": 14,
                      "como_acaba": "el último guardia cae y sale", "accion": 10, "nota": 8}
             else:
                 r = {"empieza": 1, "acaba": len(fotos), "como_acaba": "sale del almacén"}
@@ -6666,7 +6666,20 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
         self.assertLessEqual(primera["inicio"], 465)                    # un poco antes del tercer fotograma (471 s)
         self.assertAlmostEqual(primera["fin"], 531, delta=4)            # y hasta donde cae el último
         self.assertFalse(any("Conduciendo" in c["titulo"] for c in elegidos))
-        self.assertTrue(any("8 trozos de partida mirados: 1 escenas" in x for x in registro), registro)
+        self.assertTrue(any("8 trozos de partida mirados en 0 min: 1 escenas" in x for x in registro), registro)
+        # Si no señala el fotograma en el que se ve, o la segunda mirada no lo confirma, no vale (el modelo rápido adorna)
+        adorno = {"hay": True, "que_pasa": "El coche atropella a un peatón que cruzaba", "empieza": 1, "acaba": 9, "nota": 8,
+                  "como_acaba": "el peatón sale despedido", "accion": 9}
+        with mock.patch.object(vision, "mirar", lambda *a_, **k: {"descripcion": "x", "accion": 9, "bruto": dict(adorno, clave=0)}):
+            self.assertEqual(seleccion.barrer(a, GTA, conf, {}, lambda t: "f", lambda *_: None), [])
+        c = dict(momento(1000.0, 1050.0, "El coche atropella a un peatón"), puntos=60, barrido=True)
+        self.assertEqual(self.historia([{"accion": 3, "empieza": 1, "acaba": 9, "como_acaba": "sigue por la calle"}], c=c)[0], [])
+        # Con el tiempo agotado, se sigue con lo que haya
+        with mock.patch.object(seleccion.time, "time", side_effect=[0.0, 0.0, 9999.0, 9999.0]), \
+                mock.patch.object(vision, "mirar", lambda *a_, **k: {"bruto": {"hay": False}}):
+            registro.clear()
+            self.assertEqual(seleccion.barrer(a, GTA, conf, {}, lambda t: "f", registro.append), [])
+        self.assertIn("7 trozos tranquilos sin mirar", registro[0])
         # Si la visión no contesta, se sigue con lo del texto y sin insistir
         pedidas.clear()
         with mock.patch.object(vision, "mirar", lambda *a_, **k: pedidas.append(1)):

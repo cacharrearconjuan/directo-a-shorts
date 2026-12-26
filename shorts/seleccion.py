@@ -726,15 +726,18 @@ BARRIDO = (
     "gracia (un tiroteo, una pelea, un atraco, colarse en un sitio, un choque, un vuelco, un atropello, una caída, una huida "
     "que se complica, un animal, algo absurdo). NO vale conducir de un sitio a otro, andar, hablar, bucear, mirar el móvil, "
     "un menú ni una escena sexual. Responde en castellano de España y solo con lo que se distingue con claridad.\n"
-    "«hay»: true si la hay; si no, false y lo demás vacío.\n"
+    "«hay»: true si la hay; si no, false y lo demás vacío. No adornes ni adivines: si solo se ve un coche circulando o "
+    "alguien andando, es false aunque parezca que va a pasar algo.\n"
+    "«clave»: el número del fotograma en el que se VE lo que la hace especial (el disparo, el golpe, el choque, el coche "
+    "volcado, el animal). Si no se ve en ninguno, 0 y «hay» es false.\n"
     "«que_pasa»: una o dos frases con lo que se ve: quién, qué hace y contra qué o quién.\n"
     "«empieza»: el número del fotograma en el que arranca. «acaba»: el del fotograma en el que ya se ve RESUELTA (ha caído "
     "el último enemigo, ha salido o escapado, lo han pillado, se ha estrellado); 0 si en el último sigue a medias.\n"
     "«como_acaba»: una frase corta con lo que se ve en ese fotograma; \"\" si «acaba» es 0.\n"
     "«accion»: de 0 a 10. «nota»: de 1 a 10, lo que engancharía a alguien que no ha visto el directo (5 = un tiroteo como "
     "tantos; 8 = se recuerda).\n"
-    "Responde solo JSON: {{\"descripcion\": \"lo mismo que que_pasa\", \"hay\": true, \"que_pasa\": \"...\", "
-    "\"empieza\": 1, \"acaba\": 0, \"como_acaba\": \"\", \"accion\": 0, \"nota\": 0}}")
+    "Responde solo JSON: {{\"descripcion\": \"lo mismo que que_pasa\", \"hay\": true, \"clave\": 0, "
+    "\"que_pasa\": \"...\", \"empieza\": 1, \"acaba\": 0, \"como_acaba\": \"\", \"accion\": 0, \"nota\": 0}}")
 
 
 def trozos_de_partida(linea, desde=0, hueco=5, minimo=30):
@@ -759,8 +762,8 @@ def trozos_de_partida(linea, desde=0, hueco=5, minimo=30):
 
 
 def ventanas_barrido(analisis, conf):
-    """Los trozos de partida que se miran en el barrido: de `ventana_s`, con un poco de solape, y como mucho `maximo` (los
-    de más ruido y movimiento), en orden."""
+    """Los trozos de partida que se miran en el barrido: de `ventana_s`, con un poco de solape, y como mucho `maximo`. De
+    más a menos ruido y movimiento: si se acaba el tiempo, lo que falta por mirar es lo más tranquilo."""
     cb = conf.get("barrido") or {}
     largo, paso = cb.get("ventana_s", 100), cb.get("paso_s", 80)
     out = []
@@ -773,16 +776,12 @@ def ventanas_barrido(analisis, conf):
             if fin >= b:
                 break
             t += paso
-    maximo = int(cb.get("maximo", 70))
-    if len(out) > maximo:
-        linea = Linea(analisis)
+    linea = Linea(analisis)
 
-        def ruido(v):
-            xs = [(linea.nivel_vol(x.get("vol")) or 0) + (linea.nivel_acc(x.get("acc")) or 0)
-                  for x, _ in _solapadas(analisis, *v)]
-            return sum(xs) / len(xs) if xs else 0
-        out = sorted(sorted(out, key=lambda v: -ruido(v))[:maximo])
-    return out
+    def ruido(v):
+        xs = [(linea.nivel_vol(x.get("vol")) or 0) + (linea.nivel_acc(x.get("acc")) or 0) for x, _ in _solapadas(analisis, *v)]
+        return sum(xs) / len(xs) if xs else 0
+    return sorted(out, key=lambda v: (-ruido(v), v))[:int(cb.get("maximo", 70))]
 
 
 def barrer(analisis, perfil, conf, ctx, fotograma, registro=print):
@@ -796,7 +795,12 @@ def barrer(analisis, perfil, conf, ctx, fotograma, registro=print):
     cada, ventanas, escenas, sin_vista = float(cb.get("cada_s", 5)), ventanas_barrido(analisis, conf), [], 0
     caidos = ctx.setdefault("vision_caidos", set())
     callado = lambda x: registro(x) if "cupo" in x or "no hay ningún" in x else None  # noqa: E731
+    empezo, miradas = time.time(), 0
     for a, b in ventanas:
+        if time.time() - empezo > 60 * cb.get("max_minutos", 25):
+            registro(f"[barrido] se acaba el tiempo: {len(ventanas) - miradas} trozos tranquilos sin mirar")
+            break
+        miradas += 1
         fotos = [(t, fotograma(t)) for t in (a + 1 + cada * k for k in range(20)) if t < b]
         fotos = [(t, f) for t, f in fotos if f is not None]
         v = None
@@ -810,7 +814,8 @@ def barrer(analisis, perfil, conf, ctx, fotograma, registro=print):
         x = (v or {}).get("bruto") or {}
         que, como = _frase_corta(x.get("que_pasa") or x.get("descripcion"), 240), _frase_corta(x.get("como_acaba"))
         nota, i, j = _entero(x.get("nota")) or 0, _entero(x.get("empieza")) or 1, _entero(x.get("acaba")) or 0
-        if not _bool(x.get("hay")) or len(que) < 12 or nota < cb.get("nota_minima", 5):
+        if not _bool(x.get("hay")) or len(que) < 12 or nota < cb.get("nota_minima", 5) \
+                or not 1 <= (_entero(x.get("clave")) or 0) <= len(fotos):
             continue
         i = min(max(1, i), len(fotos))
         acaba = i < j <= len(fotos) and len(como) >= 5
@@ -824,7 +829,7 @@ def barrer(analisis, perfil, conf, ctx, fotograma, registro=print):
                  + f" · nota {nota}" + (f" · no vale: {motivo}" if motivo else ""))
         if not motivo:
             escenas.append(m)
-    registro(f"[barrido] {len(ventanas)} trozos de partida mirados: {len(escenas)} escenas")
+    registro(f"[barrido] {miradas} trozos de partida mirados en {(time.time() - empezo) / 60:.0f} min: {len(escenas)} escenas")
     return escenas
 
 
@@ -1133,7 +1138,10 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
                 else:
                     c.update(real)
         lote = [c for c in lote if not c.get("racha_falsa")]
-        fuera = [c for c in lote if c.get("accion") is not None and c["accion"] < nada and c.get("tipo") != "racha"]
+        # Lo que sale del barrido tiene que confirmarlo esta segunda mirada, más de cerca: el modelo rápido adorna (el
+        # 26-dic, «atropella a un peatón» era un coche circulando)
+        fuera = [c for c in lote if c.get("accion") is not None and c["accion"] < (poca if c.get("barrido") else nada)
+                 and c.get("tipo") != "racha"]
         for c in fuera:
             if _una_pieza(c):
                 encuadrar(c, conf)

@@ -210,6 +210,7 @@
     "paso_s": 80,
     "cada_s": 5,
     "maximo": 70,
+    "max_minutos": 25,
     "nota_minima": 5
   },
   "desenlace": {
