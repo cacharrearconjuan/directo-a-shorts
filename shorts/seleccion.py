@@ -720,6 +720,114 @@ def _mirar_historia(m, conf, ctx, fotograma, registro=print, vueltas=None):
     return True
 
 
+BARRIDO = (
+    "Es una imagen con {n} fotogramas numerados en la esquina, en orden, uno cada {paso:.0f} segundos, de una partida de un "
+    "videojuego. Buscas UNA escena que se entienda sola como vídeo corto: algo concreto que pasa y se ve, con acción o "
+    "gracia (un tiroteo, una pelea, un atraco, colarse en un sitio, un choque, un vuelco, un atropello, una caída, una huida "
+    "que se complica, un animal, algo absurdo). NO vale conducir de un sitio a otro, andar, hablar, bucear, mirar el móvil, "
+    "un menú ni una escena sexual. Responde en castellano de España y solo con lo que se distingue con claridad.\n"
+    "«hay»: true si la hay; si no, false y lo demás vacío.\n"
+    "«que_pasa»: una o dos frases con lo que se ve: quién, qué hace y contra qué o quién.\n"
+    "«empieza»: el número del fotograma en el que arranca. «acaba»: el del fotograma en el que ya se ve RESUELTA (ha caído "
+    "el último enemigo, ha salido o escapado, lo han pillado, se ha estrellado); 0 si en el último sigue a medias.\n"
+    "«como_acaba»: una frase corta con lo que se ve en ese fotograma; \"\" si «acaba» es 0.\n"
+    "«accion»: de 0 a 10. «nota»: de 1 a 10, lo que engancharía a alguien que no ha visto el directo (5 = un tiroteo como "
+    "tantos; 8 = se recuerda).\n"
+    "Responde solo JSON: {{\"descripcion\": \"lo mismo que que_pasa\", \"hay\": true, \"que_pasa\": \"...\", "
+    "\"empieza\": 1, \"acaba\": 0, \"como_acaba\": \"\", \"accion\": 0, \"nota\": 0}}")
+
+
+def trozos_de_partida(linea, desde=0, hueco=5, minimo=30):
+    """[(ini, fin)] de partida seguida según la línea por segundos, con cortes del minimapa de hasta `hueco` s."""
+    out, t, n = [], int(desde), len(linea)
+    while t < n:
+        if linea[t] not in "1f":
+            t += 1
+            continue
+        fin = x = t
+        while x < n:
+            if linea[x] in "1f":
+                fin = x = x + 1
+            elif linea[x] == "0" and x - fin < hueco:
+                x += 1
+            else:
+                break
+        if fin - t >= minimo:
+            out.append((t, fin))
+        t = max(x, t + 1)
+    return out
+
+
+def ventanas_barrido(analisis, conf):
+    """Los trozos de partida que se miran en el barrido: de `ventana_s`, con un poco de solape, y como mucho `maximo` (los
+    de más ruido y movimiento), en orden."""
+    cb = conf.get("barrido") or {}
+    largo, paso = cb.get("ventana_s", 100), cb.get("paso_s", 80)
+    out = []
+    for a, b in trozos_de_partida(analisis.get("linea_hud") or "", conf.get("ignorar_inicio_s", 300),
+                                  conf.get("hueco_partida", 5)):
+        t = a
+        while True:
+            fin = min(b, t + largo)
+            out.append((float(max(a, min(t, fin - 30))), float(fin)))
+            if fin >= b:
+                break
+            t += paso
+    maximo = int(cb.get("maximo", 70))
+    if len(out) > maximo:
+        linea = Linea(analisis)
+
+        def ruido(v):
+            xs = [(linea.nivel_vol(x.get("vol")) or 0) + (linea.nivel_acc(x.get("acc")) or 0)
+                  for x, _ in _solapadas(analisis, *v)]
+            return sum(xs) / len(xs) if xs else 0
+        out = sorted(sorted(out, key=lambda v: -ruido(v))[:maximo])
+    return out
+
+
+def barrer(analisis, perfil, conf, ctx, fotograma, registro=print):
+    """Las escenas que se VEN en la partida, repasada entera con un fotograma cada 5 s. La IA de texto propone a ciegas
+    (subtítulos y volumen): del #14 salieron 18 momentos y casi todos eran conducir (26-dic). Con los Flash-Lite de la
+    clave propia, unas 50 preguntas por directo. Sin visión, se sigue solo con lo que proponga el texto."""
+    from . import vision  # noqa: WPS433
+    cb = conf.get("barrido") or {}
+    if fotograma is None or not cb or cb.get("activo") is False or not (analisis.get("linea_hud") or ""):
+        return []
+    cada, ventanas, escenas, sin_vista = float(cb.get("cada_s", 5)), ventanas_barrido(analisis, conf), [], 0
+    caidos = ctx.setdefault("vision_caidos", set())
+    callado = lambda x: registro(x) if "cupo" in x or "no hay ningún" in x else None  # noqa: E731
+    for a, b in ventanas:
+        fotos = [(t, fotograma(t)) for t in (a + 1 + cada * k for k in range(20)) if t < b]
+        fotos = [(t, f) for t, f in fotos if f is not None]
+        v = None
+        if len(fotos) >= 4:
+            v = vision.mirar([f for _, f in fotos], conf, callado, caidos, vueltas=1,
+                             pregunta=BARRIDO.format(n=len(fotos), paso=cada))
+        sin_vista = 0 if v else sin_vista + 1
+        if sin_vista >= 4:
+            registro("[barrido] la visión no contesta; sigo con lo que hay")
+            break
+        x = (v or {}).get("bruto") or {}
+        que, como = _frase_corta(x.get("que_pasa") or x.get("descripcion"), 240), _frase_corta(x.get("como_acaba"))
+        nota, i, j = _entero(x.get("nota")) or 0, _entero(x.get("empieza")) or 1, _entero(x.get("acaba")) or 0
+        if not _bool(x.get("hay")) or len(que) < 12 or nota < cb.get("nota_minima", 5):
+            continue
+        i = min(max(1, i), len(fotos))
+        acaba = i < j <= len(fotos) and len(como) >= 5
+        fin = min(b, fotos[j - 1][0] + 3) if acaba else b
+        m = {"inicio": max(a, fotos[i - 1][0] - 6), "fin": fin, "titulo": que[:90].rsplit(" ", 1)[0] if len(que) > 90 else que,
+             "gancho": "", "por_que": "se ve en la imagen: " + que[:140], "tipo": "accion", "nota": max(1, min(10, nota)),
+             "spoiler": False, "cinematica": False, "sexual": False, "_fin_ampliado": True, "pedida": round(fin - a, 1),
+             "barrido": True}
+        motivo = validar(m, analisis, perfil, conf)
+        registro(f"[barrido] {hms(m['inicio'])}-{hms(m['fin'])}: {que} · " + (f"acaba: {como}" if acaba else "sigue a medias")
+                 + f" · nota {nota}" + (f" · no vale: {motivo}" if motivo else ""))
+        if not motivo:
+            escenas.append(m)
+    registro(f"[barrido] {len(ventanas)} trozos de partida mirados: {len(escenas)} escenas")
+    return escenas
+
+
 def encuadrar(m, conf, cola=3.0, contexto=8.0, ahorro=5.0):
     """El trozo del clip con la historia: desde un poco antes de que arranque hasta un poco después de resolverse, entre
     la duración mínima y la máxima. Si aun así no cabe, sobra el principio: el final es lo que no se puede perder."""
@@ -1268,12 +1376,21 @@ def elegir_momentos(vod, analisis, perfil, etiqueta, conf, ctx, registro=print, 
     unicos = []
 
     def sin_repetir(lista):
+        def misma(c, u):                            # empiezan casi a la vez, o comparten más de la mitad del más corto
+            comun = min(c["fin"], u["fin"]) - max(c["inicio"], u["inicio"])
+            return abs(c["inicio"] - u["inicio"]) <= 20 or (
+                bool(c.get("barrido") or u.get("barrido")) and comun > 0.5 * min(c["fin"] - c["inicio"], u["fin"] - u["inicio"]))
         nuevos = []
         for c in sorted(lista, key=lambda c: -c["puntos"]):
-            if all(abs(c["inicio"] - u["inicio"]) > 20 for u in unicos):
+            if not any(misma(c, u) for u in unicos):
                 unicos.append(c)
                 nuevos.append(c)
         return nuevos
+    # Primero lo que se ha visto en la imagen; lo que propuso el texto, solo si es otra cosa
+    escenas = barrer(analisis, perfil, conf, ctx, fotograma, registro)
+    for m in escenas:
+        m["puntos"] = puntuar(m, analisis, linea) + 30
+    sin_repetir(escenas)
     sin_repetir(candidatos)
     # Rachas: varios intentos fallidos en el mismo sitio, montados seguidos. Es lo que más engancha
     # («el tigre me mata cuatro veces») y no depende de que la IA lo haya visto.

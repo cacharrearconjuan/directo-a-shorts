@@ -816,6 +816,8 @@ class TestNovedades18dic(unittest.TestCase):
         self.assertEqual(vision.mosaico([img] * 9).shape[:2], (225 * 3, 400 * 3))
         self.assertEqual(vision.mosaico([img] * 4).shape[:2], (270 * 2, 480 * 2))
         self.assertEqual(vision.mosaico([img] * 5).shape[:2], (225 * 2, 400 * 3))
+        self.assertEqual(vision.mosaico([img] * 12).shape[:2], (225 * 3, 400 * 4))
+        self.assertEqual(vision.mosaico([img] * 25).shape[:2], (216 * 4, 384 * 5))
 
     def test_mezclar(self):
         import importlib.util
@@ -6624,6 +6626,53 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
         self.assertIn("la 5", previas[0]["motivo"])
         self.assertEqual(previas[1]["motivo"], "co")
         self.assertEqual(principal._ideas_nuevas([idea(1, 1000, 1050, sin_final=True)], [momento(1000.0, 1060.0, final_visto=False)]), [])
+
+    def test_13_barrido_mira_solo_la_partida(self):
+        linea = "1" * 400 + "0" * 3 + "1" * 97 + "0" * 200 + "1" * 20 + "m" * 80 + "1" * 200
+        self.assertEqual(seleccion.trozos_de_partida(linea, 300), [(300, 500), (800, 1000)])     # (el de 20 s no da)
+        conf = dict(self.CONF5, ignorar_inicio_s=300, barrido={"ventana_s": 100, "paso_s": 80, "maximo": 70})
+        a = self.analisis(1000, linea)
+        vs = seleccion.ventanas_barrido(a, conf)
+        self.assertEqual(vs, [(300.0, 400.0), (380.0, 480.0), (460.0, 500.0), (800.0, 900.0), (880.0, 980.0), (960.0, 1000.0)])
+        self.assertEqual(len(seleccion.ventanas_barrido(a, dict(conf, barrido={"maximo": 2}))), 2)
+
+    def test_14_lo_que_se_ve_va_antes_que_lo_que_propone_el_texto(self):
+        """#14: la IA de texto propuso 18 momentos sin ver nada y casi todos eran conducir."""
+        from shorts import juez, vision
+        registro, pedidas = [], []
+        conf = dict(self.CONF5, ignorar_inicio_s=300, ia={"proveedores": []},
+                    barrido={"ventana_s": 100, "paso_s": 80, "cada_s": 5, "maximo": 70})
+        a = dict(self.analisis(900, "1" * 900), fallos=[])
+
+        def mirar(fotos, conf_, reg, caidos, pregunta="", **k):
+            pedidas.append(pregunta)
+            if "UNA escena" in pregunta:
+                t = fotos[0][1]
+                r = {"hay": t == 461.0, "que_pasa": "Asalta un almacén y tumba a tres guardias", "empieza": 3, "acaba": 14,
+                     "como_acaba": "el último guardia cae y sale", "accion": 10, "nota": 8}
+            else:
+                r = {"empieza": 1, "acaba": len(fotos), "como_acaba": "sale del almacén"}
+            return {"descripcion": "asalta un almacén", "accion": 9, "bruto": r}
+        texto = {"momentos": [{"inicio": "0:07:50", "fin": "0:08:20", "titulo": "Conduciendo hacia el almacén", "nota": 7},
+                              {"inicio": "0:10:20", "fin": "0:11:00", "titulo": "Otra cosa que pasa más tarde", "nota": 7}]}
+        with mock.patch.object(ia, "pedir", lambda *a_, **k: texto), mock.patch.object(ia, "proveedores", lambda c: []), \
+                mock.patch.object(vision, "mirar", mirar), mock.patch.object(juez, "juzgar", lambda *a_, **k: False), \
+                mock.patch.object(seleccion, "poner_titulo", lambda *a_, **k: None):
+            elegidos, _, _ = seleccion.elegir_momentos({"titulo": "D", "id": "1"}, a, GTA, "GTA 6", conf, {}, registro.append,
+                                                       fotograma=lambda t: ("foto", t))
+        self.assertEqual(sum("UNA escena" in p for p in pedidas), 8)
+        primera = elegidos[0]
+        self.assertTrue(primera["barrido"])
+        self.assertLessEqual(primera["inicio"], 465)                    # un poco antes del tercer fotograma (471 s)
+        self.assertAlmostEqual(primera["fin"], 531, delta=4)            # y hasta donde cae el último
+        self.assertFalse(any("Conduciendo" in c["titulo"] for c in elegidos))
+        self.assertTrue(any("8 trozos de partida mirados: 1 escenas" in x for x in registro), registro)
+        # Si la visión no contesta, se sigue con lo del texto y sin insistir
+        pedidas.clear()
+        with mock.patch.object(vision, "mirar", lambda *a_, **k: pedidas.append(1)):
+            self.assertEqual(seleccion.barrer(a, GTA, conf, {}, lambda t: "f", lambda *_: None), [])
+        self.assertEqual(len(pedidas), 4)
+        self.assertEqual(seleccion.barrer(a, GTA, self.CONF5, {}, lambda t: "f"), [])    # (sin «barrido» en los ajustes, nada)
 
     def test_9b_racha_de_35_s_y_solo_con_carteles_leidos(self):
         """#14: «dos formas de palmarla» duraba 27 s y en la imagen solo moría una vez."""

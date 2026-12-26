@@ -284,7 +284,8 @@ casi todo: 4 de 25 ideas en los directos y 13 de 47 en el canal principal. Ahora
 
 1. **Proponer** (como antes, pero con nota sincera): la IA de texto propone de más (hasta 3 por tramo de 15 min
    en los directos; en el canal principal, hasta 4 por trozo de 8 min o n+2 si el vídeo es corto). El volumen,
-   el movimiento y las muertes ya casi no pesan.
+   el movimiento y las muertes ya casi no pesan. En los directos, además, se repasa la partida entera mirando la imagen
+   (`barrido`: un fotograma cada 5 s) y lo que se ve va por delante de lo que propone el texto, que no ve nada.
 2. **Mirar y juzgar**: hasta 20 de un directo (los 2 mejores de cada media hora y luego los de
    más puntos) y 10 de un vídeo largo se miran con visión (de 9 a 12 fotogramas: el
    principio, el medio y tres en los últimos 12 s; en los vídeos largos, sin repetir la misma pantalla quieta) y
