@@ -6680,6 +6680,17 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
             registro.clear()
             self.assertEqual(seleccion.barrer(a, GTA, conf, {}, lambda t: "f", registro.append), [])
         self.assertIn("7 trozos tranquilos sin mirar", registro[0])
+        # Bajar el vídeo va con el primer fotograma y no cuenta: con el #13 tardó una hora y solo se miró 1 trozo de 69
+        reloj, mirados = {"t": 0.0, "bajado": False}, []
+
+        def foto(_t):
+            if not reloj["bajado"]:
+                reloj.update(t=reloj["t"] + 3600, bajado=True)
+            return "f"
+        with mock.patch.object(seleccion.time, "time", lambda: reloj["t"]), \
+                mock.patch.object(vision, "mirar", lambda *a_, **k: mirados.append(1) or {"bruto": {"hay": False}}):
+            seleccion.barrer(a, GTA, conf, {}, foto, lambda *_: None)
+        self.assertEqual(len(mirados), 8)
         # Si la visión no contesta, se sigue con lo del texto y sin insistir
         pedidas.clear()
         with mock.patch.object(vision, "mirar", lambda *a_, **k: pedidas.append(1)):

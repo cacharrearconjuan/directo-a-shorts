@@ -795,6 +795,8 @@ def barrer(analisis, perfil, conf, ctx, fotograma, registro=print):
     cada, ventanas, escenas, sin_vista = float(cb.get("cada_s", 5)), ventanas_barrido(analisis, conf), [], 0
     caidos = ctx.setdefault("vision_caidos", set())
     callado = lambda x: registro(x) if "cupo" in x or "no hay ningún" in x else None  # noqa: E731
+    if ventanas:
+        fotograma(ventanas[0][0] + 1)               # aquí se baja el vídeo: esa espera (una hora con el #13) no gasta el tope
     empezo, miradas = time.time(), 0
     for a, b in ventanas:
         if time.time() - empezo > 60 * cb.get("max_minutos", 25):
