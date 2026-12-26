@@ -6672,7 +6672,7 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
         with mock.patch.object(vision, "mirar", lambda *a_, **k: pedidas.append(1)):
             self.assertEqual(seleccion.barrer(a, GTA, conf, {}, lambda t: "f", lambda *_: None), [])
         self.assertEqual(len(pedidas), 4)
-        self.assertEqual(seleccion.barrer(a, GTA, self.CONF5, {}, lambda t: "f"), [])    # (sin «barrido» en los ajustes, nada)
+        self.assertEqual(seleccion.barrer(a, GTA, dict(conf, barrido={}), {}, lambda t: "f"), [])    # (sin «barrido» en los ajustes)
 
     def test_9b_racha_de_35_s_y_solo_con_carteles_leidos(self):
         """#14: «dos formas de palmarla» duraba 27 s y en la imagen solo moría una vez."""
