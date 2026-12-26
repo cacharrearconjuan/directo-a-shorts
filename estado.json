@@ -12,7 +12,9 @@
    "«Me lanzo a la persecución nocturna por la ciudad 🚗» — Es de conducción",
    "«Me pierdo en la charla mientras manejo el descapotable verde 🚗» — Es de conducción",
    "«Me hacen un control de sobriedad y se lía 🥴» — no tiene nada que ver el titulo con la imagen",
-   "«Dos formas de palmarla en el barco 💀» — dura muy poco. Y en la imsgen solo muero 1 vez"
+   "«Dos formas de palmarla en el barco 💀» — dura muy poco. Y en la imsgen solo muero 1 vez",
+   "«Rescato a mi contacto bajo fuego intenso 🔫» — es un tiroteo cualquiera y es largo",
+   "«Bronca en el coche por la música 🎵» — es solo conducción"
   ],
   "si": [
    "Me infiltro en la planta: sigilo y pistola en la nuca",
@@ -50,7 +52,7 @@
  "latido": {
   "cron": "2026-12-26T14:50:55Z",
   "pausa_youtube_modificada": "2026-12-26T06:05:32Z",
-  "principal": "2026-12-26T14:40:55Z",
+  "principal": "2026-12-26T15:10:58Z",
   "rendimiento": "2026-12-20T15:31:15Z",
   "youtube": "2026-12-26T15:01:22Z",
   "youtube_bajada": "2026-12-26T06:05:32Z"
@@ -119,7 +121,7 @@
   }
  },
  "telegram": {
-  "offset": 166282950
+  "offset": 166282952
  },
  "version": 1,
  "vods": {
@@ -3049,12 +3051,13 @@
     },
     {
      "accion": 5,
-     "estado": "frenada",
+     "estado": "descartada",
      "filtro": "desnudo (female_breast_exposed, 0.59) en el segundo 83; aparece en 2 fotogramas",
      "fin": 4832.0,
      "frenada_por": "filtro",
      "gancho": "¡Menudo tiroteo en este pasillo!",
      "inicio": 4745.0,
+     "motivo": "es un tiroteo cualquiera y es largo",
      "n": 3,
      "nota_juez": 7,
      "que_pasa": "Intenso tiroteo en un interior para rescatar a un compañero que termina con éxito.",
@@ -3070,11 +3073,12 @@
     },
     {
      "accion": 3,
-     "estado": "propuesta",
+     "estado": "descartada",
      "filtro": "filtro de desnudos: ok (132 fotogramas)",
      "fin": 6960.0,
      "gancho": "Discusión a toda velocidad en el coche.",
      "inicio": 6894.0,
+     "motivo": "es solo conducción",
      "n": 4,
      "nota_juez": 4,
      "que_pasa": "Discusión sobre la industria musical mientras conducen por la ciudad.",
