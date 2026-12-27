@@ -56,7 +56,7 @@
  "latido": {
   "cron": "2026-12-27T17:01:21Z",
   "pausa_youtube_modificada": "2026-12-26T22:46:16Z",
-  "principal": "2026-12-27T16:40:55Z",
+  "principal": "2026-12-27T17:11:01Z",
   "rendimiento": "2026-12-27T15:31:16Z",
   "youtube": "2026-12-27T16:51:06Z",
   "youtube_bajada": "2026-12-26T22:46:16Z"
@@ -65,37 +65,9 @@
   "desde": "2026-12-18T23:41:01Z",
   "mover": [],
   "reservas": {
-   "250": {
-    "en": "2026-12-19T20:38:33Z",
-    "id": "VeoHzFHckiA"
-   },
-   "260": {
-    "en": "2026-12-19T20:38:34Z",
-    "id": "mIJNxNlFCCU"
-   },
-   "270": {
-    "en": "2026-12-19T21:45:10Z",
-    "id": "VKhhkHn636M"
-   },
-   "280": {
-    "en": "2026-12-19T21:45:11Z",
-    "id": "YpwLJ3B73JA"
-   },
-   "290": {
-    "en": "2026-12-20T16:01:15Z",
-    "id": "v583zxT0Kfs"
-   },
-   "300": {
-    "en": "2026-12-21T18:20:59Z",
-    "id": "e2QwCWMDXDg"
-   },
-   "310": {
-    "en": "2026-12-22T04:01:22Z",
-    "id": "e2QwCWMDXDg"
-   },
    "320": {
-    "en": "2026-12-22T15:01:26Z",
-    "id": "e2QwCWMDXDg"
+    "en": "2026-12-27T17:11:01Z",
+    "id": "vGiPZdmBoow"
    }
   },
   "vistos": [
@@ -107,7 +79,8 @@
    "qBd27RUu-D4",
    "Q_Nbf-JamGc",
    "nGQ4pKkmoM4",
-   "x918X__u_4o"
+   "x918X__u_4o",
+   "vGiPZdmBoow"
   ]
  },
  "rendimiento": {
@@ -2256,6 +2229,17 @@
    "segundos": 924,
    "titulo": "¡PS5 Jailbreak 100% OFFLINE y en 2 Seg! SIN WiFi ni Cable: Webkit y Y2JB Autoloader (FW 3.00-13.60)",
    "youtube_largo": "v583zxT0Kfs"
+  },
+  "yt:vGiPZdmBoow": {
+   "actualizado": "2026-12-27T17:11:02Z",
+   "base": 320,
+   "canal": "principal",
+   "estado": "pedido",
+   "intentos": 0,
+   "pedido_en": "2026-12-27T17:11:02Z",
+   "segundos": 339,
+   "titulo": "Controla VARIOS Android TV y Fire TV desde tu PC (WiFi, Ratón, Teclado y Sin Lag) | Escrcpy",
+   "youtube_largo": "vGiPZdmBoow"
   },
   "yt:voaX6Ba3go8": {
    "actualizado": "2026-12-18T22:31:25Z",
