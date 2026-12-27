@@ -55,7 +55,11 @@
  "ideas_vod_principal": "yt:e2QwCWMDXDg",
  "latido": {
   "cron": "2026-12-27T17:01:21Z",
-  "pausa_youtube_modificada": "2026-12-26T22:46:16Z",
+  "pausa_youtube_desde": "2026-12-27T17:12:06Z",
+  "pausa_youtube_hasta": "2026-12-27T18:12:06Z",
+  "pausa_youtube_modificada": "2026-12-27T17:12:06Z",
+  "pausa_youtube_ultimo": "2026-12-27T17:12:06Z",
+  "pausa_youtube_veces": 1,
   "principal": "2026-12-27T17:11:01Z",
   "rendimiento": "2026-12-27T15:31:16Z",
   "youtube": "2026-12-27T16:51:06Z",
@@ -2231,13 +2235,16 @@
    "youtube_largo": "v583zxT0Kfs"
   },
   "yt:vGiPZdmBoow": {
-   "actualizado": "2026-12-27T17:11:02Z",
+   "actualizado": "2026-12-27T17:12:13Z",
    "base": 320,
    "canal": "principal",
-   "estado": "pedido",
+   "estado": "esperando",
    "intentos": 0,
+   "motivo": "youtube limita",
    "pedido_en": "2026-12-27T17:11:02Z",
+   "reintentos": 1,
    "segundos": 339,
+   "siguiente": "2026-12-27T19:12:13Z",
    "titulo": "Controla VARIOS Android TV y Fire TV desde tu PC (WiFi, Ratón, Teclado y Sin Lag) | Escrcpy",
    "youtube_largo": "vGiPZdmBoow"
   },
