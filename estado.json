@@ -55,7 +55,7 @@
   "cron": "2026-12-27T15:10:54Z",
   "pausa_youtube_modificada": "2026-12-26T22:46:16Z",
   "principal": "2026-12-27T15:10:56Z",
-  "rendimiento": "2026-12-20T15:31:15Z",
+  "rendimiento": "2026-12-27T15:31:16Z",
   "youtube": "2026-12-27T14:51:11Z",
   "youtube_bajada": "2026-12-26T22:46:16Z"
  },
@@ -110,16 +110,26 @@
  },
  "rendimiento": {
   "directo": {
-   "fecha": "2026-12-20T15:31:15Z",
+   "fecha": "2026-12-27T15:31:16Z",
    "medidos": 0,
    "mejores": [],
    "peores": []
   },
   "principal": {
-   "fecha": "2026-12-20T15:31:15Z",
-   "medidos": 0,
-   "mejores": [],
-   "peores": []
+   "fecha": "2026-12-27T15:31:16Z",
+   "medidos": 2,
+   "mejores": [
+    {
+     "titulo": "⚠️ AVISO CRÍTICO: tu PS5 se actualiza sola si instalas FPKG sin bloquear DNS",
+     "visitas": 1040
+    }
+   ],
+   "peores": [
+    {
+     "titulo": "Enviar APKs al Fire Stick sin cable ni USB 📱",
+     "visitas": 127
+    }
+   ]
   }
  },
  "telegram": {
