@@ -717,7 +717,9 @@ def _ocupadas(e, programados, excepto=None, canal=None, ahora=None):
         cuando = p.get("publicar_en")
         if not cuando and p.get("privacidad") == "public" and p.get("publicado"):
             pub = est.fecha(p["publicado"])         # ya salió hoy: también cuenta (p. ej. un vídeo a las 18:00)
-            cuando = p["publicado"] if pub and pub > (ahora or est.ahora()) - timedelta(hours=6) else None
+            if pub:                                 # YouTube apunta 18:00:20: sin quitarlo, las 20:00 quedan a menos de 2 h
+                pub -= timedelta(minutes=pub.minute % 5, seconds=pub.second, microseconds=pub.microsecond)
+            cuando = est.iso(pub) if pub and pub > (ahora or est.ahora()) - timedelta(hours=6) else None
         if cuando and (not excepto or p.get("titulo", "").split(" | ")[0] != excepto.get("titulo")):
             out.append((est.fecha(cuando), p.get("titulo", ""), es_video(p), p.get("id")))
     return [x for x in out if x[0]]
@@ -779,8 +781,8 @@ def choques_short_video(e, programados, horas=2, ahora=None):
         videos = [x for x in cosas if x[2]]
         for s_ in shorts:
             for v in videos:
-                # (lo que ya salió entero no se avisa: ahí no hay nada que cambiar)
-                if abs((s_[0] - v[0]).total_seconds()) < horas * 3600 and max(s_[0], v[0]) > (ahora or est.ahora()):
+                # (si el Short ya salió no se avisa: no se puede mover. El 27-dic pidió pasar a las 20:00 el de las 16:00)
+                if abs((s_[0] - v[0]).total_seconds()) < horas * 3600 and s_[0] > (ahora or est.ahora()):
                     out.append((canal, s_, v))
     return out
 

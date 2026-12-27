@@ -13,7 +13,8 @@ Flash-Lite), nunca otro, y el código pone los topes:
 - canal principal sin gancho en los primeros segundos: 2 puntos menos;
 - sin imagen: como mucho un 6 en los directos (nunca pasa a ciegas) y un 7 en el canal principal.
 Le llegan a Juan los que pasan el listón (7), hasta 5; si faltan, los mejores de los que no llegan, marcados
-como flojos o, al final, como relleno (Juan quiere 5 para elegir). Plan revisado con Gemini el 19 y el 25-dic.
+como flojos. En los directos, solo los que acaban: el final se comprueba antes en la imagen (seleccion._mirar_historia)
+y el juez no lo decide, porque solo lee una frase de lo que se ve (Juan, 26-dic).
 """
 import re
 
@@ -124,10 +125,11 @@ EXTRA = {
         "«¿En qué versión tienes tu PS5 ahora?»).\n",
         "\"termina_en\": \"\", \"tiktok_gancho\": \"...\", \"tiktok_comentario\": \"...\", "),
     "directo": (
-        "- «alargar_fin_s»: 8, 15, 30, 45 o 60 si el clip se corta antes del desenlace (lo último que se ve aún es la "
-        "acción a medias), lo que creas que falta para verlo; si no, 0. «Después del corte» te dice lo que viene "
-        "justo después: eso NO sale en el clip, así que no cuenta para «tiene_final».\n",
-        "\"alargar_fin_s\": 0, "),
+        "- «tiene_final»: ya se ha comprobado en la imagen; copia lo que dice «Final» de cada ficha (si no lo dice, "
+        "decídelo tú). «Después del corte» NO sale en el clip.\n"
+        "- «se_ve»: false si lo que hace especial al clip solo se oye o se lee y la imagen enseña otra cosa (se oye un "
+        "control de la policía y solo se ve un coche circulando); true si se ve.\n",
+        "\"se_ve\": true|false, "),
 }
 
 TOPE_SIN_IMAGEN = {"directo": 6, "principal": 7}
@@ -157,6 +159,9 @@ def ficha(k, c):
                                                                                                      "la misma"))
     if c.get("se_ve_lo_que_explica") is not None:
         lineas.append("La imagen acompaña a lo que se dice: " + ("sí" if c["se_ve_lo_que_explica"] else "no"))
+    if c.get("final_visto") is not None:
+        lineas.append("Final (comprobado en la imagen): " + (("sí, " + str(c.get("como_acaba") or "se ve cómo acaba"))[:220]
+                                                             if c["final_visto"] else "no, se queda a medias"))
     if c.get("dicho"):
         lineas.append("Se dice: " + _corto(c["dicho"]))
     if c.get("voz"):
@@ -248,18 +253,9 @@ def leer(out, ids):
                   "termina_en": " ".join(str(x.get("termina_en") or "").split())[:80],
                   "tiktok_gancho": " ".join(str(x.get("tiktok_gancho") or "").split())[:150],
                   "tiktok_comentario": " ".join(str(x.get("tiktok_comentario") or "").split())[:120],
-                  "alargar_fin_s": _segundos_mas(x.get("alargar_fin_s")),
+                  "se_ve": _bool(x.get("se_ve")),
                   "motivo": " ".join(str(x.get("motivo") or "").split())[:200]}
     return res
-
-
-def _segundos_mas(v):
-    """0, 8, 15, 30, 45 o 60 (lo más cercano a lo que pida el modelo; nada raro)."""
-    try:
-        s = float(v) if not isinstance(v, bool) else 0.0
-    except (TypeError, ValueError):
-        return 0
-    return min((8, 15, 30, 45, 60), key=lambda x: abs(x - s)) if s >= 4 else 0
 
 
 def nota_final(v, canal, con_imagen):
@@ -273,6 +269,8 @@ def nota_final(v, canal, con_imagen):
         n = min(n, 6)
     if v["tiene_final"] is False:
         n = min(n, 5)
+    if canal == "directo" and v.get("se_ve") is False:
+        n = min(n, 4)                               # se oye, pero la imagen es otra: no llega ni a floja (Juan, 26-dic)
     if canal == "principal" and v["gancho_inicio"] is False:
         n -= 2
     if not con_imagen:
@@ -289,6 +287,7 @@ def por_que_tope(v, canal, con_imagen):
                                (f"repetido de {v.get('repetido_de')}", bool(v.get("repetido_de"))),
                                ("flojo", v["decision"] == "flojo" and v["nota"] > 6),
                                ("sin final", v["tiene_final"] is False),
+                               ("se oye pero no se ve", canal == "directo" and v.get("se_ve") is False),
                                ("sin gancho", canal == "principal" and v["gancho_inicio"] is False),
                                ("sin imagen", not con_imagen)) if si]
     return ", ".join(motivos)
@@ -373,6 +372,9 @@ def juzgar(conf, canal, candidatos, ctx, registro=print, que="", gustos=""):
     presupuesto = [int(cj.get("tokens_entrada_gemini", 60000)) if grande_vivo() else chico]
     for tanda in tandas(fichas, sistema, presupuesto[0]):
         juzgar_tanda(tanda)
+    for k, v in veredictos.items():                 # el final lo dice la imagen, no quien solo lee una frase de ella
+        if candidatos[k - 1].get("final_visto") is not None:
+            v["tiene_final"] = bool(candidatos[k - 1]["final_visto"])
     resolver_repetidos(veredictos, candidatos, canal)
     for k, c in enumerate(candidatos, 1):
         v = veredictos.get(k)
@@ -415,7 +417,7 @@ def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2
     `flojas` mejores (con nota 4 o más), marcados con «floja». Con `minimo`, se completa hasta ese número con
     los mejores de los que no llegan (primero los de 4 o más; si faltan, cualquiera que el juez no tirara),
     también marcados con «floja»: Juan quiere al menos 5 para elegir (20-dic). `suelos`: las notas mínimas de cada
-    vuelta de relleno (los directos, solo de 4 en adelante: luego va `rellenar`). Los que no se juzgaron no entran."""
+    vuelta (los directos, solo de 5 en adelante). Los que no se juzgaron no entran."""
     juzgados = sorted((c for c in candidatos if c.get("juez_nota") is not None),
                       key=lambda c: (-c["juez_nota"], -(c.get("puntos") or c.get("nota") or 0)))
 
@@ -448,31 +450,6 @@ def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2
     son_flojas = not buenos and bool(elegidos)
     resto = [c for c in candidatos if all(c is not e for e in elegidos)]
     return sorted(elegidos, key=lambda c: c["inicio"]), resto, son_flojas
-
-
-def rellenar(elegidos, juzgados, minimo, poca_accion, separacion=0, max_fallos=None):
-    """El último recurso para llegar a `minimo` ideas de un directo: los que se han quedado fuera solo por tener poca
-    acción (de 3 a `poca_accion`), si el juez les da al menos un 3 y no los descarta, marcados con «relleno». Nunca spoilers,
-    cinemáticas, contenido sexual, repetidos ni lo que no se entiende solo."""
-    def vale(c):
-        v = c.get("juez") or {}
-        return (all(c is not e for e in elegidos) and (v.get("nota") or 0) >= 3 and c.get("tipo") != "racha"
-                and v.get("decision") != "descartar"
-                and c.get("accion") is not None and c["accion"] < poca_accion
-                and v.get("se_entiende_solo") is not False and not v.get("repetido_de")
-                and not any(c.get(k) for k in ("spoiler", "cinematica", "sexual")))
-    elegidos = list(elegidos)
-    for c in sorted((c for c in juzgados if vale(c)), key=lambda c: (-c["juez"]["nota"], -(c.get("puntos") or 0))):
-        if len(elegidos) >= minimo:
-            break
-        if any(c["fin"] + separacion > e["inicio"] and e["fin"] + separacion > c["inicio"] for e in elegidos):
-            continue
-        if max_fallos is not None and c.get("fallo") is not None and \
-                sum(e.get("fallo") is not None or e.get("tipo") == "racha" for e in elegidos) >= max_fallos:
-            continue
-        c["relleno"], c["juez_nota"] = True, min(4, c["juez"]["nota"])
-        elegidos.append(c)
-    return sorted(elegidos, key=lambda c: c["inicio"])
 
 
 def gancho(frases, ini, fin, empieza_en, dmin, max_recorte=10.0, margen=0.35, palabras=None):

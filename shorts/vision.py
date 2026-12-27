@@ -113,15 +113,15 @@ def _modelos_openrouter(excluir):
 
 
 def mosaico(imagenes, ancho=None):
-    """Hasta 12 fotogramas en una sola imagen (2×2 hasta 4, 3×3 hasta 9, 4×3 hasta 12; en orden de lectura).
+    """Hasta 20 fotogramas en una sola imagen (2×2 hasta 4, 3×3 hasta 9, 4×3 hasta 12, 5×4 hasta 20; en orden de lectura).
     Una sola imagen porque varias imágenes por petición dan HTTP 400 en algunos modelos."""
-    fotos = [i for i in imagenes if i is not None][:12]
+    fotos = [i for i in imagenes if i is not None][:20]
     if not fotos:
         return None
     if len(fotos) == 1:
         return cv2.resize(fotos[0], (ancho or 480, (ancho or 480) * 9 // 16), interpolation=cv2.INTER_AREA)
-    cols = 2 if len(fotos) <= 4 else 3 if len(fotos) <= 9 else 4
-    ancho = ancho or (480 if cols == 2 else 400)
+    cols = 2 if len(fotos) <= 4 else 3 if len(fotos) <= 9 else 4 if len(fotos) <= 12 else 5
+    ancho = ancho or (480 if cols == 2 else 400 if cols < 5 else 384)
     fotos = [cv2.resize(i, (ancho, ancho * 9 // 16), interpolation=cv2.INTER_AREA) for i in fotos]
     for k, f in enumerate(fotos, 1):                # número en cada celda: el orden no se confunde
         cv2.rectangle(f, (0, 0), (34, 30), (0, 0, 0), -1)
