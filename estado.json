@@ -1,13 +1,6 @@
 {
  "avisos_choque": [],
  "avisos_yt": [],
- "cuota_gemini": {
-  "agotados": [
-   "gemini-3-flash-preview",
-   "gemini-helium"
-  ],
-  "dia_pt": "2026-12-26"
- },
  "desde": "2026-12-16T15:10:51Z",
  "gustos": {
   "no": [
