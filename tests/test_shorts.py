@@ -1425,6 +1425,28 @@ class TestMargenShortVideo(unittest.TestCase):
         self.assertEqual(o.choques_short_video(e, prog, ahora=datetime(2026, 12, 20, 18, 0, tzinfo=timezone.utc)), [])
         self.assertEqual((c[0][1][3], c[0][2][3]), ("s1", "v1"))
 
+    def test_dos_horas_justas_no_es_choque(self):
+        """27-dic: con el Short ya publicado (16:00 y unos segundos) y el vídeo a las 18:00, pidió pasarlo a las 20:00."""
+        from shorts import ordenes as o
+        e = {"vods": {"yt:A": {"ideas": [{"n": 211, "titulo": "Short", "estado": "programada", "youtube": "s1",
+                                          "publicar_en": "2026-12-27T15:00:00Z"}]}}}
+        video = {"id": "v1", "titulo": "Vídeo", "publicar_en": "2026-12-27T17:00:00Z", "segundos": 900, "canal": "principal"}
+        antes = {"id": "s1", "titulo": "Short", "publicar_en": "2026-12-27T15:00:00Z", "segundos": 40, "canal": "principal"}
+        fuera = {"id": "s1", "titulo": "Short", "publicado": "2026-12-27T15:00:21Z", "privacidad": "public", "segundos": 40,
+                 "canal": "principal"}
+        for corto, hora in ((antes, 14), (fuera, 15)):
+            self.assertEqual(o.choques_short_video(e, [corto, video], ahora=datetime(2026, 12, 27, hora, 51, tzinfo=timezone.utc)), [])
+        # Ya publicado no se puede mover: tampoco se avisa si el vídeo se programa después más cerca
+        cerca = dict(video, publicar_en="2026-12-27T16:00:00Z")
+        self.assertEqual(o.choques_short_video(e, [fuera, cerca], ahora=datetime(2026, 12, 27, 15, 51, tzinfo=timezone.utc)), [])
+        # Sin publicar, a 1 hora sí se avisa
+        self.assertEqual(len(o.choques_short_video(e, [antes, cerca], ahora=datetime(2026, 12, 27, 14, 51, tzinfo=timezone.utc))), 1)
+        # Con el vídeo ya publicado a las 18:00:20, un Short a las 20:00 vale, y uno a las 19:00 pasa a las 20:00 en punto
+        salio = dict(video, publicar_en=None, publicado="2026-12-27T17:00:20Z", privacidad="public")
+        ahora = datetime(2026, 12, 27, 17, 10, tzinfo=timezone.utc)
+        self.assertIsNone(o.choque_detalle({}, [salio], "2026-12-27T19:00:00Z", canal="principal", ahora=ahora))
+        self.assertEqual(o.hora_short({}, [salio], "2026-12-27T18:00:00Z", ahora=ahora)[0], "2026-12-27T19:00:00Z")
+
 
 class TestHoraMovidaEnStudio(unittest.TestCase):
     def test_cuenta_la_hora_de_youtube(self):
