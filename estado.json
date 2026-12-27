@@ -1,5 +1,7 @@
 {
- "avisos_choque": [],
+ "avisos_choque": [
+  "a:991d95527891b65755986030"
+ ],
  "avisos_yt": [],
  "desde": "2026-12-16T15:10:51Z",
  "gustos": {
@@ -56,7 +58,7 @@
   "pausa_youtube_modificada": "2026-12-26T22:46:16Z",
   "principal": "2026-12-27T15:41:12Z",
   "rendimiento": "2026-12-27T15:31:16Z",
-  "youtube": "2026-12-27T14:51:11Z",
+  "youtube": "2026-12-27T15:51:09Z",
   "youtube_bajada": "2026-12-26T22:46:16Z"
  },
  "principal": {
