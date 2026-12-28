@@ -60,7 +60,7 @@
   "pausa_youtube_modificada": "2026-12-27T22:32:26Z",
   "pausa_youtube_ultimo": "2026-12-27T22:32:26Z",
   "pausa_youtube_veces": 3,
-  "principal": "2026-12-27T22:31:11Z",
+  "principal": "2026-12-28T01:40:59Z",
   "rendimiento": "2026-12-27T15:31:16Z",
   "youtube": "2026-12-28T00:50:54Z",
   "youtube_bajada": "2026-12-26T22:46:16Z"
@@ -2235,13 +2235,13 @@
    "youtube_largo": "v583zxT0Kfs"
   },
   "yt:vGiPZdmBoow": {
-   "actualizado": "2026-12-27T22:32:33Z",
+   "actualizado": "2026-12-28T01:40:58Z",
    "base": 320,
    "canal": "principal",
-   "estado": "esperando",
+   "estado": "pedido",
    "intentos": 0,
    "motivo": "youtube limita",
-   "pedido_en": "2026-12-27T22:31:11Z",
+   "pedido_en": "2026-12-28T01:40:58Z",
    "reintentos": 3,
    "segundos": 339,
    "siguiente": "2026-12-28T00:32:33Z",
