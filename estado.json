@@ -62,9 +62,9 @@
   "pausa_youtube_modificada": "2026-12-31T21:51:40Z",
   "pausa_youtube_ultimo": "2026-12-31T21:51:40Z",
   "pausa_youtube_veces": 1,
-  "principal": "2026-12-31T21:31:11Z",
+  "principal": "2026-12-31T23:01:33Z",
   "rendimiento": "2026-12-27T15:31:16Z",
-  "youtube": "2026-12-31T22:40:53Z",
+  "youtube": "2026-12-31T23:01:32Z",
   "youtube_bajada": "2026-12-26T22:46:16Z"
  },
  "principal": {
@@ -115,7 +115,7 @@
   }
  },
  "telegram": {
-  "offset": 166282962
+  "offset": 166282963
  },
  "version": 1,
  "vods": {
@@ -1152,13 +1152,14 @@
    "ideas": [
     {
      "accion": 8,
-     "estado": "propuesta",
+     "estado": "en_cola",
      "filtro": "filtro de desnudos: ok (60 fotogramas)",
      "fin": 1283.5,
      "gancho": "¡Menudo golpe contra el camión!",
      "inicio": 1253.5,
      "n": 1,
      "nota_juez": 8,
+     "publicar_en": "2027-01-01T18:00:00Z",
      "que_pasa": "Un motorista sufre un fuerte choque lateral contra un camión y se recupera.",
      "tipo": "accion",
      "titulo": "Me estampo en moto contra un camión 💥",
