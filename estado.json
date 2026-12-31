@@ -29,7 +29,8 @@
    "Robo el descapotable de DWNPLY y me pillan al momento 🏎️",
    "Tiroteo en plena calle y huida en coche 🚗",
    "Me estampo contra unos contenedores y vuelco el coche 💥",
-   "Huyo en moto con niebla y acabo eliminado 🏍️"
+   "Huyo en moto con niebla y acabo eliminado 🏍️",
+   "Me estampo en moto contra un camión 💥"
   ]
  },
  "gustos_principal": {
@@ -58,10 +59,10 @@
  "latido": {
   "cron": "2026-12-31T22:51:09Z",
   "pausa_youtube_desde": "2026-12-31T21:51:40Z",
-  "pausa_youtube_hasta": "2026-12-31T22:51:40Z",
-  "pausa_youtube_modificada": "2026-12-31T21:51:40Z",
-  "pausa_youtube_ultimo": "2026-12-31T21:51:40Z",
-  "pausa_youtube_veces": 1,
+  "pausa_youtube_hasta": "2027-01-01T02:02:35Z",
+  "pausa_youtube_modificada": "2026-12-31T23:02:35Z",
+  "pausa_youtube_ultimo": "2026-12-31T23:02:35Z",
+  "pausa_youtube_veces": 2,
   "principal": "2026-12-31T23:01:33Z",
   "rendimiento": "2026-12-27T15:31:16Z",
   "youtube": "2026-12-31T23:01:32Z",
@@ -1152,7 +1153,7 @@
    "ideas": [
     {
      "accion": 8,
-     "estado": "en_cola",
+     "estado": "programada",
      "filtro": "filtro de desnudos: ok (60 fotogramas)",
      "fin": 1283.5,
      "gancho": "¡Menudo golpe contra el camión!",
@@ -1161,6 +1162,7 @@
      "nota_juez": 8,
      "publicar_en": "2027-01-01T18:00:00Z",
      "que_pasa": "Un motorista sufre un fuerte choque lateral contra un camión y se recupera.",
+     "se_ve": "Se ve a un personaje conduciendo una moto por una avenida urbana. El conductor salta de la moto en marcha y cae al suelo.",
      "tipo": "accion",
      "titulo": "Me estampo en moto contra un camión 💥",
      "trozos": [
@@ -1169,7 +1171,8 @@
        1283.5
       ]
      ],
-     "vista": "Un personaje conduce una moto por una calle y sufre un choque contra un camión, cayendo al suelo antes de volver a ponerse en marcha."
+     "vista": "Un personaje conduce una moto por una calle y sufre un choque contra un camión, cayendo al suelo antes de volver a ponerse en marcha.",
+     "youtube": "UC2tXDsA5rA"
     },
     {
      "accion": 8,
