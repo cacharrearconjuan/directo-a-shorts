@@ -6535,11 +6535,11 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
             self.assertLessEqual(m["inicio"], 1000)
             self.assertGreaterEqual(m["fin"], 1000 + largo)
 
-    def historia(self, respuestas, c=None, a=None, nota=8, final_juez=False, conf=None):
+    def historia(self, respuestas, c=None, a=None, nota=8, final_juez=False, conf=None, escenas=None):
         """revisar_y_elegir con un clip y la visión de mentira (una respuesta por llamada, en orden)."""
         from shorts import juez, vision
         c = c or momento(1000.0, 1050.0, "Una huida que no acaba nunca", puntos=60)
-        preguntas, fichas, registro, ctx = [], [], [], {}
+        preguntas, fichas, registro, ctx = [], [], [], {"escenas": escenas or []}
 
         def mirar(fotos, conf_, reg, caidos, pregunta="", **k):
             preguntas.append((len(fotos), pregunta))
@@ -6581,7 +6581,9 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
         self.assertEqual((elegidos[0]["fin"], elegidos[0]["desenlace"], elegidos[0]["juez_nota"]), (1050.0, "ya_resuelto", 7))
         self.assertNotIn("floja", elegidos[0])
         elegidos, preguntas, _, _, _ = self.historia([{"empieza": 1, "acaba": 9, "como_acaba": "el coche vuelca"}])
-        self.assertEqual((len(preguntas), elegidos[0]["fin"]), (1, 1050.0))      # se ve en el clip: no se busca más
+        self.assertEqual(elegidos[0]["fin"], 1050.0)                    # se ve en el clip: no se busca más
+        self.assertEqual(len(preguntas), 2)                             # solo se comprueba que lo de después sea otra cosa
+        self.assertIn("«sigue»: true si después del corte continúa lo mismo", preguntas[1][1])
 
     def test_7c_sin_final_no_se_propone(self):
         elegidos, _, fichas, resumen, _ = self.historia([self.MEDIAS, {"se_resuelve": False, "segundo": 0}], nota=9,
@@ -6885,6 +6887,232 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
         self.assertEqual((d["hueco_partida"], d["vision"]["max_revisiones"]), (5, 20))
         nombres = {p["nombre"] for p in d["ia"]["proveedores"]}
         self.assertLessEqual(set(d["tramos_vacios"]["proveedores"]), nombres)
+
+
+class TestDirecto24(unittest.TestCase):
+    """31-dic, directo #24: cinco ideas «con final visto» y las cinco flojas según Juan (dos no acababan, una mal contada, un
+    choque de los de siempre). Desde entonces: /clip, el final comprobado con lo que viene después y sin repetir lo típico."""
+
+    ESCENAS = [                                     # (lo que vio de verdad el barrido)
+        {"ini": 1250.0, "fin": 1284.0, "acaba": True, "como": "yace en el suelo", "que": "Un motorista choca contra un camión"},
+        {"ini": 1977.0, "fin": 2030.0, "acaba": True, "como": "circula sola", "que": "Una camioneta choca contra un camión y sigue"},
+        {"ini": 7482.0, "fin": 7535.0, "acaba": True, "como": "forcejean", "que": "Un tiroteo contra varios enemigos armados"},
+        {"ini": 7629.0, "fin": 7661.0, "acaba": True, "como": "sigue disparando", "que": "Comienza un tiroteo en una plataforma"},
+        {"ini": 7980.0, "fin": 8043.0, "acaba": True, "como": "abatidos", "que": "Intercambia disparos con varios enemigos"},
+        {"ini": 8040.0, "fin": 8084.0, "acaba": True, "como": "se acerca", "que": "Dispara hacia un enemigo y baja a recogerlo"},
+        {"ini": 8182.0, "fin": 8237.0, "acaba": True, "como": "se aleja en quad", "que": "Dispara contra unos motoristas enemigos"},
+        {"ini": 11073.0, "fin": 11147.0, "acaba": False, "como": "", "que": "El coche azul choca contra la policía"}]
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.ruta = os.path.join(self.dir, "estado.json")
+        self.mensajes = []
+
+    def clip(self, ini, fin, vista, **k):
+        return dict(momento(float(ini), float(fin), vista), vista=vista, final_visto=True, **k)
+
+    def test_1_los_finales_falsos_del_24_ya_no_cuelan(self):
+        conf = {"duracion": {"max": 120}}
+        for ini, fin, vista, esperado in (
+                (7445, 7542, "Se infiltra en un almacén y elimina a los guardias", "la acción sigue en 2:07:09"),
+                (7980.2, 8070, "Dispara a corta distancia contra enemigos y salva al niño", "la acción sigue en 2:16:22"),
+                (1901, 1980, "Roba una camioneta y tiene un accidente", "la escena sigue hasta 0:33:50"),
+                (11035, 11154, "Sube a un coche azul y huye por la ciudad", "en el repaso se quedaba a medias"),
+                (1253.5, 1283.5, "Un motorista choca contra un camión", "")):
+            c = self.clip(ini, fin, vista)
+            self.assertEqual(seleccion.acaba_de_verdad(c, self.ESCENAS, conf), esperado, vista)
+        # Si la escena sigue un poco y ahí se ve resuelta, el clip llega hasta ese final
+        c = self.clip(1901, 1980, "Roba una camioneta y tiene un accidente")
+        seleccion.acaba_de_verdad(c, self.ESCENAS, {"duracion": {"max": 130}})
+        self.assertEqual((c["fin"], c["como_acaba"]), (2030.0, "circula sola"))
+        c = self.clip(1880, 1980, "Roba una camioneta y tiene un accidente")
+        self.assertEqual(seleccion.acaba_de_verdad(c, self.ESCENAS, conf), "la escena sigue hasta 0:33:50")
+        self.assertEqual(seleccion.acaba_de_verdad(self.clip(100, 150, "x"), None, conf), "")
+
+    def test_2_la_eleccion_descarta_lo_que_sigue(self):
+        base = TestCincoIdeasYDesenlaces()
+        acaba = {"empieza": 1, "acaba": 9, "como_acaba": "elimina a los guardias del almacén"}
+        c = dict(momento(1000.0, 1050.0, "Tiroteo en el almacén", puntos=60))
+        elegidos, preguntas, fichas, resumen, reg = base.historia([dict(acaba, descripcion="dispara a unos guardias")], c=c, escenas=[
+            {"ini": 1120.0, "fin": 1160.0, "acaba": True, "como": "caen", "que": "Dispara a más enemigos"}])
+        self.assertEqual((elegidos, resumen["faltan"]["sin_final"]), ([], 1))
+        self.assertIn("no, se queda a medias", fichas[0])
+        self.assertTrue(any("no acaba ahí: la acción sigue en 0:18:40" in x for x in reg), reg)
+        # Sin escenas que lo desmientan, lo dice la pregunta al revés
+        for sigue, quedan in ((True, 0), (False, 1), (None, 1)):
+            c = dict(momento(1000.0, 1050.0, "Tiroteo en el almacén", puntos=60))
+            elegidos, preguntas, _, _, _ = base.historia([acaba, {"descripcion": "siguen los disparos", "sigue": sigue}], c=c)
+            self.assertEqual((len(elegidos), len(preguntas)), (quedan, 2), sigue)
+        self.assertEqual(preguntas[1][0], 12)                           # 3 del final del clip y 9 de después
+        # Con una nota que no llega, ni se pregunta
+        _, preguntas, _, _, _ = base.historia([acaba], nota=4)
+        self.assertEqual(len(preguntas), 1)
+
+    def test_3_lo_de_siempre_no_llega_ni_a_floja(self):
+        from shorts import juez
+        def nota(**k):
+            v = juez.leer({"candidatos": [dict({"id": 1, "nota": 8, "decision": "subir", "se_entiende_solo": True, "tiene_final": True,
+                                                "relleno": False}, **k)]}, {1})[1]
+            return juez.nota_final(v, "directo", True), juez.por_que_tope(v, "directo", True)
+        self.assertEqual(nota(clase="choque", especial=False), (4, "choque como tantos"))
+        self.assertEqual(nota(clase="Persecución", especial=False)[0], 4)
+        self.assertEqual(nota(clase="tiroteo", especial=True), (8, ""))
+        self.assertEqual((nota(clase="otro", especial=False)[0], nota()[0], nota(clase="choque")[0]), (8, 8, 8))
+        self.assertNotIn("Me estampo en moto y salgo disparado", juez.ANCLAS["directo"])
+        ficha = juez.ficha(1, {"inicio": 0, "fin": 40, "titulo": "x", "antes": "Tienes que traerme el coche"})
+        self.assertIn("Justo antes se decía (no sale en el clip; de qué va la misión): Tienes que traerme el coche", ficha)
+
+    def test_4_como_se_escribe(self):
+        lee = lambda t: ordenes.interpretar(t)[1]  # noqa: E731
+        self.assertEqual(lee("/clip 24 2:11:30 2:14:10"), {"directo": "24", "trozos": [[7890.0, 8050.0]], "titulo": ""})
+        self.assertEqual(lee("/clip 54:20 - 55:10 título: Rescato a Rafa"),
+                         {"directo": "", "trozos": [[3260.0, 3310.0]], "titulo": "Rescato a Rafa"})
+        self.assertEqual(lee("/clip #24 2:11:30-2:12:15, 2:16:20-2:17:15")["trozos"], [[7890.0, 7935.0], [8180.0, 8235.0]])
+        self.assertEqual(lee("/clip 28/12 1:00:00 1:00:30")["directo"], "28/12")
+        for mal, dice in (("/clip 24", "dónde empieza"), ("/clip 24 2:11:30", "dónde empieza"), ("/clip 24 2:11 2:14", "¿Son horas"),
+                          ("/clip 24 2:11:30 2:14:40", "no puede pasar de 180"), ("/clip 2:14:10 2:11:30", "antes de empezar"),
+                          ("/clip 1:75:00 1:76:00", "no existe"), ("/clip 1:00:00 1:00:30 título:", "falta el título")):
+            with self.assertRaises(ordenes.FechaMal) as ex:
+                ordenes.interpretar(mal)
+            self.assertIn(dice, str(ex.exception))
+        self.assertIn("/clip 24", ordenes.AYUDA)
+
+    def estado(self):
+        return {"vods": {"9": {"titulo": "GTA 6 Modo Historia #24 | PS5", "juego": "Grand Theft Auto VI", "segundos": 12432,
+                               "creado": "2026-12-31T13:27:26Z", "estado": "ideas", "yt_tramos": [["slSNowcuENM", -3.0, 12436]],
+                               "ideas": [{"n": n, "estado": "propuesta", "titulo": "x", "inicio": 1, "fin": 2, "trozos": [[1, 2]]}
+                                         for n in range(1, 6)]},
+                         "ytd-AAAAAAAAAAA": {"titulo": "GTA 6 #13", "segundos": 9000, "creado": "2026-12-10T13:00:00Z", "estado": "ideas",
+                                             "ideas": [{"n": 6, "estado": "propuesta", "titulo": "y", "inicio": 1, "fin": 2,
+                                                        "trozos": [[1, 2]]}]}}}
+
+    def pedir(self, e, texto, **k):
+        from shorts import principal
+        self.assertEqual(ordenes.atender(e, [texto]), [])
+        with mock.patch.object(ordenes, "mandar", lambda t: self.mensajes.append(t) or True), \
+                mock.patch.object(principal.twitch, "canal", lambda *a, **k_: {"vods": k.get("twitch", [])}), \
+                mock.patch.object(principal, "_directos_youtube", lambda: k.get("youtube", [])), contextlib.redirect_stdout(io.StringIO()):
+            for d in e.pop("_pedidos_clip"):
+                principal._pedido_clip({"twitch": "x"}, e, d)
+        return e["vods"]["9"]["ideas"]
+
+    def test_5_se_apunta_como_una_idea_mas(self):
+        e = self.estado()
+        i = self.pedir(e, "/clip 24 2:11:30 2:14:10")[-1]
+        # El 6 es de otro directo: sigue la cuenta sin pisarlo. Los minutos de YouTube pasan a los de Twitch (3 s de desfase)
+        self.assertEqual((i["n"], i["trozos"], i["estado"], i["previa"], i["sin_titulo"]), (7, [[7893.0, 8053.0]], "propuesta", "pedida", True))
+        self.assertIn("✂️ Idea 7: «GTA 6 Modo Historia #24 | PS5», 2:11:30-2:14:10 (160 s)", self.mensajes[0])
+        self.assertIn("YouTube puede bloquearlo", self.mensajes[0])
+        self.assertEqual(ordenes.clips_pendientes(e), [("9", i)])
+        self.assertTrue(est._activa(e["vods"]["9"]))
+        # Con título suyo, sin tocar; y sin decir el directo, el último
+        i = self.pedir(e, "/clip 10:00 10:40 título: Rescato a Rafa")[-1]
+        self.assertEqual((i["n"], i["titulo"], "sin_titulo" in i), (8, "Rescato a Rafa", False))
+        # Más allá del final no se apunta
+        with self.assertRaises(ordenes.FechaMal):
+            self.pedir(e, "/clip 24 3:40:00 3:40:30")
+        self.assertEqual(len(e["vods"]["9"]["ideas"]), 7)
+        # Uno que no existe: se dice cuáles hay
+        self.pedir(e, "/clip 77 1:00:00 1:00:30")
+        self.assertIn("lleva el número 77", self.mensajes[-1])
+        # Uno que aún no se había mirado sale de Twitch y no se da por hecho: la ronda lo procesará igual
+        self.pedir(e, "/clip 25 1:00:00 1:00:30", twitch=[{"id": "10", "titulo": "GTA 6 #25", "creado": "2027-01-01T13:00:00Z",
+                                                          "segundos": 8000, "juego": "Grand Theft Auto VI"}])
+        self.assertEqual((e["vods"]["10"]["estado"], len(e["vods"]["10"]["ideas"])), ("pendiente", 1))
+
+    def previas(self, e, ok=True, falla=None, analisis=None):
+        from shorts import montaje, principal
+        est.guardar(e, self.ruta)
+        montados, videos = [], []
+
+        def montar(entrada, trozos, titulo, subs, archivo, reg):
+            if falla:
+                raise falla
+            montados.append((trozos, titulo))
+
+        def titular(idea, *a, **k):
+            idea["titulo"] = "Rescato a Rafa a tiros en el almacén"
+            return True
+        with mock.patch.object(principal.fuente, "urls", lambda *a, **k: {"video": "v"}), \
+                mock.patch.object(principal, "_buscar_vod", lambda conf, v, e_: ({"id": v, "titulo": "GTA 6 #24", "juego": "", "segundos": 1,
+                                                                                "creado": ""}, {})), \
+                mock.patch.object(principal, "_alinear_youtube", lambda *a: None), \
+                mock.patch.object(principal.seleccion, "titular_a_mano", titular), \
+                mock.patch.object(principal.est, "cargar_analisis", lambda *a: analisis), \
+                mock.patch.object(montaje, "montar_trozos", montar), \
+                mock.patch.object(montaje, "revisar_desnudos", lambda *a, **k: (ok, "detalle")), \
+                mock.patch.object(ordenes, "mandar", lambda t: self.mensajes.append(t) or True), \
+                mock.patch.object(ordenes, "mandar_video", lambda a, t, **k: videos.append(t) or True), contextlib.redirect_stdout(io.StringIO()):
+            principal._previas_clip({}, self.ruta, self.dir)
+        return est.cargar(self.ruta)["vods"]["9"]["ideas"][-1], montados, videos
+
+    def test_6_se_monta_y_se_ensena_antes_de_subirlo(self):
+        e = self.estado()
+        self.pedir(e, "/clip 24 2:11:30 2:14:10")
+        i, montados, videos = self.previas(e)
+        self.assertEqual(montados, [([[7893.0, 8053.0]], "Rescato a Rafa a tiros en el almacén")])
+        self.assertEqual((i["estado"], i["previa"], "sin_titulo" in i), ("propuesta", "mandada", False))
+        self.assertIn("✂️ 7. Rescato a Rafa a tiros en el almacén (160 s)\n/subir 7 mañana 19:00", videos[0])
+        self.assertEqual(ordenes.clips_pendientes(est.cargar(self.ruta)), [])
+        # Nada se sube solo; y luego va con /subir como cualquier otra
+        e = est.cargar(self.ruta)
+        ordenes.atender(e, ["/subir 7 mañana 19:00"], programados=[])
+        self.assertEqual(e["vods"]["9"]["ideas"][-1]["estado"], "en_cola")
+
+    def test_7_avisos_y_fallos(self):
+        e = self.estado()
+        self.pedir(e, "/clip 24 2:11:30 2:14:10")
+        linea = "1" * 7900 + "0" * 20 + "1" * 5000
+        i, _, videos = self.previas(e, ok=False, analisis={"linea_hud": linea, "subtitulos": [], "duracion": 12432})
+        self.assertEqual((i["estado"], i["frenada_por"]), ("frenada", "filtro"))
+        self.assertIn("/forzar 7", videos[0])
+        self.assertIn("cinemática en 2:11:40-2:12:00", videos[0])
+        # Si no se puede montar, se reintenta con espera, se avisa una vez y a la tercera se deja
+        e = self.estado()
+        self.pedir(e, "/clip 24 2:11:30 2:14:10")
+        self.mensajes.clear()
+        for vez in (1, 2, 3):
+            i, _, videos = self.previas(e, falla=RuntimeError("ffmpeg se ha caído"))
+            self.assertEqual((i["previa_fallos"], videos), (vez, []))
+            self.assertEqual(ordenes.clips_pendientes(est.cargar(self.ruta)), [])
+            e = est.cargar(self.ruta)
+            e["vods"]["9"]["ideas"][-1].pop("previa_reintentar")
+        self.assertEqual((i["previa"], len(self.mensajes)), ("fallida", 2))
+
+    def test_8_subirlo_sin_esperar_a_verlo(self):
+        e = self.estado()
+        i = self.pedir(e, "/clip 24 2:11:30 2:12:10")[-1]
+        ordenes.atender(e, ["/subir 7 mañana 19:00"], programados=[])
+        self.assertEqual((i["estado"], i["previa"], ordenes.clips_pendientes(e)), ("en_cola", "directa", []))
+        ordenes.atender(e, ["/titulo 7 Rescato a Rafa a tiros"])
+        self.assertNotIn("sin_titulo", i)
+
+    def test_9_el_titulo_sabe_de_que_va_la_mision(self):
+        from shorts import vision
+        a = {"duracion": 12000, "subtitulos": [{"t0": 7800.0, "t1": 7803.0, "texto": "Tienes que recuperar mi coche"},
+                                               {"t0": 7900.0, "t1": 7903.0, "texto": "Sube, sube"}], "linea_hud": "1" * 12000}
+        textos, vistos = [], []
+
+        def pedir(conf, sistema, texto, ctx, validar=None, **k):
+            textos.append(texto)
+            return {"titulo": "Recupero el coche que nos robaron", "gancho": "¡Es mío!"}
+
+        def mirar(fotos, *a_, pregunta="", **k):
+            vistos.append(len(fotos))
+            return {"descripcion": "Un hombre se sube a un coche azul", "accion": 5, "bruto": {"como_acaba": "arranca y se va"}}
+        idea = {"inicio": 7890.0, "fin": 8235.0, "trozos": [[7890.0, 7935.0], [8180.0, 8235.0]], "titulo": "Clip de GTA 6"}
+        with mock.patch.object(vision, "mirar", mirar), mock.patch.object(seleccion.ia, "pedir", pedir):
+            self.assertTrue(seleccion.titular_a_mano(idea, a, {}, {}, lambda t: ("foto", t), lambda *_: None))
+        self.assertEqual((idea["titulo"], idea["gancho"], vistos), ("Recupero el coche que nos robaron", "¡Es mío!", [12]))
+        self.assertIn("Lo que se decía justo antes", textos[0])
+        self.assertIn("recuperar mi coche", textos[0])
+        self.assertNotIn("racha", textos[0])
+        # Sin imagen ni IA, se queda el genérico y no se rompe nada
+        idea = {"inicio": 7890.0, "fin": 7935.0, "trozos": [[7890.0, 7935.0]], "titulo": "Clip de GTA 6"}
+        with mock.patch.object(seleccion.ia, "pedir", mock.Mock(side_effect=seleccion.ia.FalloIA("caída"))):
+            self.assertFalse(seleccion.titular_a_mano(idea, a, {}, {}, lambda t: None, lambda *_: None))
+        self.assertEqual(idea["titulo"], "Clip de GTA 6")
 
 
 if __name__ == "__main__":

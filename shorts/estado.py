@@ -90,8 +90,9 @@ def cargar_analisis(ruta_estado, vod_id):
 
 
 def _activa(v):
-    """Con algo aún por hacer: una idea en cola, programada o con TikTok pedido."""
+    """Con algo aún por hacer: una idea en cola, programada, con TikTok pedido o un /clip sin montar."""
     return any(i.get("estado") in ("en_cola", "programada") or i.get("tiktok") == "pedido"
+               or (i.get("previa") == "pedida" and i.get("estado") == "propuesta")
                for i in v.get("ideas") or [])
 
 
