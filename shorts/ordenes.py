@@ -41,6 +41,8 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "p no pasa nada\n"
          "/titulo 3 Nuevo título — cambia el título antes de subir\n"
          "/subir 4 sábado 19:00 título: Persigo a Halifax — con el título corregido\n"
+         "/subir 12 hoy 23:40 forzar — sin las 2 horas de margen que piden las de más de 1 minuto (si la música tiene "
+         "derechos, YouTube puede bloquearla ya publicada)\n"
          "/forzar 3 — súbela aunque el filtro de desnudos haya avisado (después de verla)\n"
          "/cola — qué está programado y cuándo sale\n"
          "/calendario — Shorts día a día (los dos canales) y qué días faltan\n"
@@ -277,6 +279,14 @@ def limpiar_titulo(t):
     return (t[:1].upper() + t[1:])[:95]
 
 
+_FORZAR = re.compile(r"\b(?:forzar|forzad[ao]|fu[eé]rzal[ao]|(?:a\s+la\s+)?fuerza)\b", re.I)
+
+
+def con_forzar(texto):
+    """¿«/subir 12 hoy 23:40 forzar»? (solo antes de «título»: «título: A la fuerza» no cuenta)"""
+    return bool(_FORZAR.search(re.split(r"\bt[ií]tulo\b", texto or "", maxsplit=1, flags=re.I)[0]))
+
+
 CLIP_MIN, CLIP_MAX = 8, 180                         # (YouTube admite Shorts de hasta 3 minutos)
 _TIEMPO = re.compile(r"(?<![\d:/])(?:(\d{1,2}):)?(\d{1,3}):(\d{2})(?![\d:])")
 EJEMPLO_CLIP = "ejemplo: /clip 24 2:11:30 2:14:10 (horas:minutos:segundos, el minuto que ves en YouTube)"
@@ -332,7 +342,7 @@ def interpretar(texto):
             resto, cola_titulo = resto[:m_t.start()], resto[m_t.end():]
         _igual = r"\b(?:igual|aun\s*as[ií]|aún\s*así|aunque\s+coincida)\b"
         igual = bool(re.search(_igual, resto, re.I))
-        resto = re.sub(_igual, " ", resto, flags=re.I)
+        resto = _FORZAR.sub(" ", re.sub(_igual, " ", resto, flags=re.I))      # («forzar» lo mira con_forzar)
         if m_t:
             titulo = limpiar_titulo(cola_titulo)
             if not titulo:
@@ -626,6 +636,11 @@ def duracion_idea(i):
 
 def es_de_mas_de_un_minuto(i):
     return duracion_idea(i) > MINUTO
+
+
+def pide_margen(i):
+    """¿Tiene que esperar para ver si YouTube la bloquea? Las de más de 1 minuto, si Juan no ha dicho «forzar»."""
+    return es_de_mas_de_un_minuto(i) and not i.get("sin_margen")
 
 
 def crear_ideas(momentos, maximo=7):
@@ -1093,7 +1108,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
         if len(respuestas) == antes:
             respuestas.append("No hay ideas pendientes.")
     elif orden == "subir":
-        hechas = []
+        hechas, sin_margen, forzar = [], [], con_forzar(texto)
         datos, titulo_nuevo, igual = datos
         if titulo_nuevo:
             from .seleccion import palabras_prohibidas
@@ -1159,7 +1174,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                                           f"(a menos de 1 hora). No subo la {n}: elige otra hora, o escribe "
                                           f"/subir {n} {cuando_txt} igual")
                     continue
-                if es_de_mas_de_un_minuto(i):       # (ni con «igual»: hace falta tiempo para ver si la bloquean)
+                if es_de_mas_de_un_minuto(i) and not forzar:       # (con «igual» no basta: hay que decir «forzar»)
                     minima = (ahora or est.ahora()) + timedelta(hours=MARGEN_LARGO_H)
                     if not cuando or est.fecha(cuando) < minima:
                         desde = minima + timedelta(minutes=14)      # (lo siguiente en punto de 5 min, con algo de aire)
@@ -1167,9 +1182,14 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                         respuestas.append(f"⚠️ La {n} dura {duracion_idea(i):.0f} s. Si pasa de 1 minuto, tiene que salir "
                                           f"dentro de {MARGEN_LARGO_H} horas como poco, para ver antes si YouTube la "
                                           f"bloquea por la música. Por ejemplo: /subir {n} "
-                                          f"{desde.astimezone(MADRID):%d/%m %H:%M}")
+                                          f"{desde.astimezone(MADRID):%d/%m %H:%M}\n"
+                                          f"Si te corre prisa y asumes el riesgo: /subir {n} {cuando_txt.strip()} forzar")
                         continue
                 i.update(estado="en_cola", publicar_en=cuando)
+                i.pop("sin_margen", None)
+                if forzar and es_de_mas_de_un_minuto(i):
+                    i["sin_margen"] = True
+                    sin_margen.append(str(n))
                 if i.get("previa") == "pedida":     # (un /clip pedido sin esperar a verlo: se monta ya para subirlo)
                     i["previa"] = "directa"
                 for k in ("fallos", "reintentar_en", "error", "frenada_por", "espera_publicacion", "esperaba", "limitada_desde"):
@@ -1177,7 +1197,9 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                 canal = " en Cacharrear con Juan 🔧" if canal_de_idea(e, i) == "principal" else ""
                 hechas.append(f"{n} ({bonito(cuando)}{canal}{movida})" + (" — coincide con otro, como pediste" if ya_sale else ""))
         if hechas:
-            respuestas.append("⏳ Monto y reviso: " + ", ".join(hechas) + ". Te aviso con el enlace.")
+            respuestas.append("⏳ Monto y reviso: " + ", ".join(hechas) + ". Te aviso con el enlace."
+                              + (f"\n⚠️ {', '.join(sin_margen)}: sin margen, como pediste. Si la música tiene derechos, YouTube "
+                                 "puede bloquearla ya publicada; si me entero, te aviso." if sin_margen else ""))
     elif orden == "no":
         nums, motivo = datos
         hechas = []
@@ -1219,7 +1241,8 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                                   f"https://studio.youtube.com/video/{i.get('youtube')}/edit")
             elif i.get("estado") in ("en_cola", "frenada"):
                 i["estado"] = "propuesta"
-                for k in ("publicar_en", "frenada_por", "reintentar_en", "espera_publicacion", "esperaba", "limitada_desde"):
+                for k in ("publicar_en", "frenada_por", "reintentar_en", "espera_publicacion", "esperaba", "limitada_desde",
+                          "sin_margen"):
                     i.pop(k, None)
                 respuestas.append(f"↩️ La {n} «{i['titulo']}» sale de la cola; sigue en la lista por si la quieres luego.")
             else:
@@ -1241,7 +1264,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                 respuestas.append(f"✅ La {n} queda marcada como revisada: si el filtro avisa, no la frena.")
                 continue
             caducada = (i.get("publicar_en") and est.fecha(i["publicar_en"])
-                        <= (ahora or est.ahora()) + (timedelta(hours=MARGEN_LARGO_H) if es_de_mas_de_un_minuto(i)
+                        <= (ahora or est.ahora()) + (timedelta(hours=MARGEN_LARGO_H) if pide_margen(i)
                                                      else timedelta(minutes=20)))
             # Por qué se paró: /forzar solo salta el filtro de desnudos, y solo si fue él. Una idea parada por el
             # título nunca pasó el filtro: aunque luego se cambie el título, /forzar no la da por revisada
@@ -1267,7 +1290,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                 for k in ("publicar_en", "fallos", "reintentar_en", "error"):
                     i.pop(k, None)
                 respuestas.append(f"✅ La {n} queda revisada, pero su hora ya pasó"
-                                  + (" o está demasiado cerca (dura más de 1 minuto)" if es_de_mas_de_un_minuto(i) else "")
+                                  + (" o está demasiado cerca (dura más de 1 minuto)" if pide_margen(i) else "")
                                   + f". Pídela otra vez con /subir {n} "
                                   f"y la hora nueva.")
             elif "publicar_en" in i:                # ya pedida con /subir («ya» guarda None: ahora mismo)

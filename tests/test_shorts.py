@@ -7088,6 +7088,47 @@ class TestDirecto24(unittest.TestCase):
         ordenes.atender(e, ["/titulo 7 Rescato a Rafa a tiros"])
         self.assertNotIn("sin_titulo", i)
 
+    def test_8b_forzar_salta_el_margen_de_dos_horas(self):
+        """31-dic: el clip 12 (100 s) pedido a las 23:05 para las 23:40; sin las 2 horas, el bot no lo dejaba subir de ninguna forma."""
+        from shorts import largos
+        ahora = datetime(2026, 12, 31, 22, 13, tzinfo=timezone.utc)
+
+        def pedir(texto):
+            e = self.estado()
+            e["vods"]["9"]["ideas"].append({"n": 12, "estado": "propuesta", "titulo": "Rescato a Rafa", "inicio": 7893.0, "fin": 8238.0,
+                                            "trozos": [[7893.0, 7938.0], [8183.0, 8238.0]]})
+            r = ordenes.atender(e, [texto], ahora=ahora, programados=[])
+            return e["vods"]["9"]["ideas"][-1], "\n".join(r), e
+        i, r, _ = pedir("/subir 12 hoy 23:40")
+        self.assertEqual(i["estado"], "propuesta")
+        self.assertIn("/subir 12 hoy 23:40 forzar", r)
+        i, r, _ = pedir("/subir 12 hoy 23:40 igual")                    # («igual» es para los choques: aquí no basta)
+        self.assertEqual(i["estado"], "propuesta")
+        for texto in ("/subir 12 hoy 23:40 forzar", "/subir forzar 12 hoy 23:40", "/subir 12 hoy 23:40 a la fuerza"):
+            i, r, _ = pedir(texto)
+            self.assertEqual((i["estado"], i["publicar_en"], i["sin_margen"]), ("en_cola", "2026-12-31T22:40:00Z", True), texto)
+            self.assertIn("puede bloquearla ya publicada", r)
+            with mock.patch.object(est, "ahora", lambda: ahora):
+                self.assertFalse(largos._sin_margen(i))                 # (al montarla, tampoco se devuelve)
+                self.assertTrue(largos._sin_margen(dict(i, sin_margen=False)))
+        i, _, e = pedir("/subir 12 ya forzar")
+        self.assertEqual((i["estado"], i["publicar_en"]), ("en_cola", None))
+        # Al volver a pedirla sin «forzar» o cancelarla, el permiso no se queda puesto
+        ordenes.atender(e, ["/cancelar 12"], ahora=ahora, programados=[])
+        self.assertNotIn("sin_margen", i)
+        i, _, e = pedir("/subir 12 hoy 23:40 forzar")
+        ordenes.atender(e, ["/subir 12 mañana 19:00"], ahora=ahora, programados=[])
+        self.assertEqual((i["publicar_en"], "sin_margen" in i), ("2027-01-01T18:00:00Z", False))
+        # En el título no cuenta, y las cortas no necesitan nada
+        i, _, _ = pedir("/subir 12 hoy 23:40 título: Me sacan a la fuerza")
+        self.assertEqual((i["estado"], i["titulo"]), ("propuesta", "Me sacan a la fuerza"))
+        # No salta las 2 horas con un vídeo ni el filtro de desnudos
+        e = self.estado()
+        r = "\n".join(ordenes.atender(e, ["/subir 1 hoy 23:40 forzar"], ahora=ahora, programados=[
+            {"id": "v", "titulo": "Vídeo", "publicar_en": "2026-12-31T23:00:00Z", "segundos": 900, "canal": "directo"}]))
+        self.assertNotEqual(e["vods"]["9"]["ideas"][0].get("publicar_en"), "2026-12-31T22:40:00Z")
+        self.assertNotIn("revisado_a_mano", e["vods"]["9"]["ideas"][0])
+
     def test_9_el_titulo_sabe_de_que_va_la_mision(self):
         from shorts import vision
         a = {"duracion": 12000, "subtitulos": [{"t0": 7800.0, "t1": 7803.0, "texto": "Tienes que recuperar mi coche"},
