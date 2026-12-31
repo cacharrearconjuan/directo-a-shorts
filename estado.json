@@ -63,7 +63,7 @@
   "pausa_youtube_veces": 1,
   "principal": "2026-12-31T21:31:11Z",
   "rendimiento": "2026-12-27T15:31:16Z",
-  "youtube": "2026-12-31T22:31:08Z",
+  "youtube": "2026-12-31T22:40:53Z",
   "youtube_bajada": "2026-12-26T22:46:16Z"
  },
  "principal": {
@@ -114,7 +114,7 @@
   }
  },
  "telegram": {
-  "offset": 166282960
+  "offset": 166282962
  },
  "version": 1,
  "vods": {
@@ -1252,13 +1252,15 @@
     },
     {
      "accion": 10,
-     "estado": "propuesta",
+     "estado": "en_cola",
      "filtro": "filtro de desnudos: ok (200 fotogramas)",
      "fin": 8238.0,
      "gancho": "La huida en moto acaba muy mal en plena niebla.",
      "inicio": 7893.0,
      "n": 12,
      "previa": "mandada",
+     "publicar_en": null,
+     "sin_margen": true,
      "tipo": "a_mano",
      "titulo": "Huyo en moto con niebla y acabo eliminado 🏍️",
      "trozos": [
