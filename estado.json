@@ -63,7 +63,7 @@
   "pausa_youtube_veces": 1,
   "principal": "2026-12-31T21:31:11Z",
   "rendimiento": "2026-12-27T15:31:16Z",
-  "youtube": "2026-12-31T22:01:25Z",
+  "youtube": "2026-12-31T22:10:51Z",
   "youtube_bajada": "2026-12-26T22:46:16Z"
  },
  "principal": {
@@ -114,7 +114,7 @@
   }
  },
  "telegram": {
-  "offset": 166282958
+  "offset": 166282959
  },
  "version": 1,
  "vods": {
