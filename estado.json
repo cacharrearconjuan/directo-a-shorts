@@ -28,7 +28,8 @@
    "Quemamos el coche para borrar huellas 🔥",
    "Robo el descapotable de DWNPLY y me pillan al momento 🏎️",
    "Tiroteo en plena calle y huida en coche 🚗",
-   "Me estampo contra unos contenedores y vuelco el coche 💥"
+   "Me estampo contra unos contenedores y vuelco el coche 💥",
+   "Huyo en moto con niebla y acabo eliminado 🏍️"
   ]
  },
  "gustos_principal": {
@@ -1252,7 +1253,7 @@
     },
     {
      "accion": 10,
-     "estado": "en_cola",
+     "estado": "subida",
      "filtro": "filtro de desnudos: ok (200 fotogramas)",
      "fin": 8238.0,
      "gancho": "La huida en moto acaba muy mal en plena niebla.",
@@ -1260,6 +1261,7 @@
      "n": 12,
      "previa": "mandada",
      "publicar_en": null,
+     "se_ve": "En un videojuego ambientado en zonas industriales oscuras y caminos nocturnos neblinosos, un personaje con sombrero y otro con una mochila se desplazan agachados o disparan con armas. Después, un personaje conduciendo una motocicleta acelera por una carretera iluminada por focos y bengalas en medio de la oscuridad.",
      "sin_margen": true,
      "tipo": "a_mano",
      "titulo": "Huyo en moto con niebla y acabo eliminado 🏍️",
@@ -1273,7 +1275,8 @@
        8238.0
       ]
      ],
-     "vista": "Un personaje dispara un arma en una estructura metálica, luego sube a una moto y huye por una zona con niebla hasta que aparece el mensaje de eliminado."
+     "vista": "Un personaje dispara un arma en una estructura metálica, luego sube a una moto y huye por una zona con niebla hasta que aparece el mensaje de eliminado.",
+     "youtube": "DINVjc5cKyE"
     }
    ],
    "intentos": 1,
