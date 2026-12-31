@@ -6955,11 +6955,16 @@ class TestDirecto24(unittest.TestCase):
             v = juez.leer({"candidatos": [dict({"id": 1, "nota": 8, "decision": "subir", "se_entiende_solo": True, "tiene_final": True,
                                                 "relleno": False}, **k)]}, {1})[1]
             return juez.nota_final(v, "directo", True), juez.por_que_tope(v, "directo", True)
-        self.assertEqual(nota(clase="choque", especial=False), (4, "choque como tantos"))
+        self.assertEqual(nota(clase="tiroteo", especial=False), (4, "tiroteo como tantos"))
+        # Los choques no se descartan (Juan, esa misma noche: gustan), pero tienen que acabar como los demás
+        self.assertEqual(nota(clase="choque", especial=False), (8, ""))
+        self.assertEqual(nota(clase="choque", especial=False, tiene_final=False)[0], 5)
         self.assertEqual(nota(clase="Persecución", especial=False)[0], 4)
         self.assertEqual(nota(clase="tiroteo", especial=True), (8, ""))
         self.assertEqual((nota(clase="otro", especial=False)[0], nota()[0], nota(clase="choque")[0]), (8, 8, 8))
-        self.assertNotIn("Me estampo en moto y salgo disparado", juez.ANCLAS["directo"])
+        self.assertIn("subir, 8: «Me estampo en moto contra un camión»", juez.ANCLAS["directo"])
+        self.assertNotIn("choque", juez.CRITERIOS["directo"].split("Juan DESCARTA siempre")[1])
+        self.assertIn("los choques y vuelcos sí", ordenes.texto_gustos({"gustos": {"si": ["Me estampo"], "no": []}}))
         ficha = juez.ficha(1, {"inicio": 0, "fin": 40, "titulo": "x", "antes": "Tienes que traerme el coche"})
         self.assertIn("Justo antes se decía (no sale en el clip; de qué va la misión): Tienes que traerme el coche", ficha)
 
