@@ -6968,6 +6968,28 @@ class TestDirecto24(unittest.TestCase):
         ficha = juez.ficha(1, {"inicio": 0, "fin": 40, "titulo": "x", "antes": "Tienes que traerme el coche"})
         self.assertIn("Justo antes se decía (no sale en el clip; de qué va la misión): Tienes que traerme el coche", ficha)
 
+    def test_3b_los_temas_que_mas_se_ven_se_buscan_en_los_cuatro_pasos(self):
+        """Juan, 1-ene: aviones, base militar, retos, muertes tontas y peatones raros. Los cuatro pasos tienen que saberlo: si
+        falta en uno, el barrido no lo ve, el juez lo tira o el título no lo cuenta."""
+        from shorts import juez, seleccion
+        barrido = seleccion.BARRIDO.format(n=20, paso=5)
+        for texto in (seleccion.SISTEMA, barrido, juez.CRITERIOS["directo"]):
+            for tema in ("avión", "base militar", "muerte tonta", "peatón"):
+                self.assertIn(tema, texto)
+        for texto in (seleccion.SISTEMA, juez.CRITERIOS["directo"], juez.ANCLAS["directo"], juez.EXTRA["directo"][0]):
+            self.assertIn("reto", texto)
+        for texto in (seleccion.TITULAR, juez.CRITERIOS["directo"]):
+            self.assertIn("sin decir cómo", texto)                      # el título plantea el intento, no lo destripa
+        # Volar sin que pase nada es como conducir
+        self.assertIn("conducir o volar", barrido)
+        self.assertIn("conducir o volar", juez.CRITERIOS["directo"].split("Juan DESCARTA siempre")[1])
+        # Que lo maten también es un final
+        for texto in (barrido, seleccion.HISTORIA.format(n=9, dur=40, segundos="1=0")):
+            self.assertIn("matado", texto)
+        self.assertIn("lo matan", seleccion.DESENLACE.format(n=12, paso=5, que="x", oido=""))
+        # Lo de Cacharrear con Juan no cambia
+        self.assertNotIn("avión", juez.CRITERIOS["principal"] + juez.ANCLAS["principal"] + juez.EXTRA["principal"][0])
+
     def test_4_como_se_escribe(self):
         lee = lambda t: ordenes.interpretar(t)[1]  # noqa: E731
         self.assertEqual(lee("/clip 24 2:11:30 2:14:10"), {"directo": "24", "trozos": [[7890.0, 8050.0]], "titulo": ""})

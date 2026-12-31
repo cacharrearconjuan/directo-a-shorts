@@ -28,11 +28,16 @@ CRITERIOS = {
         "personaje que la lía, un momento importante de la historia (un rescate, "
         "un golpe, una traición), una huida en un vehículo raro o con historia (se ve de quién huye, qué se complica y "
         "cómo acaba), algo absurdo o con gracia, aunque sea una conversación.\n"
-        "Juan DESCARTA siempre: conducir de un sitio a otro (aunque sea deprisa, de noche o con la poli detrás), "
+        "También los BUSCA, porque es de lo que más se ve en los Shorts de GTA 6: robar un avión, un caza, un helicóptero o un "
+        "vehículo militar; colarse en la base militar; un reto que se entiende (se ve qué intenta y si lo consigue, aunque le "
+        "salga mal); una muerte tonta por su propio error; y un peatón u otro personaje que reacciona raro, o un fallo del "
+        "juego con gracia. Tienen que verse en la imagen y acabar dentro del clip, como los demás.\n"
+        "Juan DESCARTA siempre: conducir o volar de un sitio a otro (aunque sea deprisa, de noche o con la poli detrás), "
         "las persecuciones o tiroteos cualquiera sin nada especial, los clips que se cortan antes del desenlace y "
         "los que no se entienden sin el resto del directo. Una muerte o un «HAS FALLADO» solo vale si se ve qué "
         "la provoca y tiene gracia.\n"
-        "Títulos: en primera persona del jugador si encaja («me»), sin spoilers, sin nombrar drogas, sexo ni "
+        "Títulos: en primera persona del jugador si encaja («me»); si es un intento o un reto, puede plantearlo sin decir cómo "
+        "acaba («Intento…», «¿Consigo…?»); sin spoilers, sin nombrar drogas, sexo ni "
         "desnudos (di «el encargo», «el paquete»), sin copiar los carteles en mayúsculas, y un personaje solo si "
         "los datos lo nombran."
     ),
@@ -52,20 +57,23 @@ CRITERIOS = {
 }
 
 # Ejemplos de cómo decide Juan (los títulos con comillas son ideas reales que eligió o descartó; los
-# de 7 y 6, sin comillas, marcan dónde está el listón)
+# que van sin comillas marcan dónde está el listón)
 ANCLAS = {
     "directo": (
         "- subir, 9: «Me infiltro en la planta: sigilo y pistola en la nuca». Entra a escondidas, encañona a un "
         "guardia y sale: concreto, tenso y con final.\n"
         "- subir, 8: «Escapo en moto de agua bajo la noche mientras me persiguen». Un vehículo raro, se ve de quién huye y "
         "cómo se libra.\n"
+        "- subir, 9: roba un caza de la base militar y consigue despegar, o lo derriban al salir. Se ve qué intenta y cómo acaba.\n"
+        "- subir, 8: un reto que se ve entero: intenta colarse sin que lo vean y lo consigue, o lo pillan.\n"
         "- subir, 8: «Me estampo en moto contra un camión». El golpe se ve de lleno, se entiende al momento y acaba.\n"
         "- subir, 7 (justo en el listón): una huida que se entiende y acaba bien, aunque no sea de las que se "
         "recuerdan.\n"
+        "- subir, 7: una muerte tonta por su propio error, o un peatón que reacciona raro: corto, se ve y tiene gracia.\n"
         "- flojo, 6 (se queda fuera): un momento con gracia que tarda en arrancar, o cuyo final se intuye pero no "
         "se ve claro.\n"
         "- flojo, 5: un tiroteo en un almacén que se entiende, pero igual que tantos otros: nada especial.\n"
-        "- descartar, 3: «Conduciendo por la ciudad en GTA 6». Solo conducción.\n"
+        "- descartar, 3: «Conduciendo por la ciudad en GTA 6». Solo conducción (lo mismo si vuela sin que pase nada).\n"
         "- descartar, 3: «Me lanzo a la persecución nocturna por la ciudad». Una persecución en coche sin nada más."
     ),
     "principal": (
@@ -135,9 +143,10 @@ EXTRA = {
         "- «clase»: lo que es en el fondo: «choque» (choque, vuelco, atropello o caída que se ve, también si una huida acaba "
         "así), «tiroteo», «persecucion» (huida o "
         "persecución), «conduccion» u «otro».\n"
-        "- «especial»: true solo si tiene algo que no pasa en cualquier partida y sabes decir qué es (un vehículo raro, algo "
-        "absurdo, un personaje que la lía, un momento clave de la historia). Que sea fuerte, vistoso o espectacular NO lo "
-        "hace especial: un tiroteo contra guardias o una huida en coche sin nada más es false.\n",
+        "- «especial»: true solo si tiene algo que no pasa en cualquier partida y sabes decir qué es (un vehículo raro, un "
+        "avión, un helicóptero o un vehículo militar robado, colarse en la base militar, un reto que se ve si lo consigue, algo "
+        "absurdo, una muerte tonta, un personaje que la lía o que reacciona raro, un momento clave de la historia). Que sea "
+        "fuerte, vistoso o espectacular NO lo hace especial: un tiroteo contra guardias o una huida en coche sin nada más es false.\n",
         "\"se_ve\": true|false, \"clase\": \"choque|tiroteo|persecucion|conduccion|otro\", \"especial\": true|false, "),
 }
 
