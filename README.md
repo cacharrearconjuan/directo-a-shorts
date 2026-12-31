@@ -228,6 +228,7 @@ Se contesta en el mismo canal:
 | Orden | Qué hace |
 |---|---|
 | `/subir 1 hoy 19:00, 3 sábado 19:00, 5 ya` | monta, revisa y sube o programa (hora de España; sin hora, a las 19:00). Si a esa hora ya sale otro Short, avisa y no lo sube; con `igual` al final, sí |
+| `/subir 12 hoy 23:40 forzar` | sin las 2 horas de margen que se piden a los Shorts de más de 1 minuto. Sirven para ver si YouTube los bloquea por la música antes de que salgan; con `forzar`, el riesgo es de quien lo pide. No salta el filtro de desnudos ni las 2 horas con un vídeo |
 | `/subir 4 sábado 19:00 título: Persigo a Halifax` | lo mismo, con el título corregido (también en el texto del vídeo) |
 | `/cola` | qué está programado en YouTube y cuándo sale |
 | `/cancelar 3` | quita de la cola una idea que aún no se ha subido |

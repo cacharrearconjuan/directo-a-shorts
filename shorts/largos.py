@@ -1550,21 +1550,22 @@ def _hora_pasada(idea):
 
 
 MOTIVO_MARGEN = ("dura más de 1 minuto y ya no queda tiempo para ver si YouTube la bloquea antes de que salga. Pídela otra "
-                 "vez con /subir {n} y una hora dentro de 2 horas o más.")
+                 "vez con /subir {n} y una hora dentro de 2 horas o más, o añade «forzar» al final si asumes el riesgo.")
 
 
 def _sin_margen(idea):
     """¿Un Short de más de 1 minuto que saldría antes de que la revisión de cada hora (_avisar_bloqueos) pueda verlo?
     Al pedirlo se exigen 2 horas; aquí, tras esperar en la cola, que quede al menos 1."""
     f = est.fecha(idea.get("publicar_en"))
-    return (ordenes.es_de_mas_de_un_minuto(idea) and not idea.get("subiendo_desde")
+    return (ordenes.pide_margen(idea) and not idea.get("subiendo_desde")
             and (not f or f < est.ahora() + timedelta(minutes=60)))
 
 
 def _devolver(idea, motivo, marca=" 🔧"):
     """La idea vuelve a la lista sin subirse (no es un fallo) y se dice por qué."""
     idea["estado"] = "propuesta"
-    for k in ("publicar_en", "reintentar_en", "espera_publicacion", "esperaba", "limitada_desde", "error", "fallos"):
+    for k in ("publicar_en", "reintentar_en", "espera_publicacion", "esperaba", "limitada_desde", "error", "fallos",
+              "sin_margen"):
         idea.pop(k, None)
     ordenes.mandar(f"⚠️{marca} No subo la {idea['n']} «{idea['titulo']}»: {motivo}")
 
