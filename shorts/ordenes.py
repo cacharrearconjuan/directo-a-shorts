@@ -13,6 +13,7 @@ y lee lo que se publica allí):
   /personaje Halifax: el jefe del muelle        enseña un nombre para los títulos
   /ideas                                       vuelve a mandar la lista
   /directo 20                                  saca ideas del directo #20 (de Twitch o, si ya lo borró, de YouTube)
+  /clip 24 2:11:30 2:14:10                     monta justo ese trozo del directo #24 y te lo manda antes de subirlo
   /tiktok 171 · /tiktok todos                  manda el vídeo y el texto para TikTok de un Short 🔧 ya programado
   /ayuda
 
@@ -50,6 +51,10 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "/directo último · /directo 13/12 · /directo <enlace de YouTube> — el último directo, el de ese día o "
          "ese directo\n"
          "   (Twitch borra los directos a los 7 días: los más viejos los saco de YouTube)\n"
+         "/clip 24 2:11:30 2:14:10 — el trozo que tú digas del directo #24: te mando el vídeo con su título y lo subes con "
+         "/subir\n"
+         "   Con varios trozos: /clip 24 2:11:30 2:12:15 2:16:20 2:17:15 · Con tu título: … título: Rescato a Rafa\n"
+         "   Sin número de directo, el último. Como mucho, 3 minutos en total\n"
          "/video <enlace> (o /cacharrea <enlace>) — 5 ideas de un vídeo de Cacharrear con Juan 🔧 · "
          "/video último — el último que subiste\n"
          "   En Oculto también vale. Orden: /idiomas → /video → /subir (con fecha) → y al final prográmalo en Studio\n"
@@ -272,6 +277,40 @@ def limpiar_titulo(t):
     return (t[:1].upper() + t[1:])[:95]
 
 
+CLIP_MIN, CLIP_MAX = 8, 180                         # (YouTube admite Shorts de hasta 3 minutos)
+_TIEMPO = re.compile(r"(?<![\d:/])(?:(\d{1,2}):)?(\d{1,3}):(\d{2})(?![\d:])")
+EJEMPLO_CLIP = "ejemplo: /clip 24 2:11:30 2:14:10 (horas:minutos:segundos, el minuto que ves en YouTube)"
+
+
+def leer_clip(resto):
+    """«24 2:11:30 2:14:10 título: X» → {"directo": "24", "trozos": [[7890, 8050]], "titulo": "X"}. Con más de dos
+    tiempos, de dos en dos: varios trozos pegados en el mismo Short."""
+    titulo, m_t = "", re.search(r"\bt[ií]tulo\b", resto, re.I)
+    if m_t:
+        titulo, resto = limpiar_titulo(resto[m_t.end():]), resto[:m_t.start()]
+        if not titulo:
+            raise FechaMal(f"falta el título tras «título:» ({EJEMPLO_CLIP} título: Rescato a Rafa)")
+    hallados = list(_TIEMPO.finditer(resto))
+    if len(hallados) < 2 or len(hallados) % 2:
+        raise FechaMal(f"/clip necesita dónde empieza y dónde acaba ({EJEMPLO_CLIP})")
+    ts = [int(m.group(1) or 0) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) for m in hallados]
+    if any(int(m.group(3)) > 59 or (m.group(1) and int(m.group(2)) > 59) for m in hallados):
+        raise FechaMal(f"ese tiempo no existe: los minutos y los segundos llegan a 59 ({EJEMPLO_CLIP})")
+    trozos = [[float(a), float(b)] for a, b in zip(ts[::2], ts[1::2])]
+    for a, b in trozos:
+        if b <= a:
+            raise FechaMal(f"el trozo acaba ({hms(b)}) antes de empezar ({hms(a)}); {EJEMPLO_CLIP}")
+    total = sum(b - a for a, b in trozos)
+    if total < CLIP_MIN:
+        raise FechaMal(f"de {hms(trozos[0][0])} a {hms(trozos[-1][1])} son {total:.0f} segundos. ¿Son horas y minutos? "
+                       f"Escríbelo con los segundos: {EJEMPLO_CLIP}")
+    if total > CLIP_MAX:
+        raise FechaMal(f"eso dura {total:.0f} segundos y un Short no puede pasar de {CLIP_MAX} (3 minutos). Quita "
+                       f"{total - CLIP_MAX:.0f} o elige solo lo mejor en varios trozos: "
+                       "/clip 24 2:11:30 2:12:15 2:16:20 2:17:15")
+    return {"directo": resto[:hallados[0].start()].strip(" \t\n,;:-–"), "trozos": trozos, "titulo": titulo}
+
+
 def interpretar(texto):
     """Texto del mensaje → (orden, datos) o None si no es una orden."""
     t = (texto or "").strip()
@@ -332,6 +371,8 @@ def interpretar(texto):
         if titulo and sum(len(n) for n, _ in pedidos) != 1:
             raise FechaMal("el título solo vale si subes una idea (ejemplo: /subir 4 sábado 19:00 título: …)")
         return "subir", (pedidos, titulo, igual)
+    if orden in ("clip", "clips", "corte", "cortar"):
+        return "clip", leer_clip(resto)
     if orden in ("no", "descartar", "fuera"):
         nums, motivo = numeros(resto)
         return "no", (nums, MOTIVOS_CORTOS.get(_sin_tildes(motivo).strip(), motivo))
@@ -615,7 +656,8 @@ def mensaje_ideas(vod_id, titulo_vod, ideas, v=None, resumen=""):
         dur = sum(b - a for a, b in i["trozos"])
         marca = {"propuesta": "", "en_cola": " ⏳", "subida": " ✅", "programada": " 📅",
                  "descartada": " ❌", "frenada": " ⚠️"}.get(i.get("estado"), "")
-        extra = f" · racha de {len(i['trozos'])} intentos" if len(i["trozos"]) > 1 else ""
+        extra = (f" · {len(i['trozos'])} trozos" if i.get("tipo") == "a_mano" else
+                 f" · racha de {len(i['trozos'])} intentos") if len(i["trozos"]) > 1 else ""
         lineas.append(f"{i['n']}. {i['titulo']}{marca}")
         lineas.append(f"   {hms(i['inicio'])} · {dur:.0f} s{extra} · {enlace(vod_id, i['inicio'], v)}")
         if es_de_mas_de_un_minuto(i):
@@ -630,6 +672,8 @@ def mensaje_ideas(vod_id, titulo_vod, ideas, v=None, resumen=""):
     if resumen:
         lineas += [resumen, ""]
     lineas.append("Contesta aquí, por ejemplo: /subir 1 hoy 19:00, 3 sábado 19:00 · /no 2 motivo · /ayuda")
+    if canal_de(vod_id) == "directo":
+        lineas.append("✂️ ¿Falta un momento bueno? Dime el minuto y lo monto: /clip 2:11:30 2:14:10")
     return "\n".join(lineas)
 
 
@@ -639,7 +683,9 @@ def texto_gustos(e, maximo=12, canal="directo"):
     g = (e.get("gustos_principal") if canal == "principal" else e.get("gustos")) or {}
     partes = []
     if g.get("si"):
-        partes.append("Ejemplos de Shorts que Juan SÍ ha elegido: " + "; ".join(f"«{x}»" for x in g["si"][-maximo:]))
+        partes.append("Ejemplos de Shorts que Juan SÍ ha elegido: " + "; ".join(f"«{x}»" for x in g["si"][-maximo:])
+                      + (". Ya están publicados: otro choque u otro tiroteo parecido no le interesa" if canal == "directo"
+                         else ""))
     if g.get("no"):
         partes.append("Ideas que Juan ha DESCARTADO y por qué (no propongas nada parecido): "
                       + "; ".join(g["no"][-maximo:]))
@@ -983,6 +1029,9 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
     if orden == "directo":
         e["pedido_directo"] = datos
         return
+    if orden == "clip":                             # (sale del estado en el mismo paso: principal._pedido_clip)
+        e.setdefault("_pedidos_clip", []).append(datos)
+        return
     if orden == "video":
         e["pedido_video"] = datos
         respuestas.append("🔎 🔧 Busco ese vídeo en Cacharrear con Juan; te aviso en cuanto me ponga.")
@@ -1055,6 +1104,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
             i = idea(n)
             if i and i.get("estado") not in ("subida", "programada"):
                 i["titulo"] = titulo_nuevo
+                i.pop("sin_titulo", None)
                 respuestas.append(f"✏️ Título de la {n}: «{titulo_nuevo}»")
         for nums, cuando_txt in datos:
             # «/subir 213 26 sábado 19:00»: el 26 no es una idea, es el día (va pegado al día de la semana)
@@ -1120,6 +1170,8 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                                           f"{desde.astimezone(MADRID):%d/%m %H:%M}")
                         continue
                 i.update(estado="en_cola", publicar_en=cuando)
+                if i.get("previa") == "pedida":     # (un /clip pedido sin esperar a verlo: se monta ya para subirlo)
+                    i["previa"] = "directa"
                 for k in ("fallos", "reintentar_en", "error", "frenada_por", "espera_publicacion", "esperaba", "limitada_desde"):
                     i.pop(k, None)
                 canal = " en Cacharrear con Juan 🔧" if canal_de_idea(e, i) == "principal" else ""
@@ -1153,6 +1205,7 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
                               f"(https://studio.youtube.com/video/{i.get('youtube')}/edit).")
         else:
             i["titulo"] = titulo
+            i.pop("sin_titulo", None)
             respuestas.append(f"✏️ Título de la {n}: «{titulo}»")
     elif orden == "tiktok":
         respuestas.append(pedir_tiktok(e, datos, idea, ahora))
@@ -1280,6 +1333,49 @@ def tiktok_pendientes(e, ahora=None):
             if i.get("tiktok") == "pedido" and i.get("youtube") and (r is None or r <= ahora):
                 out.append((k, i))
     return sorted(out, key=lambda ki: ki[1].get("publicar_en") or "")
+
+
+def crear_clip(e, clave, datos, etiqueta="", ahora=None):
+    """La idea del trozo que marca Juan con /clip, ya en el directo `clave`. Los tiempos son los que se ven en YouTube: se
+    pasan a los de Twitch si se sabe el desfase. Su número no lo tiene ninguna otra idea de los directos."""
+    v = e["vods"][clave]
+    tramos = v.get("yt_tramos") or []
+    desfase = tramos[0][1] if len(tramos) == 1 and tramos[0][1] is not None else 0.0
+    trozos = [[max(0.0, round(a - desfase, 1)), round(b - desfase, 1)] for a, b in datos["trozos"]]
+    dura = float(v.get("segundos") or 0)
+    if dura and max(b for _, b in trozos) > dura + 5:
+        raise FechaMal(f"«{v.get('titulo') or 'ese directo'}» dura {hms(dura)} y pides hasta "
+                       f"{hms(max(b for _, b in datos['trozos']))}")
+    if datos.get("titulo"):
+        from .seleccion import palabras_prohibidas
+        if palabras_prohibidas(datos["titulo"]):
+            raise FechaMal(f"«{palabras_prohibidas(datos['titulo'])}» no puede ir en el título (YouTube lo castiga)")
+    usados = {i["n"] for k, x in e["vods"].items() if canal_de(k) == "directo" for i in x.get("ideas") or []}
+    base = max((i["n"] for i in v.get("ideas") or []), default=0)      # (sigue la cuenta de ese directo)
+    n = next((x for x in [*range(base + 1, 101), *range(1, 101)] if x not in usados), None)
+    if n is None:
+        raise FechaMal("no quedan números libres del 1 al 100 para otra idea")
+    idea = {"n": n, "inicio": min(a for a, _ in trozos), "fin": max(b for _, b in trozos), "trozos": trozos,
+            "titulo": datos.get("titulo") or f"Clip de {etiqueta or 'mi directo'}", "gancho": "", "tipo": "a_mano",
+            "vista": "", "accion": None, "estado": "propuesta", "previa": "pedida"}
+    if not datos.get("titulo"):
+        idea["sin_titulo"] = True
+    v.setdefault("ideas", []).append(idea)
+    if v.get("estado") not in ("procesando", "pedido", "pendiente"):
+        v["actualizado"] = est.iso(ahora or est.ahora())
+    return idea
+
+
+def clips_pendientes(e, ahora=None):
+    """[(clave, idea)] de los /clip que aún no se han montado para enseñárselos a Juan."""
+    ahora = ahora or est.ahora()
+    out = []
+    for k, v in (e.get("vods") or {}).items():
+        for i in v.get("ideas") or []:
+            r = est.fecha(i.get("previa_reintentar"))
+            if i.get("previa") == "pedida" and i.get("estado") == "propuesta" and (r is None or r <= ahora):
+                out.append((k, i))
+    return sorted(out, key=lambda ki: ki[1]["n"])
 
 
 def _lista(i):

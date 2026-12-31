@@ -24,11 +24,12 @@ CRITERIOS = {
     "directo": (
         "Canal «Directo con Juan»: Shorts de sus directos de GTA 6 (modo historia), en castellano de España.\n"
         "Juan SÍ elige algo concreto que se recuerda y se entiende sin haber visto el directo, con principio y "
-        "final: infiltrarse en una misión, un personaje que la lía, un choque o un tortazo espectacular, una "
-        "huida en un vehículo raro o con historia (se ve de quién huye, qué se complica y cómo acaba), algo absurdo "
-        "o con gracia, aunque sea una conversación.\n"
+        "final: infiltrarse en una misión, un personaje que la lía, un momento importante de la historia (un rescate, "
+        "un golpe, una traición), una huida en un vehículo raro o con historia (se ve de quién huye, qué se complica y "
+        "cómo acaba), algo absurdo o con gracia, aunque sea una conversación.\n"
         "Juan DESCARTA siempre: conducir de un sitio a otro (aunque sea deprisa, de noche o con la poli detrás), "
-        "las persecuciones o tiroteos cualquiera sin nada especial, los clips que se cortan antes del desenlace y "
+        "las persecuciones o tiroteos cualquiera sin nada especial, los choques y vuelcos de siempre (estamparse contra un "
+        "camión, un muro o una farola: «es lo típico»), los clips que se cortan antes del desenlace y "
         "los que no se entienden sin el resto del directo. Una muerte o un «HAS FALLADO» solo vale si se ve qué "
         "la provoca y tiene gracia.\n"
         "Títulos: en primera persona del jugador si encaja («me»), sin spoilers, sin nombrar drogas, sexo ni "
@@ -56,12 +57,14 @@ ANCLAS = {
     "directo": (
         "- subir, 9: «Me infiltro en la planta: sigilo y pistola en la nuca». Entra a escondidas, encañona a un "
         "guardia y sale: concreto, tenso y con final.\n"
-        "- subir, 9: «Me estampo en moto y salgo disparado». Un choque espectacular que se entiende al momento.\n"
+        "- subir, 8: «Escapo en moto de agua bajo la noche mientras me persiguen». Un vehículo raro, se ve de quién huye y "
+        "cómo se libra.\n"
         "- subir, 7 (justo en el listón): una huida que se entiende y acaba bien, aunque no sea de las que se "
         "recuerdan.\n"
         "- flojo, 6 (se queda fuera): un momento con gracia que tarda en arrancar, o cuyo final se intuye pero no "
         "se ve claro.\n"
         "- flojo, 5: un tiroteo en un almacén que se entiende, pero igual que tantos otros: nada especial.\n"
+        "- flojo, 4: «Me estampo en moto contra un camión». Se entiende y es vistoso, pero es lo típico y ya hay muchos.\n"
         "- descartar, 3: «Conduciendo por la ciudad en GTA 6». Solo conducción.\n"
         "- descartar, 3: «Me lanzo a la persecución nocturna por la ciudad». Una persecución en coche sin nada más."
     ),
@@ -128,11 +131,17 @@ EXTRA = {
         "- «tiene_final»: ya se ha comprobado en la imagen; copia lo que dice «Final» de cada ficha (si no lo dice, "
         "decídelo tú). «Después del corte» NO sale en el clip.\n"
         "- «se_ve»: false si lo que hace especial al clip solo se oye o se lee y la imagen enseña otra cosa (se oye un "
-        "control de la policía y solo se ve un coche circulando); true si se ve.\n",
-        "\"se_ve\": true|false, "),
+        "control de la policía y solo se ve un coche circulando); true si se ve.\n"
+        "- «clase»: lo que es en el fondo: «choque» (choque, vuelco, atropello o caída), «tiroteo», «persecucion» (huida o "
+        "persecución), «conduccion» u «otro».\n"
+        "- «especial»: true solo si tiene algo que no pasa en cualquier partida y sabes decir qué es (un vehículo raro, algo "
+        "absurdo, un personaje que la lía, un momento clave de la historia). Que sea fuerte, vistoso o espectacular NO lo "
+        "hace especial: un choque, un vuelco o un tiroteo contra guardias sin nada más es false.\n",
+        "\"se_ve\": true|false, \"clase\": \"choque|tiroteo|persecucion|conduccion|otro\", \"especial\": true|false, "),
 }
 
 TOPE_SIN_IMAGEN = {"directo": 6, "principal": 7}
+COMUNES = ("choque", "tiroteo", "persecucion", "conduccion")      # sin nada especial, no llegan ni a floja (Juan, 31-dic)
 
 
 def _corto(texto, maximo=700, cabeza=420, cola=260):
@@ -162,6 +171,8 @@ def ficha(k, c):
     if c.get("final_visto") is not None:
         lineas.append("Final (comprobado en la imagen): " + (("sí, " + str(c.get("como_acaba") or "se ve cómo acaba"))[:220]
                                                              if c["final_visto"] else "no, se queda a medias"))
+    if c.get("antes"):
+        lineas.append("Justo antes se decía (no sale en el clip; de qué va la misión): " + _corto(c["antes"], 240, 240, 0))
     if c.get("dicho"):
         lineas.append("Se dice: " + _corto(c["dicho"]))
     if c.get("voz"):
@@ -254,6 +265,8 @@ def leer(out, ids):
                   "tiktok_gancho": " ".join(str(x.get("tiktok_gancho") or "").split())[:150],
                   "tiktok_comentario": " ".join(str(x.get("tiktok_comentario") or "").split())[:120],
                   "se_ve": _bool(x.get("se_ve")),
+                  "clase": re.sub(r"[^a-z]", "", _sin_tildes(x.get("clase") or ""))[:20],
+                  "especial": _bool(x.get("especial")),
                   "motivo": " ".join(str(x.get("motivo") or "").split())[:200]}
     return res
 
@@ -271,6 +284,8 @@ def nota_final(v, canal, con_imagen):
         n = min(n, 5)
     if canal == "directo" and v.get("se_ve") is False:
         n = min(n, 4)                               # se oye, pero la imagen es otra: no llega ni a floja (Juan, 26-dic)
+    if canal == "directo" and v.get("clase") in COMUNES and v.get("especial") is False:
+        n = min(n, 4)
     if canal == "principal" and v["gancho_inicio"] is False:
         n -= 2
     if not con_imagen:
@@ -288,6 +303,8 @@ def por_que_tope(v, canal, con_imagen):
                                ("flojo", v["decision"] == "flojo" and v["nota"] > 6),
                                ("sin final", v["tiene_final"] is False),
                                ("se oye pero no se ve", canal == "directo" and v.get("se_ve") is False),
+                               (f"{v.get('clase')} como tantos", canal == "directo" and v.get("clase") in COMUNES
+                                and v.get("especial") is False),
                                ("sin gancho", canal == "principal" and v["gancho_inicio"] is False),
                                ("sin imagen", not con_imagen)) if si]
     return ", ".join(motivos)

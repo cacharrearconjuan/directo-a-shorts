@@ -143,7 +143,8 @@ El flujo lleva además un `schedule` cada 30 min de respaldo.
   se propone), `separacion` (150 s entre ideas) y `hueco_partida` (5 s de corte tolerado en la partida).
 - `vision.max_revisiones` (20): cuántos momentos de un directo se miran en la primera ronda, con al menos 2 por cada
   media hora; `segundas_rondas` y `por_ronda`: cuántos más si no salen 5.
-- `desenlace`: cada cuántos segundos y hasta dónde se busca cómo acaba la acción. `tramos_vacios`: a partir de cuántos
+- `desenlace`: cada cuántos segundos y hasta dónde se busca cómo acaba la acción. Un final no vale si el barrido vio que la
+  escena seguía (`sigue_margen_s`, 8) o que la misma acción continúa en los 2 minutos siguientes (`sigue_s`, 120). `tramos_vacios`: a partir de cuántos
   minutos de partida se vuelve a preguntar por un tramo sin propuestas, y a qué modelos. `voz`: el ritmo y los topes de
   audio de Whisper (plan gratis de Groq).
 - `juez`: el listón y cuántos candidatos se miran (ver «El juez»).
@@ -235,6 +236,7 @@ Se contesta en el mismo canal:
 | `/titulo 3 Nuevo título` | cambia el título antes de subir |
 | `/forzar 3` | sube una idea que frenó el filtro de desnudos (después de verla) |
 | `/directo 20` | saca ideas del directo #20 (si Twitch aún lo guarda) y las manda con sus vídeos. Va en un trabajo aparte: mientras, las demás órdenes se siguen atendiendo. Si ya tenía ideas, se quedan con su número y las nuevas siguen la cuenta |
+| `/clip 24 2:11:30 2:14:10` | monta justo ese trozo del directo #24, le pone título y te manda el vídeo antes de subirlo; luego va con `/subir`, como las demás ideas. Los minutos son los que se ven en YouTube. Varios trozos en un Short: `/clip 24 2:11:30 2:12:15 2:16:20 2:17:15`. Con tu título: `… título: Rescato a Rafa`. Sin número, el último directo. Máximo, 3 minutos en total |
 | `/video <enlace>` | saca ideas de un vídeo largo de Cacharrear con Juan 🔧 (público u **Oculto** en modo discreto). Privado o programado no se puede bajar (sin cookies): ponlo en Oculto, pide `/video` y `/subir`, y prográmalo al final |
 | `/tiktok 171` · `/tiktok todos` | vuelve a montar un Short de Cacharrear con Juan ya programado (o todos los que faltan) y manda el vídeo y el texto para TikTok. Los nuevos llegan solos al programarlos |
 | `/ideas` · `/ayuda` | vuelve a mandar la lista · ayuda |

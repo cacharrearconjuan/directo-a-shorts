@@ -216,7 +216,9 @@
   "desenlace": {
     "paso_s": 5,
     "ventana_s": 60,
-    "maximo": 20
+    "maximo": 20,
+    "sigue_margen_s": 8,
+    "sigue_s": 120
   },
   "tramos_vacios": {
     "minutos_partida": 3,
