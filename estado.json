@@ -56,11 +56,11 @@
  "ideas_vod_principal": "yt:e2QwCWMDXDg",
  "latido": {
   "cron": "2026-12-31T21:41:10Z",
-  "pausa_youtube_desde": "2026-12-27T17:12:06Z",
-  "pausa_youtube_hasta": "2026-12-28T07:52:39Z",
-  "pausa_youtube_modificada": "2026-12-28T04:52:39Z",
-  "pausa_youtube_ultimo": "2026-12-28T04:52:39Z",
-  "pausa_youtube_veces": 5,
+  "pausa_youtube_desde": "2026-12-31T21:51:40Z",
+  "pausa_youtube_hasta": "2026-12-31T22:51:40Z",
+  "pausa_youtube_modificada": "2026-12-31T21:51:40Z",
+  "pausa_youtube_ultimo": "2026-12-31T21:51:40Z",
+  "pausa_youtube_veces": 1,
   "principal": "2026-12-31T21:31:11Z",
   "rendimiento": "2026-12-27T15:31:16Z",
   "youtube": "2026-12-31T21:01:22Z",
@@ -1251,16 +1251,16 @@
      "vista": "Un personaje sube a un coche azul descapotable en un patio y huye conduciendo por las calles de la ciudad. Al final: El personaje conduce el coche azul por la ciudad y llega a una heladería."
     },
     {
-     "accion": null,
+     "accion": 10,
      "estado": "propuesta",
+     "filtro": "filtro de desnudos: ok (200 fotogramas)",
      "fin": 8238.0,
-     "gancho": "",
+     "gancho": "La huida en moto acaba muy mal en plena niebla.",
      "inicio": 7893.0,
      "n": 12,
-     "previa": "pedida",
-     "sin_titulo": true,
+     "previa": "mandada",
      "tipo": "a_mano",
-     "titulo": "Clip de GTA 6",
+     "titulo": "Huyo en moto con niebla y acabo eliminado 🏍️",
      "trozos": [
       [
        7893.0,
@@ -1271,7 +1271,7 @@
        8238.0
       ]
      ],
-     "vista": ""
+     "vista": "Un personaje dispara un arma en una estructura metálica, luego sube a una moto y huye por una zona con niebla hasta que aparece el mensaje de eliminado."
     }
    ],
    "intentos": 1,
