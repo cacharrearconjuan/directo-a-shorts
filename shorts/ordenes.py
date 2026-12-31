@@ -699,7 +699,7 @@ def texto_gustos(e, maximo=12, canal="directo"):
     partes = []
     if g.get("si"):
         partes.append("Ejemplos de Shorts que Juan SÍ ha elegido: " + "; ".join(f"«{x}»" for x in g["si"][-maximo:])
-                      + (". Ya están publicados: otro choque u otro tiroteo parecido no le interesa" if canal == "directo"
+                      + (". Ya están publicados: otro tiroteo parecido no le interesa; los choques y vuelcos sí, aunque ya haya" if canal == "directo"
                          else ""))
     if g.get("no"):
         partes.append("Ideas que Juan ha DESCARTADO y por qué (no propongas nada parecido): "

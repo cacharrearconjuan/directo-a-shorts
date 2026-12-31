@@ -25,8 +25,8 @@ SISTEMA = (
     "trama, ni en el momento ni en el título.\n"
     "3. Nada de desnudos, sexo, clubes de striptease, drogas ni violencia gratuita contra civiles.\n"
     "4. Lo que Juan elige: algo concreto que se recuerda y se entiende solo, con principio y final "
-    "(infiltrarse en una misión, un personaje que la lía, un momento importante de la historia, una huida en un "
-    "vehículo raro, un animal suelto, algo absurdo o con gracia). Los choques y vuelcos de siempre, un 4. No confundas dos cosas: una HUIDA CON "
+    "(infiltrarse en una misión, un personaje que la lía, un choque, un vuelco o un tortazo que se vea bien, un momento importante "
+    "de la historia, una huida en un vehículo raro, un animal suelto, algo absurdo o con gracia). No confundas dos cosas: una HUIDA CON "
     "HISTORIA (se ve de qué o de quién huye, qué se complica y cómo acaba) vale y lleva su nota normal; la "
     "CONDUCCIÓN VACÍA (ir de un sitio a otro, aunque sea deprisa, de noche o con la poli lejos, sin que pase "
     "nada) lleva un 3 o un 4, igual que un tiroteo cualquiera sin nada especial. Un momento que acaba en [HAS FALLADO] (la pantalla roja "
@@ -734,8 +734,8 @@ BARRIDO = (
     "«empieza»: el número del fotograma en el que arranca. «acaba»: el del fotograma en el que ya se ve RESUELTA (ha caído "
     "el último enemigo, ha salido o escapado, lo han pillado, se ha estrellado); 0 si en el último sigue a medias.\n"
     "«como_acaba»: una frase corta con lo que se ve en ese fotograma; \"\" si «acaba» es 0.\n"
-    "«accion»: de 0 a 10. «nota»: de 1 a 10, lo que engancharía a alguien que no ha visto el directo (5 = un tiroteo o "
-    "un choque como tantos; 8 = se recuerda).\n"
+    "«accion»: de 0 a 10. «nota»: de 1 a 10, lo que engancharía a alguien que no ha visto el directo (5 = un tiroteo como "
+    "tantos; 8 = un buen choque o algo que se recuerda).\n"
     "Responde solo JSON: {{\"descripcion\": \"lo mismo que que_pasa\", \"hay\": true, \"clave\": 0, "
     "\"que_pasa\": \"...\", \"empieza\": 1, \"acaba\": 0, \"como_acaba\": \"\", \"accion\": 0, \"nota\": 0}}")
 
