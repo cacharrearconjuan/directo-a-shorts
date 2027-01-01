@@ -477,8 +477,9 @@ def _api(metodo, datos=None, timeout=30, token=None):
                      timeout=timeout)
 
 
-def mandar(texto, html=False):
-    """Manda un mensaje al chat. Con html=True, el texto va en HTML (p. ej. un <pre> que se copia de un toque)."""
+def mandar(texto, html=False, copiar=None):
+    """Manda un mensaje al chat. Con html=True, el texto va en HTML (p. ej. un <pre> que se copia de un toque).
+    `copiar` = (rótulo, texto): un botón debajo que deja ese texto copiado. Si Telegram no lo acepta, va sin botón."""
     if not (token_ordenes() and os.environ.get("TELEGRAM_CHAT_ID")):
         print("[telegram] sin TELEGRAM_ORDENES_TOKEN o sin TELEGRAM_CHAT_ID; no se manda el mensaje")
         return False
@@ -489,7 +490,12 @@ def mandar(texto, html=False):
                      "disable_web_page_preview": True}
             if html:
                 datos["parse_mode"] = "HTML"
+            if copiar and i + 3900 >= len(texto):            # (en el último trozo; Telegram admite hasta 256 letras)
+                datos["reply_markup"] = {"inline_keyboard": [[{"text": copiar[0], "copy_text": {"text": copiar[1][:256]}}]]}
             r = _api("sendMessage", datos)
+            if r.status == 400 and datos.pop("reply_markup", None):
+                print(f"[telegram] sin el botón de copiar ({red.sin_urls(r.texto[:150])})")
+                r = _api("sendMessage", datos)
             if r.ok or (r.status and r.status < 500 and r.status != 429):
                 break
             import time

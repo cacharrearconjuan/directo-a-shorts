@@ -1826,7 +1826,7 @@ class TestTikTok(unittest.TestCase):
         videos, textos = [], []
         archivo = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False).name
         with mock.patch.object(o, "mandar_video", lambda ruta, texto, ligero=True: videos.append((ruta, texto, ligero)) or True), \
-                mock.patch.object(o, "mandar", lambda texto, html=False: textos.append((texto, html)) or True):
+                mock.patch.object(o, "mandar", lambda texto, html=False, copiar=None: textos.append((texto, html)) or True):
             self.assertTrue(tiktok.mandar(archivo, _idea_tiktok(publicar_en="2026-12-28T18:00:00Z"), ahora=self.AHORA))
         ruta, pie, ligero = videos[0]
         self.assertEqual((ruta, ligero), (archivo, False))                   # tal cual, sin bajarle la calidad
@@ -3677,11 +3677,41 @@ class TestRetencionYCuotas(ConRed):
         enviados = []
         with mock.patch.object(tiktok, "para_telegram", lambda r, t: r), \
                 mock.patch.object(ordenes, "mandar_video", lambda *a, **k: True), \
-                mock.patch.object(ordenes, "mandar", lambda t, html=False: enviados.append(t) or True):
+                mock.patch.object(ordenes, "mandar", lambda t, html=False, copiar=None: enviados.extend([t, copiar]) or True):
             tiktok.mandar("x.mp4", dict(idea, n=1))
+            tiktok.mandar("x.mp4", dict(idea, n=1, tiktok_comentario=""))
         self.assertIn("📌 Comentario para fijar", enviados[0])
-        self.assertIn("¿En qué versión tienes tu PS5?", enviados[0])
+        self.assertIn("<code>¿En qué versión tienes tu PS5?</code>", enviados[0])
+        self.assertEqual(enviados[1], ("📋 Copiar el comentario", "¿En qué versión tienes tu PS5?"))
+        self.assertNotIn("📌", enviados[2])                    # sin comentario, ni texto ni botón
+        self.assertIsNone(enviados[3])
         self.assertIn("35 a 65 s", juez.CRITERIOS["principal"])
+
+    def test_el_comentario_de_tiktok_se_copia_con_un_boton(self):
+        """Juan, 1-ene: el bloque corto del comentario no traía «Copiar código» y no podía pegarlo en TikTok."""
+        from shorts import ordenes, red
+        pedidos, sale = [], [red.Resp(200, b"{}", "")]
+
+        def api(metodo, datos=None, **k):
+            pedidos.append(json.loads(json.dumps(datos)))
+            return sale[min(len(pedidos), len(sale)) - 1]
+        with mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "t", "TELEGRAM_CHAT_ID": "1"}), \
+                mock.patch.object(ordenes, "_api", api):
+            self.assertTrue(ordenes.mandar("<code>¿Cuál usas?</code>", html=True, copiar=("📋 Copiar", "¿Cuál usas?")))
+            self.assertEqual(pedidos[0]["reply_markup"],
+                             {"inline_keyboard": [[{"text": "📋 Copiar", "copy_text": {"text": "¿Cuál usas?"}}]]})
+            pedidos.clear()
+            ordenes.mandar("x" * 4000, copiar=("📋", "y" * 300))  # en dos trozos: solo en el último, y sin pasar de 256
+            self.assertEqual(["reply_markup" in p for p in pedidos], [False, True])
+            self.assertEqual(len(pedidos[1]["reply_markup"]["inline_keyboard"][0][0]["copy_text"]["text"]), 256)
+            pedidos.clear()
+            sale[:] = [red.Resp(400, b"BUTTON_COPY_TEXT_INVALID", ""), red.Resp(200, b"{}", "")]
+            self.assertTrue(ordenes.mandar("hola", copiar=("📋", "y")))   # si no le gusta el botón, llega sin él
+            self.assertEqual(["reply_markup" in p for p in pedidos], [True, False])
+            pedidos.clear()
+            sale[:] = [red.Resp(200, b"{}", "")]
+            ordenes.mandar("hola")
+            self.assertNotIn("reply_markup", pedidos[0])
 
 
 class TestRevisionGeminiFinal(ConRed):
