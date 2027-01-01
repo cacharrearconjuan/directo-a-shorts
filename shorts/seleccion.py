@@ -1128,6 +1128,17 @@ def _familias(texto):
     return {k for k, r in enumerate(_FAMILIAS) if r.search(texto or "")}
 
 
+# Cómo se cuenta un golpe («estrella» no: «seis estrellas» son las de la policía)
+_GOLPE = re.compile(r"\bchoc|\bchoqu|\bestrell(?:a|an|ado|ada|arse|ó)\b|estamp|\bvuelc|\bvolc|atropell|colisi|accident|impact|"
+                    r"empotr|\bca(?:e|en|er|ída|ídas|ído|yó)\b|sal(?:e|en|ir) (?:volando|despedid)", re.I)
+
+
+def acaba_en_golpe(c):
+    """¿El final que se ve en la imagen es el propio golpe? Luego Juan se levanta y sigue conduciendo, y eso no es «quedarse a
+    medias»: con el #24 se perdían así la moto contra el camión (un 8) y otro camión (un 7), y los choques gustan (1-ene)."""
+    return bool(c.get("final_visto") and _GOLPE.search(str(c.get("como_acaba") or "")))
+
+
 def acaba_de_verdad(c, escenas, conf, dmax=None):
     """¿El final del clip aguanta con lo que el barrido vio después? "" si sí; si no, por qué. Del #24, el rescate se daba por
     resuelto en 2:14:30 aunque el propio barrido veía acción hasta 2:14:44 y la huida en 2:16 (Juan, 31-dic: «no termina»).
@@ -1286,7 +1297,7 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
         for c in a_juzgar:
             if _una_pieza(c):
                 encuadrar(c, conf)
-                if c.get("final_visto"):
+                if c.get("final_visto") and not acaba_en_golpe(c):     # (si acaba en un golpe, cuando se sepa la clase)
                     motivo = acaba_de_verdad(c, ctx.get("escenas"), conf)
                     if motivo:
                         _quitar_final(c, motivo, registro)
@@ -1308,6 +1319,14 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
             return False
         for c in a_juzgar:                          # solo los que se iban a proponer: una pregunta más por cada uno
             if _una_pieza(c) and c.get("final_visto") and (c.get("juez_nota") or 0) >= 5:
+                if acaba_en_golpe(c):
+                    if (c.get("juez") or {}).get("clase") == "choque":
+                        registro(f"[final] {hms(c['inicio'])}-{hms(c['fin'])} el golpe es el final: {c['como_acaba'][:120]}")
+                        continue
+                    motivo = acaba_de_verdad(c, ctx.get("escenas"), conf)      # un tiroteo o una huida con un golpe por medio
+                    if motivo:
+                        _quitar_final(c, motivo, registro)
+                        continue
                 try:
                     if sigue_a_medias(c, analisis, conf, ctx, fotograma, registro):
                         _quitar_final(c, "lo de después es más de lo mismo", registro)
