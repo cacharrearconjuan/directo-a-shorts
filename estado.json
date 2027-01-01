@@ -58,11 +58,11 @@
  "ideas_vod_principal": "yt:e2QwCWMDXDg",
  "latido": {
   "cron": "2027-01-01T11:31:04Z",
-  "pausa_youtube_desde": "2026-12-31T21:51:40Z",
-  "pausa_youtube_hasta": "2027-01-01T02:02:35Z",
-  "pausa_youtube_modificada": "2026-12-31T23:02:35Z",
-  "pausa_youtube_ultimo": "2026-12-31T23:02:35Z",
-  "pausa_youtube_veces": 2,
+  "pausa_youtube_desde": "2027-01-01T11:35:03Z",
+  "pausa_youtube_hasta": "2027-01-01T12:35:03Z",
+  "pausa_youtube_modificada": "2027-01-01T11:35:03Z",
+  "pausa_youtube_ultimo": "2027-01-01T11:35:03Z",
+  "pausa_youtube_veces": 1,
   "principal": "2027-01-01T11:10:53Z",
   "rendimiento": "2026-12-27T15:31:16Z",
   "youtube": "2027-01-01T11:01:19Z",
@@ -1283,42 +1283,42 @@
      "youtube": "DINVjc5cKyE"
     },
     {
-     "accion": null,
+     "accion": 3,
      "estado": "propuesta",
+     "filtro": "filtro de desnudos: ok (196 fotogramas)",
      "fin": 2686.0,
-     "gancho": "",
+     "gancho": "¡Vuelo rasante y toma de tierra!",
      "inicio": 2588.0,
      "n": 13,
-     "previa": "pedida",
-     "sin_titulo": true,
+     "previa": "mandada",
      "tipo": "a_mano",
-     "titulo": "Clip de GTA 6",
+     "titulo": "Aterrizo esta avioneta en el hangar",
      "trozos": [
       [
        2588.0,
        2686.0
       ]
      ],
-     "vista": ""
+     "vista": "Una avioneta vuela baja sobre un paisaje montañoso y arbolado, y luego aterriza en una pista de tierra junto a unos hangares."
     },
     {
-     "accion": null,
+     "accion": 3,
      "estado": "propuesta",
+     "filtro": "filtro de desnudos: ok (118 fotogramas)",
      "fin": 9419.0,
-     "gancho": "",
+     "gancho": "Aterrizar era más difícil de lo que parecía.",
      "inicio": 9360.0,
      "n": 14,
-     "previa": "pedida",
-     "sin_titulo": true,
+     "previa": "mandada",
      "tipo": "a_mano",
-     "titulo": "Clip de GTA 6",
+     "titulo": "¡Estrello la avioneta al atardecer! 🛩️",
      "trozos": [
       [
        9360.0,
        9419.0
       ]
      ],
-     "vista": ""
+     "vista": "Una avioneta vuela al atardecer sobre un campo y finalmente se estrella o falla la misión."
     }
    ],
    "intentos": 1,
