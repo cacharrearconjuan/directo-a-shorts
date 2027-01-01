@@ -55,18 +55,14 @@
   ]
  },
  "ideas_vod": "2974048733",
- "ideas_vod_principal": "yt:e2QwCWMDXDg",
+ "ideas_vod_principal": "yt:L7kfTisPvUY",
  "latido": {
   "cron": "2027-01-01T15:40:46Z",
-  "pausa_youtube_desde": "2027-01-01T11:35:03Z",
-  "pausa_youtube_hasta": "2027-01-01T12:35:03Z",
-  "pausa_youtube_modificada": "2027-01-01T11:35:03Z",
-  "pausa_youtube_ultimo": "2027-01-01T11:35:03Z",
-  "pausa_youtube_veces": 1,
+  "pausa_youtube_modificada": "2027-01-01T15:42:26Z",
   "principal": "2027-01-01T15:40:47Z",
   "rendimiento": "2026-12-27T15:31:16Z",
   "youtube": "2027-01-01T15:01:17Z",
-  "youtube_bajada": "2026-12-26T22:46:16Z"
+  "youtube_bajada": "2027-01-01T15:42:26Z"
  },
  "principal": {
   "desde": "2026-12-18T23:41:01Z",
@@ -2122,10 +2118,100 @@
    "youtube_largo": "JmN2TupXad4"
   },
   "yt:L7kfTisPvUY": {
-   "actualizado": "2027-01-01T15:40:48Z",
+   "actualizado": "2027-01-01T15:45:58Z",
    "base": 320,
    "canal": "principal",
-   "estado": "pedido",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 150.03,
+     "floja": true,
+     "gancho": "Crea tu propio PKG de YouTube en un clic eligiendo firmware y región",
+     "inicio": 59.6,
+     "n": 321,
+     "nota_juez": 3,
+     "que_pasa": "Repasa la página web y sus desplegables para elegir la versión de firmware (desde 11.60 hasta 14) y la región de YouTube en PS5.",
+     "sin_final": true,
+     "tiktok_comentario": "¿Qué versión de firmware tienes ahora en tu consola?",
+     "tiktok_gancho": "¿No sabes qué archivo de YouTube toca según la versión de tu PS5? Mira esto.",
+     "tipo": "largo",
+     "titulo": "Cómo elegir firmware y región en la web de YouTube PS5 🌐",
+     "trozos": [
+      [
+       59.6,
+       150.03
+      ]
+     ],
+     "vista": "Se muestra una página web en verde para descargar YouTube en PS5, con menús desplegables para elegir el firmware y un cuadro de diálogo para unir y descargar archivos."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 293.02,
+     "floja": true,
+     "gancho": "Transfiere e instala el PKG de YouTube en tu PS5 al instante",
+     "inicio": 200.6,
+     "n": 322,
+     "nota_juez": 3,
+     "que_pasa": "Explica que la web descarga la aplicación directamente desde los servidores de Sony uniendo firmware y región, e instala las versiones americana, europea y japonesa en la PS5.",
+     "sin_final": true,
+     "tiktok_comentario": "¿En qué versión de sistema tienes tu PS5 ahora mismo?",
+     "tiktok_gancho": "Así descargas YouTube directo de los servidores de Sony y listo para tu PS5.",
+     "tipo": "largo",
+     "titulo": "YouTube PKG desde Sony en 1 clic: une firmware y región 🔧",
+     "trozos": [
+      [
+       200.6,
+       293.02
+      ]
+     ],
+     "vista": "Se muestra una página web verde de descarga para la aplicación de YouTube en PS5 y posteriormente la interfaz del programa de gestión con una pantalla en negro."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 464.27,
+     "gancho": "El archivo que debes mover por FTP para que funcione el exploit",
+     "inicio": 405.35,
+     "n": 323,
+     "nota_juez": 8,
+     "que_pasa": "Muestra en el explorador de archivos la ruta exacta user/download donde sustituir el archivo antiguo por el nuevo de YouTube para dejar listo el Y2JB.",
+     "tiktok_comentario": "¿Usas la versión europea, americana o japonesa en tu PS5?",
+     "tiktok_gancho": "Si no encuentras dónde meter el archivo en tu PS5, esta es la ruta exacta.",
+     "tipo": "largo",
+     "titulo": "Dónde poner el archivo de Y2JB en PS5 (user/download) 📁",
+     "trozos": [
+      [
+       405.35,
+       464.27
+      ]
+     ],
+     "vista": "Se muestra una pantalla de ordenador donde se navega por carpetas de un explorador de archivos y páginas web relacionadas con la descarga de archivos para PS5."
+    },
+    {
+     "accion": null,
+     "estado": "propuesta",
+     "fin": 537.38,
+     "gancho": "Mira lo que pasa si intentas abrir Payload Manager sin lanzar antes el exploit de YouTube",
+     "inicio": 474.81,
+     "n": 324,
+     "nota_juez": 7,
+     "que_pasa": "Enseña cómo Payload Manager da error sin lanzar antes el exploit y cómo, tras cargar la versión japonesa de YouTube, vuelve a abrir sin problemas.",
+     "tiktok_comentario": "¿Te ha funcionado a la primera con la versión japonesa o usas otra?",
+     "tiktok_gancho": "Si te salta error al abrir Payload Manager en tu PS5, mira por qué pasa.",
+     "tipo": "largo",
+     "titulo": "Payload Manager da error sin exploit ❌",
+     "trozos": [
+      [
+       474.81,
+       537.38
+      ]
+     ],
+     "vista": "Se muestra la interfaz de una aplicación de streaming o control remoto con la pantalla de una consola mostrando menús, errores al intentar abrir Payload Manager y el funcionamiento normal de otras opciones."
+    }
+   ],
    "intentos": 0,
    "pedido_en": "2027-01-01T15:40:48Z",
    "segundos": 635,
