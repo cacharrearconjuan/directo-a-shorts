@@ -30,7 +30,8 @@
    "Tiroteo en plena calle y huida en coche 🚗",
    "Me estampo contra unos contenedores y vuelco el coche 💥",
    "Huyo en moto con niebla y acabo eliminado 🏍️",
-   "Me estampo en moto contra un camión 💥"
+   "Me estampo en moto contra un camión 💥",
+   "Aterrizo esta avioneta en el hangar"
   ]
  },
  "gustos_principal": {
@@ -60,11 +61,11 @@
  "ideas_vod_principal": "yt:L7kfTisPvUY",
  "latido": {
   "cron": "2027-01-01T21:01:10Z",
-  "pausa_youtube_modificada": "2027-01-01T21:26:05Z",
+  "pausa_youtube_modificada": "2027-01-01T21:35:16Z",
   "principal": "2027-01-01T21:10:58Z",
   "rendimiento": "2026-12-27T15:31:16Z",
   "youtube": "2027-01-01T21:31:05Z",
-  "youtube_bajada": "2027-01-01T21:26:05Z"
+  "youtube_bajada": "2027-01-01T21:35:16Z"
  },
  "principal": {
   "desde": "2026-12-18T23:41:01Z",
@@ -1283,7 +1284,7 @@
     },
     {
      "accion": 3,
-     "estado": "en_cola",
+     "estado": "programada",
      "filtro": "filtro de desnudos: ok (196 fotogramas)",
      "fin": 2686.0,
      "gancho": "¡Vuelo rasante y toma de tierra!",
@@ -1291,6 +1292,7 @@
      "n": 13,
      "previa": "mandada",
      "publicar_en": "2027-01-02T18:00:00Z",
+     "se_ve": "Se muestra un paisaje montañoso y boscoso con caminos de tierra donde vuela un hidroavión ligero de color gris y azul. El avión realiza un vuelo bajo sobre el terreno, desciende cerca de unas laderas y finalmente aterriza junto a unos edificios rurales.",
      "tipo": "a_mano",
      "titulo": "Aterrizo esta avioneta en el hangar",
      "trozos": [
@@ -1299,7 +1301,8 @@
        2686.0
       ]
      ],
-     "vista": "Una avioneta vuela baja sobre un paisaje montañoso y arbolado, y luego aterriza en una pista de tierra junto a unos hangares."
+     "vista": "Una avioneta vuela baja sobre un paisaje montañoso y arbolado, y luego aterriza en una pista de tierra junto a unos hangares.",
+     "youtube": "GZbMo08_d2k"
     },
     {
      "accion": 3,
