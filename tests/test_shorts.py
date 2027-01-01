@@ -6535,7 +6535,7 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
             self.assertLessEqual(m["inicio"], 1000)
             self.assertGreaterEqual(m["fin"], 1000 + largo)
 
-    def historia(self, respuestas, c=None, a=None, nota=8, final_juez=False, conf=None, escenas=None):
+    def historia(self, respuestas, c=None, a=None, nota=8, final_juez=False, conf=None, escenas=None, clase=""):
         """revisar_y_elegir con un clip y la visión de mentira (una respuesta por llamada, en orden)."""
         from shorts import juez, vision
         c = c or momento(1000.0, 1050.0, "Una huida que no acaba nunca", puntos=60)
@@ -6549,7 +6549,8 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
         def pedir(conf_, sistema, texto, ctx_, validar=None, **k):
             fichas.append(texto)
             n = texto.count("Título propuesto:")
-            return {"candidatos": [dict(self.veredicto(nota), id=k_, tiene_final=final_juez) for k_ in range(1, n + 1)]}
+            return {"candidatos": [dict(self.veredicto(nota, clase=clase), id=k_, tiene_final=final_juez)
+                                   for k_ in range(1, n + 1)]}
         with mock.patch.object(vision, "mirar", mirar), mock.patch.object(vision, "cartel", lambda f: ""), \
                 mock.patch.object(juez.ia, "pedir", pedir), mock.patch.object(seleccion, "poner_titulo", lambda *a_, **k: None):
             elegidos, _ = seleccion.revisar_y_elegir([c], a or self.analisis(), conf or self.CONF5, ctx, lambda t: ("foto", t),
@@ -6948,6 +6949,33 @@ class TestDirecto24(unittest.TestCase):
         # Con una nota que no llega, ni se pregunta
         _, preguntas, _, _, _ = base.historia([acaba], nota=4)
         self.assertEqual(len(preguntas), 1)
+
+    def test_2b_en_un_choque_el_golpe_es_el_final(self):
+        """Prueba del #24 (1-ene): la moto contra el camión (un 8) y otro camión (un 7) se cayeron por «lo de después es más de lo
+        mismo»: tras el golpe, Juan se levanta y sigue conduciendo."""
+        base = TestCincoIdeasYDesenlaces()
+        sigue = {"descripcion": "se levanta y continúa conduciendo", "sigue": True}
+        def mira(como, clase, escenas=None, titulo="Me estampo"):
+            c = dict(momento(1000.0, 1050.0, titulo, puntos=60))
+            elegidos, preguntas, _, _, reg = base.historia([{"empieza": 1, "acaba": 9, "como_acaba": como}, sigue], c=c, clase=clase,
+                                                           escenas=escenas)
+            return len(elegidos), len(preguntas), reg
+        for como in ("La moto está volcada en el suelo junto a un camión tras el choque.",
+                     "La camioneta choca contra una señal y un camión al salir de la carretera.",
+                     "El coche deportivo choca contra una furgoneta blanca.", "El personaje cae al agua desde el puente",
+                     "Se estrella de frente contra un muro"):
+            self.assertEqual(mira(como, "choque")[:2], (1, 1), como)    # ni se pregunta
+        self.assertTrue(any("el golpe es el final" in x for x in mira("el coche vuelca", "choque")[2]))
+        # Otra escena detrás (otro golpe, o lo que tarda en levantarse) tampoco lo quita
+        for x in ({"ini": 1030.0, "fin": 1075.0, "acaba": False, "como": "", "que": "Choca contra un camión"},
+                  {"ini": 1060.0, "fin": 1090.0, "acaba": True, "como": "escapa", "que": "Huye de la policía"}):
+            self.assertEqual(mira("el coche vuelca", "choque", [x], "Huyo y vuelco")[0], 1, x)
+            self.assertEqual(mira("el coche vuelca", "persecucion", [x], "Huyo y vuelco")[0], 0, x)
+        # Un tiroteo o una huida con un golpe por medio, y un «choque» que acaba en otra cosa, se comprueban como siempre
+        for como, clase in (("se estrella y sigue huyendo", "persecucion"), ("cae el último guardia", "tiroteo"),
+                            ("el coche vuelca", ""), ("sigue por la autopista", "choque"),
+                            ("lo persiguen con cuatro estrellas", "choque")):
+            self.assertEqual(mira(como, clase)[:2], (0, 2), (como, clase))
 
     def test_3_lo_de_siempre_no_llega_ni_a_floja(self):
         from shorts import juez
