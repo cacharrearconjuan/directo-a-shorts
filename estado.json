@@ -59,9 +59,9 @@
  "latido": {
   "cron": "2027-01-01T21:01:10Z",
   "pausa_youtube_modificada": "2027-01-01T15:42:26Z",
-  "principal": "2027-01-01T20:40:48Z",
+  "principal": "2027-01-01T21:10:58Z",
   "rendimiento": "2026-12-27T15:31:16Z",
-  "youtube": "2027-01-01T21:01:12Z",
+  "youtube": "2027-01-01T21:10:52Z",
   "youtube_bajada": "2027-01-01T15:42:26Z"
  },
  "principal": {
@@ -113,7 +113,7 @@
   }
  },
  "telegram": {
-  "offset": 166282965
+  "offset": 166282966
  },
  "version": 1,
  "vods": {
