@@ -155,10 +155,13 @@ def mandar(archivo, idea, v=None, tope_mb=TOPE_MB, ahora=None):
             return False
         mensaje = "<pre>" + html.escape(texto(idea, v)) + "</pre>"
         comentario = " ".join(str(idea.get("tiktok_comentario") or "").split())
+        copiar = None
         if comentario and not any(delicadas(comentario)):
-            # Fijarlo como primer comentario al subirlo anima a comentar desde el principio (Gemini, 20-dic)
-            mensaje += "\n\n📌 Comentario para fijar:\n<pre>" + html.escape(comentario) + "</pre>"
-        return ordenes.mandar(mensaje, html=True)
+            # Fijarlo como primer comentario al subirlo anima a comentar desde el principio (Gemini, 20-dic). Con <code> y un
+            # botón: en los bloques <pre> cortos, el Telegram de Android no pone «Copiar código» (Juan, 1-ene)
+            mensaje += "\n\n📌 Comentario para fijar:\n<code>" + html.escape(comentario) + "</code>"
+            copiar = ("📋 Copiar el comentario", comentario)
+        return ordenes.mandar(mensaje, html=True, copiar=copiar)
     finally:
         if ruta != archivo:                         # (la carpeta tiktok_* entera, no solo el vídeo)
             shutil.rmtree(os.path.dirname(ruta), ignore_errors=True)
