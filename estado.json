@@ -57,13 +57,13 @@
  "ideas_vod": "2974048733",
  "ideas_vod_principal": "yt:e2QwCWMDXDg",
  "latido": {
-  "cron": "2027-01-01T15:01:16Z",
+  "cron": "2027-01-01T15:40:46Z",
   "pausa_youtube_desde": "2027-01-01T11:35:03Z",
   "pausa_youtube_hasta": "2027-01-01T12:35:03Z",
   "pausa_youtube_modificada": "2027-01-01T11:35:03Z",
   "pausa_youtube_ultimo": "2027-01-01T11:35:03Z",
   "pausa_youtube_veces": 1,
-  "principal": "2027-01-01T15:10:51Z",
+  "principal": "2027-01-01T15:40:47Z",
   "rendimiento": "2026-12-27T15:31:16Z",
   "youtube": "2027-01-01T15:01:17Z",
   "youtube_bajada": "2026-12-26T22:46:16Z"
@@ -73,8 +73,8 @@
   "mover": [],
   "reservas": {
    "320": {
-    "en": "2026-12-27T17:11:01Z",
-    "id": "vGiPZdmBoow"
+    "en": "2027-01-01T15:40:47Z",
+    "id": "L7kfTisPvUY"
    }
   },
   "vistos": [
@@ -88,7 +88,8 @@
    "nGQ4pKkmoM4",
    "x918X__u_4o",
    "vGiPZdmBoow",
-   "SlMDfVk_oD8"
+   "SlMDfVk_oD8",
+   "L7kfTisPvUY"
   ]
  },
  "rendimiento": {
@@ -2119,6 +2120,17 @@
    "segundos": 259,
    "titulo": "¡NUEVO! 🔥 Cómo Añadir un Repositorio Externo en Payload Manager PS5 (¡Con Mi Repo Propio!)",
    "youtube_largo": "JmN2TupXad4"
+  },
+  "yt:L7kfTisPvUY": {
+   "actualizado": "2027-01-01T15:40:48Z",
+   "base": 320,
+   "canal": "principal",
+   "estado": "pedido",
+   "intentos": 0,
+   "pedido_en": "2027-01-01T15:40:48Z",
+   "segundos": 635,
+   "titulo": "¡Creé esta WEB para PS5 Y2JB! YouTube PKG de Sony en 1 Clic (Hasta 13.60 y Lista para 14.xx)",
+   "youtube_largo": "L7kfTisPvUY"
   },
   "yt:NPWbb1R4Z3s": {
    "actualizado": "2026-12-19T00:15:59Z",
