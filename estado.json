@@ -63,7 +63,7 @@
   "pausa_youtube_modificada": "2027-01-01T21:26:05Z",
   "principal": "2027-01-01T21:10:58Z",
   "rendimiento": "2026-12-27T15:31:16Z",
-  "youtube": "2027-01-01T21:20:50Z",
+  "youtube": "2027-01-01T21:31:05Z",
   "youtube_bajada": "2027-01-01T21:26:05Z"
  },
  "principal": {
@@ -115,7 +115,7 @@
   }
  },
  "telegram": {
-  "offset": 166282968
+  "offset": 166282969
  },
  "version": 1,
  "vods": {
@@ -1283,13 +1283,14 @@
     },
     {
      "accion": 3,
-     "estado": "propuesta",
+     "estado": "en_cola",
      "filtro": "filtro de desnudos: ok (196 fotogramas)",
      "fin": 2686.0,
      "gancho": "¡Vuelo rasante y toma de tierra!",
      "inicio": 2588.0,
      "n": 13,
      "previa": "mandada",
+     "publicar_en": "2027-01-02T18:00:00Z",
      "tipo": "a_mano",
      "titulo": "Aterrizo esta avioneta en el hangar",
      "trozos": [
