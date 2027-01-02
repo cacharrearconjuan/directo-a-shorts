@@ -244,7 +244,8 @@ def _vod_para_analisis(e):
     ella no se puede montar; si no hay, un vídeo 🔧 en cola o con TikTok pendiente (sin su caché, sus
     subtítulos salen con Whisper del tramo que se baja)."""
     cola = ordenes.vods_en_cola(e)
-    directos = [k for k in cola if not largos.es_largo(k)] or [k for k, _ in ordenes.clips_pendientes(e)]
+    clips = [k for k, _ in ordenes.clips_pendientes(e)]
+    directos = [k for k in cola if not largos.es_largo(k)] or [k for k in clips if not largos.es_largo(k)]
     if e.get("ideas_vod") in directos:
         return e["ideas_vod"]
     if directos:
@@ -373,6 +374,8 @@ def _pedido_clip(conf, e, datos):
     se lo enseña a Juan. Sin decir el directo, el último. Se busca primero entre los ya conocidos y, si no está, en Twitch
     y YouTube. Quien sabe qué ha sido bueno es quien jugaba: del #24, la IA mandó cinco flojas (Juan, 31-dic)."""
     pedido = datos["directo"] or "último"
+    if _clip_largo(conf, e, datos):
+        return
     sabidos = [{"id": k, "titulo": x["titulo"], "creado": x.get("creado") or "", "segundos": x.get("segundos"),
                 "yt": youtube.id_directo(k) or x.get("yt_directo")}
                for k, x in e["vods"].items() if not largos.es_largo(k) and x.get("titulo") and x.get("segundos")]
@@ -405,6 +408,30 @@ def _pedido_clip(conf, e, datos):
                    "Te mando el vídeo en unos 10 minutos para que lo veas antes de subirlo."
                    + ("\n⚠️ Pasa de 1 minuto: si suena música con derechos, YouTube puede bloquearlo."
                       if ordenes.es_de_mas_de_un_minuto(idea) else ""))
+
+
+def _clip_largo(conf, e, datos):
+    """/clip con el enlace de un vídeo de Cacharrear con Juan: True si lo era (apuntado o con su aviso). Un directo de
+    Directo con Juan, o un enlace que no se puede leer, sigue por el camino de siempre."""
+    yt_id = _id_de(datos["directo"]) if "youtu" in datos["directo"].lower() else None
+    if not yt_id or not largos.credenciales() or any(
+            yt_id == (youtube.id_directo(k) or x.get("yt_directo")) for k, x in e["vods"].items() if not largos.es_largo(k)):
+        return False
+    token = largos.acceso()
+    video = largos.info_video(token, yt_id)
+    if not video or not video.get("canal") or video["canal"] != largos.canal_principal(conf, token):
+        return False
+    if video.get("privacidad") != "public" or video.get("emision", "none") != "none":
+        ordenes.mandar("⚠️ /clip: ese vídeo de Cacharrear con Juan aún no es público, y así no lo corto. Pídelo cuando salga.")
+        return True
+    largos.hacer_publico(e, video)                  # (si se trabajó en Oculto, sigue con sus ideas y sus números)
+    idea = largos.crear_clip(e, video, datos)
+    dur = ordenes.duracion_idea(idea)
+    print(f"[ordenes] /clip: idea {idea['n']} 🔧, {len(idea['trozos'])} trozo(s), {dur:.0f} s")
+    ordenes.mandar(f"✂️ 🔧 Idea {idea['n']}: «{video['titulo']}», "
+                   + " + ".join(f"{ordenes.hms(a)}-{ordenes.hms(b)}" for a, b in datos["trozos"]) + f" ({dur:.0f} s). "
+                   "Te mando el vídeo en unos 10 minutos para que lo veas antes de subirlo.")
+    return True
 
 
 _ID_YT = re.compile(r"(?:youtu\.be/|[?&]v=|/shorts/|/live/|/embed/)([A-Za-z0-9_-]{11})")
@@ -1065,21 +1092,26 @@ def _previas_clip(conf, ruta_estado, trabajo, restaurado="", registro=print):
     e = est.cargar(ruta_estado)
     for vod_id, idea in ordenes.clips_pendientes(e)[:3]:
         v = e["vods"][vod_id]
-        if restaurado and vod_id != restaurado and not est.cargar_analisis(ruta_estado, vod_id):
+        largo = largos.es_largo(vod_id)             # (lo que se dice sale con Whisper del propio trozo: sin esperar caché)
+        if not largo and restaurado and vod_id != restaurado and not est.cargar_analisis(ruta_estado, vod_id):
             print(f"[clip] {idea['n']}: sin los subtítulos de su directo en esta ronda; va en la siguiente")
             continue
         analisis = est.cargar_analisis(ruta_estado, vod_id) or {}
-        archivo = os.path.join(trabajo, "salida", f"clip_{vod_id}_{idea['n']}.mp4")
+        archivo = os.path.join(trabajo, "salida", f"clip_{str(vod_id).replace(':', '_')}_{idea['n']}.mp4")
         try:
-            vod = _vod_de(conf, vod_id, e)
-            _, perfil = perfiles.para_juego(vod.get("juego") or "", vod["titulo"])
-            _alinear_youtube(conf, vod, v)
-            a, b = min(x[0] for x in idea["trozos"]), max(x[1] for x in idea["trozos"])
-            urls = fuente.urls(conf, vod, v, a - 3, b + 3, registro)
-            if idea.get("sin_titulo"):
-                _titular_clip(conf, vod, v, idea, analisis, perfiles.etiqueta_juego(vod.get("juego") or "", perfil), registro)
-            montaje.montar_trozos(urls["video"], idea["trozos"], idea["titulo"],
-                                  lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro)
+            if largo:
+                largos.montar_clip(vod_id[len(largos.PREFIJO):], idea, archivo, registro, conf=conf)
+            else:
+                vod = _vod_de(conf, vod_id, e)
+                _, perfil = perfiles.para_juego(vod.get("juego") or "", vod["titulo"])
+                _alinear_youtube(conf, vod, v)
+                a, b = min(x[0] for x in idea["trozos"]), max(x[1] for x in idea["trozos"])
+                urls = fuente.urls(conf, vod, v, a - 3, b + 3, registro)
+                if idea.get("sin_titulo"):
+                    _titular_clip(conf, vod, v, idea, analisis, perfiles.etiqueta_juego(vod.get("juego") or "", perfil),
+                                  registro)
+                montaje.montar_trozos(urls["video"], idea["trozos"], idea["titulo"],
+                                      lambda a, b: seleccion.subtitulos_para(analisis, a, b), archivo, registro)
         except Exception as ex:                     # (Twitch o YouTube caídos, ffmpeg…): se reintenta con espera
             bloqueo = fuente.es_bloqueo(ex)
             idea["previa_fallos"] = idea.get("previa_fallos", 0) + (0 if bloqueo else 1)
@@ -1092,15 +1124,18 @@ def _previas_clip(conf, ruta_estado, trabajo, restaurado="", registro=print):
             elif bloqueo and not idea.get("previa_avisada") or idea["previa_fallos"] == 1 and not bloqueo:
                 idea["previa_avisada"] = True
                 ordenes.mandar(f"⏳ El clip {idea['n']} tendrá que esperar: " + (
-                    "YouTube tiene frenada la conexión de casa y Twitch ya no guarda ese directo" if bloqueo else
+                    "YouTube tiene frenada la conexión de casa" + ("" if largo else " y Twitch ya no guarda ese directo")
+                    if bloqueo else
                     red.sin_urls(ex)[:120]) + f". Lo reintento sobre las {ordenes.bonito(idea['previa_reintentar'])}.")
             est.guardar(e, ruta_estado)
             continue
-        ok, detalle = montaje.revisar_desnudos(archivo, registro=registro)
-        idea["filtro"] = detalle
+        # (el filtro y las cinemáticas son cosa del juego: en un tutorial, como con sus demás ideas, no se miran)
+        ok, detalle = (None, "") if largo else montaje.revisar_desnudos(archivo, registro=registro)
+        if not largo:
+            idea["filtro"] = detalle
         if ok is False:
             idea["estado"], idea["frenada_por"] = "frenada", "filtro"
-        cine = seleccion.cinematicas(analisis, idea["trozos"])
+        cine = [] if largo else seleccion.cinematicas(analisis, idea["trozos"])
         aviso = (f"\n⚠️ Filtro de desnudos: {detalle}. Si está bien: /forzar {idea['n']}" if ok is False else "") + (
             "\n🎬 Parece que lleva cinemática en " + ", ".join(f"{ordenes.hms(x)}-{ordenes.hms(y)}" for x, y in cine[:3])
             + ": Rockstar no deja publicarlas, mejor quita ese trozo." if cine else "")
@@ -1108,7 +1143,7 @@ def _previas_clip(conf, ruta_estado, trabajo, restaurado="", registro=print):
         for k in ("previa_fallos", "previa_reintentar", "previa_avisada"):
             idea.pop(k, None)
         est.guardar(e, ruta_estado)
-        texto = (f"✂️ {idea['n']}. {idea['titulo']} ({ordenes.duracion_idea(idea):.0f} s){aviso}\n"
+        texto = (f"✂️ {'🔧 ' if largo else ''}{idea['n']}. {idea['titulo']} ({ordenes.duracion_idea(idea):.0f} s){aviso}\n"
                  f"/subir {idea['n']} mañana 19:00 · /titulo {idea['n']} Otro título · /no {idea['n']}")
         if not ordenes.mandar_video(archivo, texto):
             ordenes.mandar(texto + "\n(No he podido mandarte el vídeo; el clip está listo igual.)")
