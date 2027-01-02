@@ -7630,6 +7630,54 @@ class TestGolpes(unittest.TestCase):
         self.assertEqual(barrer(clave=16)[0]["golpe"], 476.0)   # si no se oye nada cerca, el fotograma en que se vio
         self.assertNotIn("golpe", barrer("Dispara contra varios guardias en un almacén")[0])
 
+    def test_7_si_la_segunda_mirada_no_lo_ve_una_mas_de_cerca(self):
+        """Prueba del #24 (2-ene): 1:19:02 «un coche circula», y 12 fotogramas pegados sí veían el camión."""
+        from shorts import vision
+
+        def confirmar(bruto, **mas):
+            c = dict({"inicio": 480.0, "fin": 520.0, "golpe": 500.0, "tipo": "accion", "titulo": "x", "accion": 3,
+                      "vista": "Un coche circula por la autopista", "barrido": True}, **mas)
+            pedidas = []
+            with mock.patch.object(vision, "mirar", lambda *a, **k: pedidas.append(k["pregunta"]) or {"descripcion": "x", "accion": 1,
+                                                                                                         "bruto": bruto}):
+                return seleccion.confirmar_golpe(c, CONF, {}, lambda t: "f", lambda *_: None), c, pedidas
+        bueno = {"hay": True, "clave": 9, "nota": 9, "que_pasa": "Choca contra un camión y lo vuelca", "como_acaba": "queda volcado"}
+        ok, c, pedidas = confirmar(bueno)
+        self.assertTrue(ok and "parece haber un golpe" in pedidas[0])
+        self.assertEqual((c["accion"], c["golpe"], c["acaba_s"], c["final_visto"]), (8, 502.2, 504.7, True))
+        self.assertIn("vuelca", c["vista"])
+        self.assertTrue(seleccion.acaba_en_golpe(c))            # (y el golpe cuenta como final)
+        for malo in (dict(bueno, hay=False), dict(bueno, clave=0), dict(bueno, nota=3), dict(bueno, clave=40),
+                     dict(bueno, que_pasa="El coche blanco circula por la autopista"), {}):
+            ok, c, _ = confirmar(malo)
+            self.assertFalse(ok, malo)
+            self.assertEqual((c["accion"], c["vista"], c["golpe"]), (3, "Un coche circula por la autopista", 500.0))
+        self.assertEqual(confirmar(bueno, golpe=None)[2], [])   # sin choque en el repaso, ni se pregunta
+
+    def test_8_el_choque_llega_al_juez(self):
+        from shorts import juez, vision
+        juzgados, preguntas = [], []
+
+        def mirar(fotos, *a, pregunta="", **k):
+            preguntas.append(pregunta)
+            if "parece haber un golpe" in pregunta:
+                return {"descripcion": "x", "accion": 9, "modelo": "m", "bruto": {
+                    "hay": True, "clave": 7, "nota": 7, "que_pasa": "Choca de frente contra una furgoneta", "como_acaba": "queda cruzado"}}
+            return {"descripcion": "Un coche circula", "accion": 2, "modelo": "m", "bruto": {"empieza": 1, "acaba": 0, "como_acaba": ""}}
+
+        def juzgar(conf, canal, cs, ctx, registro=print, **k):
+            juzgados.extend(c["vista"] for c in cs)
+            return False
+        a = dict(analisis_falso(2000), linea_hud="1" * 2000)
+        cs = [dict(momento(400.0, 440.0, "Choca"), puntos=50, barrido=True, golpe=420.0),
+              dict(momento(900.0, 940.0, "Pasea"), puntos=50, barrido=True)]
+        with mock.patch.object(juez, "juzgar", juzgar), mock.patch.object(vision, "mirar", mirar), \
+                mock.patch.object(seleccion, "poner_titulo", lambda *a, **k: None):
+            seleccion.revisar_y_elegir(cs, a, dict(CONF, vision={}, shorts_por_directo=2), {}, lambda t: "f", lambda *_: None)
+        self.assertEqual(juzgados[:1], ["Choca de frente contra una furgoneta"])
+        self.assertNotIn("Un coche circula", juzgados[:1])
+        self.assertEqual(sum("parece haber un golpe" in p for p in preguntas), 1)
+
 
 class TestJuezConImagenes(unittest.TestCase):
     """2-ene: el juez comparaba descripciones; Juan elegía ideas con menos nota (6,2) que las que dejaba sin contestar (6,6)."""
