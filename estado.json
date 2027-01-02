@@ -54,18 +54,19 @@
    "Cómo añadir un repo externo en Payload Manager PS5",
    "Más de 8,5 GB detectados en un USB de 4 GB formateado",
    "YouTube PKG desde Sony en 1 clic: une firmware y región 🔧",
-   "Dónde poner el archivo de Y2JB en PS5 (user/download) 📁"
+   "Dónde poner el archivo de Y2JB en PS5 (user/download) 📁",
+   "ACTIVAR CUENTA / USUARIO OFFLINE (PS5) 🎮"
   ]
  },
  "ideas_vod": "2974048733",
  "ideas_vod_principal": "yt:L7kfTisPvUY",
  "latido": {
   "cron": "2027-01-02T15:20:59Z",
-  "pausa_youtube_modificada": "2027-01-02T14:53:42Z",
+  "pausa_youtube_modificada": "2027-01-02T15:23:52Z",
   "principal": "2027-01-02T15:10:45Z",
   "rendimiento": "2026-12-27T15:31:16Z",
   "youtube": "2027-01-02T15:21:00Z",
-  "youtube_bajada": "2027-01-02T14:53:42Z"
+  "youtube_bajada": "2027-01-02T15:23:52Z"
  },
  "principal": {
   "desde": "2026-12-18T23:41:01Z",
@@ -1981,13 +1982,15 @@
      "accion": null,
      "ajustado": true,
      "descripcion": "Si tienes un perfil nuevo en la consola y no te deja abrir YouTube, o necesitas tenerlo activo sin conectarte a PSN, puedes activarlo de forma local con OnionHEN:\n\n1️⃣ Lanza el payload OnionHEN desde Payload Manager.\n2️⃣ Se abre su menú en pantalla: entra en Cuenta y juego remoto → Activación de cuenta.\n3️⃣ Comprueba que sale tu usuario (activa el que tienes abierto) y pulsa Activar cuenta.\n4️⃣ Reinicia la consola y listo.\n\n⚠️ OnionHEN avisa de que ese usuario puede perder sus partidas guardadas, porque cambia el ID de la cuenta. Mejor con un perfil nuevo.",
-     "estado": "en_cola",
+     "estado": "programada",
      "fin": 1064.0,
      "gancho": "Si tienes un perfil nuevo en la consola y no te deja abrir YouTube, o necesitas tenerlo activo sin conectarte a PSN, puedes activarlo de forma local con OnionHEN:",
      "inicio": 996.06,
      "n": 331,
      "previa": "mandada",
      "publicar_en": "2027-01-02T18:00:00Z",
+     "tiktok": "mandado",
+     "tiktok_en": "2027-01-02T15:24:59Z",
      "tipo": "a_mano",
      "titulo": "ACTIVAR CUENTA / USUARIO OFFLINE (PS5) 🎮",
      "trozos": [
@@ -2000,7 +2003,8 @@
        1064.0
       ]
      ],
-     "vista": ""
+     "vista": "",
+     "youtube": "agIFqAgBG6U"
     }
    ],
    "intentos": 0,
