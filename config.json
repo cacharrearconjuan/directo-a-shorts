@@ -220,6 +220,7 @@
     "nota_minima": 5
   },
   "golpes": {
+    "activo": false,
     "maximo": 14,
     "max_minutos": 8,
     "separacion_s": 40,

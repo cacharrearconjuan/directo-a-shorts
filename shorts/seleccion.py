@@ -877,12 +877,12 @@ CERCA_DEL_GOLPE = (-6.0, -4.0, -2.5, -1.5, -0.7, 0.0, 0.6, 1.3, 2.2, 3.5, 5.5, 8
 
 
 def mirar_golpes(analisis, perfil, conf, ctx, fotograma, registro=print):
-    """Los choques que el barrido se salta: se mira la imagen donde se oye un golpe seco (senales.golpes). Hasta el 2-ene solo
-    salían si caían justo en uno de los fotogramas del barrido, y son de lo que más gusta."""
+    """Los choques que el barrido se salta: se mira la imagen donde se oye un golpe seco (senales.golpes). Hoy solo salen si
+    caen justo en uno de los fotogramas del barrido, y son de lo que más gusta. Apagado: ver senales.golpes."""
     from . import vision  # noqa: WPS433
     cg = conf.get("golpes") or {}
     sonados = analisis.get("golpes") or []
-    if fotograma is None or not cg or cg.get("activo") is False or not sonados or not (analisis.get("linea_hud") or ""):
+    if fotograma is None or not cg or not cg.get("activo") or not sonados or not (analisis.get("linea_hud") or ""):
         return []
     partida = trozos_de_partida(analisis["linea_hud"], conf.get("ignorar_inicio_s", 300), conf.get("hueco_partida", 5))
     vistas, caidos = ctx.setdefault("escenas", []), ctx.setdefault("vision_caidos", set())

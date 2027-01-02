@@ -482,6 +482,8 @@ def golpes(finos, fotos=(), maximo=200, salto=10.0, separacion=8.0, linea=""):
     - y cuenta más si después se para la imagen (el coche frena en seco). `fotos`: los fotogramas con su «acc»;
     - `linea`: la línea de linea_hud. Con ella, solo los de partida: en la prueba del 2-ene, los 80 más fuertes del directo eran
       casi todos de cinemáticas y quedaron 9 para mirar.
+    APAGADO desde el 2-ene (golpes.activo): con el #24, los 7 choques conocidos salían del puesto 38 al 391 de 398, detrás de
+    puertas, gimnasios y charlas, y de 40 golpes mirados solo 2 eran algo (10 minutos). Falta mirar si se iba conduciendo.
     La idea de medir los golpes de sonido es de highlight-detector (uralozden, MIT); el cálculo es propio."""
     if len(finos) < 200:
         return []
@@ -628,10 +630,11 @@ def _cronometrado(f, *args):
     return f(*args), time.time() - t
 
 
-def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=None):
-    """Análisis completo. Devuelve un dict serializable (se guarda para no repetirlo)."""
+def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=None, oir_golpes=False):
+    """Análisis completo. Devuelve un dict serializable (se guarda para no repetirlo). `oir_golpes`: buscar choques por el
+    sonido (golpes.activo en config.json)."""
     t_ini = time.time()
-    audio, finos = {}, {}
+    audio, finos = {}, ({} if oir_golpes else None)
     hilo = threading.Thread(target=lambda: audio.update(volumen(audio_url, duracion, registro, finos=finos)), daemon=True)
     hilo.start()
     fotos, pendientes = [], collections.deque()
@@ -700,7 +703,7 @@ def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=No
     eventos = eventos_subtitulos(fotos)
     linea = linea_hud(fotos, duracion) if mini else ""
     try:
-        sonados = golpes(finos, fotos, linea=linea)
+        sonados = golpes(finos, fotos, linea=linea) if finos else []
     except Exception as e:  # buscar golpes es una ayuda: nunca tumba el análisis
         sonados = []
         registro(f"[analisis] no pude buscar golpes ({type(e).__name__})")
@@ -710,7 +713,7 @@ def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=No
            "hud": bool(mini), "linea_hud": linea,
            "tardo": int(time.time() - t_ini), "ocr": {k: ocr[k] for k in ("n", "fallos")}}
     registro(f"[analisis] hecho en {res['tardo'] // 60} min: {len(fotos)} fotogramas, {len(eventos)} subtítulos, "
-             f"{len(res['misiones'])} vistas de menú, {len(res['fallos'])} «HAS FALLADO», {len(audio)} s de audio, {len(sonados)} golpes, {ocr['n']} lecturas de texto")
+             f"{len(res['misiones'])} vistas de menú, {len(res['fallos'])} «HAS FALLADO», {len(audio)} s de audio, " + (f"{len(sonados)} golpes, " if oir_golpes else "") + f"{ocr['n']} lecturas de texto")
     if len(fotos) < duracion / 30:
         raise FalloAnalisis(f"muy pocos fotogramas ({len(fotos)}) para {duracion / 60:.0f} min")
     return res

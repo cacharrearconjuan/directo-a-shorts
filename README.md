@@ -22,8 +22,9 @@ YouTube sin un `/subir` de Juan.** Si super-ia no responde, usa Groq u OpenRoute
 3. **Elige** con super-ia (o Groq u OpenRouter si no responde) los momentos de partida con más
    gancho, guiándose por la historia, y les pone título en castellano. La IA lee el directo en
    tramos de 15 minutos; si responde menos del 80 % de los tramos, se reintenta más tarde.
-   - Los **choques** se buscan también por el sonido: donde se oye un golpe seco y suelto, se miran 12
-     fotogramas pegados (un choque dura un segundo y el repaso mira uno cada cinco).
+   - Si el repaso ve un **choque**, la segunda mirada incluye siempre los fotogramas de ese segundo: antes
+     miraba pocos y algunos se perdían. Buscarlos por el sonido está hecho pero apagado (`golpes.activo`):
+     en la prueba del 2-1-2027 acertó 2 de 40.
    - El **juez** compara todos los candidatos en una sola pregunta y, con Gemini, viendo los fotogramas de
      cada uno. Se le recuerda lo que Juan ha votado y las veces que su nota no coincidió con él.
 4. **Monta** cada Short en vertical 1080×1920:

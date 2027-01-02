@@ -7579,7 +7579,7 @@ class TestGolpes(unittest.TestCase):
             return r and {"descripcion": r.get("que_pasa", ""), "accion": 8, "modelo": "m", "bruto": r}
         ctx = ctx if ctx is not None else {}
         with mock.patch.object(vision, "mirar", mirar):
-            esc = seleccion.mirar_golpes(self.analisis(), {}, conf or dict(CONF, golpes={"maximo": 14}, ignorar_inicio_s=300), ctx,
+            esc = seleccion.mirar_golpes(self.analisis(), {}, conf or dict(CONF, golpes={"activo": True, "maximo": 14}, ignorar_inicio_s=300), ctx,
                                          lambda t: pedidas.append(t) or "f", lambda *_: None)
         return esc, pedidas, preguntas, ctx
 

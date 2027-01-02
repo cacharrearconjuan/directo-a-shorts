@@ -1518,7 +1518,8 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
                               if not fuente.proxy() else "Vuelve a pedirlo con /directo en un rato."))
             return v
         registro(f"[procesar] vídeo de {urls['fuente']}")
-        analisis = senales.analizar(urls["video"], urls["audio"], vod["segundos"], perfil, registro)
+        analisis = senales.analizar(urls["video"], urls["audio"], vod["segundos"], perfil, registro,
+                                     oir_golpes=bool((conf.get("golpes") or {}).get("activo")))
         analisis["perfil"] = clave
         est.guardar_analisis(ruta_estado, vod_id, analisis)
         est.marcar(v, "analizado")
