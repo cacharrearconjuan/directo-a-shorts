@@ -61,11 +61,11 @@
  "ideas_vod_principal": "yt:L7kfTisPvUY",
  "latido": {
   "cron": "2027-01-02T14:41:33Z",
-  "pausa_youtube_modificada": "2027-01-01T21:35:16Z",
+  "pausa_youtube_modificada": "2027-01-02T14:53:42Z",
   "principal": "2027-01-02T14:41:34Z",
   "rendimiento": "2026-12-27T15:31:16Z",
   "youtube": "2027-01-02T14:31:02Z",
-  "youtube_bajada": "2027-01-01T21:35:16Z"
+  "youtube_bajada": "2027-01-02T14:53:42Z"
  },
  "principal": {
   "desde": "2026-12-18T23:41:01Z",
@@ -1979,22 +1979,23 @@
    "ideas": [
     {
      "accion": null,
+     "ajustado": true,
      "descripcion": "Si tienes un perfil nuevo en la consola y no te deja abrir YouTube, o necesitas tenerlo activo sin conectarte a PSN, puedes activarlo de forma local con OnionHEN:\n\n1️⃣ Lanza el payload OnionHEN desde Payload Manager.\n2️⃣ Se abre su menú en pantalla: entra en Cuenta y juego remoto → Activación de cuenta.\n3️⃣ Comprueba que sale tu usuario (activa el que tienes abierto) y pulsa Activar cuenta.\n4️⃣ Reinicia la consola y listo.\n\n⚠️ OnionHEN avisa de que ese usuario puede perder sus partidas guardadas, porque cambia el ID de la cuenta. Mejor con un perfil nuevo.",
      "estado": "propuesta",
      "fin": 1064.0,
      "gancho": "Si tienes un perfil nuevo en la consola y no te deja abrir YouTube, o necesitas tenerlo activo sin conectarte a PSN, puedes activarlo de forma local con OnionHEN:",
-     "inicio": 996.0,
+     "inicio": 996.06,
      "n": 331,
-     "previa": "pedida",
+     "previa": "mandada",
      "tipo": "a_mano",
      "titulo": "ACTIVAR CUENTA / USUARIO OFFLINE (PS5) 🎮",
      "trozos": [
       [
-       996.0,
-       1036.0
+       996.06,
+       1035.97
       ],
       [
-       1050.0,
+       1049.14,
        1064.0
       ]
      ],
