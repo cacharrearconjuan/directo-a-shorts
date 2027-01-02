@@ -57,6 +57,8 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "/subir\n"
          "   Con varios trozos: /clip 24 2:11:30 2:12:15 2:16:20 2:17:15 · Con tu título: … título: Rescato a Rafa\n"
          "   Sin número de directo, el último. Como mucho, 3 minutos en total\n"
+         "/clip <enlace> 16:35 17:15 título: Activa tu usuario — lo mismo de un vídeo de Cacharrear con Juan 🔧 (con el "
+         "título puesto todo el Short). Si quieres, al final: descripción: …\n"
          "/video <enlace> (o /cacharrea <enlace>) — 5 ideas de un vídeo de Cacharrear con Juan 🔧 · "
          "/video último — el último que subiste\n"
          "   En Oculto también vale. Orden: /idiomas → /video → /subir (con fecha) → y al final prográmalo en Studio\n"
@@ -288,13 +290,18 @@ def con_forzar(texto):
 
 
 CLIP_MIN, CLIP_MAX = 8, 180                         # (YouTube admite Shorts de hasta 3 minutos)
+DESCRIPCION_MAX = 3000                              # (YouTube admite 5000; detrás va el enlace al vídeo completo)
 _TIEMPO = re.compile(r"(?<![\d:/])(?:(\d{1,2}):)?(\d{1,3}):(\d{2})(?![\d:])")
 EJEMPLO_CLIP = "ejemplo: /clip 24 2:11:30 2:14:10 (horas:minutos:segundos, el minuto que ves en YouTube)"
 
 
 def leer_clip(resto):
     """«24 2:11:30 2:14:10 título: X» → {"directo": "24", "trozos": [[7890, 8050]], "titulo": "X"}. Con más de dos
-    tiempos, de dos en dos: varios trozos pegados en el mismo Short."""
+    tiempos, de dos en dos: varios trozos pegados en el mismo Short. Lo que vaya tras «descripción:» (lo último, puede
+    llevar varias líneas) es el texto del Short en YouTube."""
+    descripcion, m_d = "", re.search(r"\bdescripci[oó]n\s*:", resto, re.I)
+    if m_d:
+        descripcion, resto = resto[m_d.end():].strip()[:DESCRIPCION_MAX], resto[:m_d.start()]
     titulo, m_t = "", re.search(r"\bt[ií]tulo\b", resto, re.I)
     if m_t:
         titulo, resto = limpiar_titulo(resto[m_t.end():]), resto[:m_t.start()]
@@ -318,7 +325,10 @@ def leer_clip(resto):
         raise FechaMal(f"eso dura {total:.0f} segundos y un Short no puede pasar de {CLIP_MAX} (3 minutos). Quita "
                        f"{total - CLIP_MAX:.0f} o elige solo lo mejor en varios trozos: "
                        "/clip 24 2:11:30 2:12:15 2:16:20 2:17:15")
-    return {"directo": resto[:hallados[0].start()].strip(" \t\n,;:-–"), "trozos": trozos, "titulo": titulo}
+    de = resto[:hallados[0].start()]
+    # (en un enlace no se toca el final: el id de un vídeo puede acabar en «-»)
+    datos = {"directo": de.strip() if "youtu" in de.lower() else de.strip(" \t\n,;:-–"), "trozos": trozos, "titulo": titulo}
+    return dict(datos, descripcion=descripcion) if descripcion else datos
 
 
 def interpretar(texto):

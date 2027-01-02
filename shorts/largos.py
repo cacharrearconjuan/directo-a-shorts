@@ -1500,7 +1500,7 @@ def descripcion(v, idea, enlace=True):
     """La descripción del Short. Sin `enlace` (el vídeo largo aún no es público), no se dice cuál es."""
     t = max(0, int(idea["inicio"]) - 2)
     yt_id, _ = resolver_id_y_titulo(v) if enlace else ("", "")
-    return "\n".join([idea.get("gancho") or idea["titulo"], ""]
+    return "\n".join([idea.get("descripcion") or idea.get("gancho") or idea["titulo"], ""]
                      + ([f"▶️ El vídeo completo (minuto {seleccion.hms(t)}): https://youtu.be/{yt_id}?t={t}"] if enlace else [])
                      + ["📺 Más en el canal: https://www.youtube.com/@CacharrearconJuan?sub_confirmation=1",
                       "", "#Shorts"])
@@ -1574,6 +1574,52 @@ SIN_YA = ("el vídeo largo sigue en Oculto y un Short publicado ahora lo destapa
           "salga el vídeo (por ejemplo, /subir {n} sábado 19:00), o con «ya» cuando el vídeo sea público.")
 
 
+def crear_clip(e, video, datos):
+    """La idea del trozo de un vídeo público de Cacharrear con Juan que marca Juan con /clip (2-ene: necesitaba un Short
+    de un minuto concreto y /video propone lo que ve la IA). Sigue la cuenta de ese vídeo; si su decena está llena o no
+    tiene, coge otra, que no se reserva: una reserva haría creer que hay un /video en marcha."""
+    if not datos.get("titulo"):
+        raise ordenes.FechaMal("en un vídeo de Cacharrear con Juan dime también el título. Ejemplo: "
+                               f"/clip https://youtu.be/{video['id']} 16:35 17:15 título: Activa tu usuario")
+    malas = seleccion.palabras_prohibidas(datos["titulo"])
+    if malas:
+        raise ordenes.FechaMal(f"«{malas}» no puede ir en el título (YouTube lo castiga)")
+    trozos = [list(t) for t in datos["trozos"]]
+    dura = float(video.get("segundos") or 0)
+    if dura and max(b for _, b in trozos) > dura + 1:
+        raise ordenes.FechaMal(f"«{video.get('titulo') or 'ese vídeo'}» dura {ordenes.hms(dura)} y pides hasta "
+                               f"{ordenes.hms(max(b for _, b in trozos))}")
+    v = entrada(e, video)
+    previas = v.setdefault("ideas", [])
+    usados = {i["n"] for k, x in e["vods"].items() if es_largo(k) for i in x.get("ideas") or []}
+    ultimo = max((i["n"] for i in previas), default=0)
+    n = ultimo + 1 if ultimo and ultimo % 10 != 9 and ultimo + 1 not in usados else siguiente_decena(e) + 1
+    descripcion_suya = datos.get("descripcion") or ""
+    idea = {"n": n, "inicio": min(a for a, _ in trozos), "fin": max(b for _, b in trozos), "trozos": trozos,
+            "titulo": datos["titulo"], "gancho": next((x.strip() for x in descripcion_suya.splitlines() if x.strip()), ""),
+            "tipo": "a_mano", "vista": "", "accion": None, "estado": "propuesta", "previa": "pedida"}
+    if descripcion_suya:
+        idea["descripcion"] = descripcion_suya
+    previas.append(idea)
+    if v.get("estado") == "pendiente":              # (nadie ha pedido sus ideas: que no parezca que están por sacar)
+        est.marcar(v, "ideas")
+    return idea
+
+
+def _a_las_pausas(idea, lista):
+    """Los bordes de cada trozo de un /clip, a la pausa de voz más cercana (1 s como mucho): Juan los dice en segundos
+    enteros y una palabra a medias se nota. Una sola vez, y queda apuntado: lo que se enseña es lo que se sube."""
+    if idea.get("tipo") != "a_mano" or idea.get("ajustado"):
+        return
+    idea["trozos"] = [list(ajustar_a_pausas(lista, a, b, 1, 180, ancho=1.0)) for a, b in idea["trozos"]]
+    idea.update(ajustado=True, inicio=min(a for a, _ in idea["trozos"]), fin=max(b for _, b in idea["trozos"]))
+
+
+def montar_clip(yt_id, idea, archivo, registro=print, conf=None):
+    """El vídeo de un /clip, para que Juan lo vea antes de pedirlo: igual que saldrá."""
+    _montar_idea(yt_id, idea, {}, archivo, registro, conf=conf)
+
+
 def _montar_idea(yt_id, idea, analisis, archivo, registro=print, conf=None):
     """Baja por el proxy solo el tramo de la idea (1080p) y monta el Short vertical con sus subtítulos. Si la
     caché del vídeo no viene en esta ronda (solo cabe una), lo que se dice sale con Whisper del propio tramo:
@@ -1584,6 +1630,7 @@ def _montar_idea(yt_id, idea, analisis, archivo, registro=print, conf=None):
     carpeta = tempfile.mkdtemp(prefix="tramo_")
     try:                                            # (el tramo en 1080p y su audio se borran siempre)
         lista = fuente.espejo(yt_id, 0.0, carpeta, a - 3, b + 3, registro=registro)
+        _a_las_pausas(idea, lista)
         if not (analisis or {}).get("palabras"):
             # Lo que se dice, con Whisper del propio tramo ya bajado (unos 1-2 min de audio, gratis): da las palabras
             # con su tiempo para los subtítulos palabra a palabra en todos los Shorts que se suben, aunque YouTube
@@ -1600,11 +1647,14 @@ def _montar_idea(yt_id, idea, analisis, archivo, registro=print, conf=None):
                 analisis = dict(analisis, palabras=tramo["palabras"])
         if not (analisis or {}).get("subtitulos"):
             raise montaje.FalloMontaje("no tengo lo que se dice en ese trozo (ni la caché ni Whisper)")
-        cp = (conf or {}).get("principal") or {}
+        cp, a_mano = (conf or {}).get("principal") or {}, idea.get("tipo") == "a_mano"
         montaje.montar_trozos(lista, idea["trozos"], idea["titulo"],
                               lambda x, y: seleccion.subtitulos_para(analisis, x, y), archivo, registro, marca="",
                               palabras_de=lambda x, y: seleccion.palabras_para(analisis, x, y),
-                              titulo_s=cp.get("titulo_s"), recorte=cp.get("recorte_lateral", 0))
+                              # En un /clip, el título se queda todo el Short (lo pidió Juan el 2-ene) y la imagen va entera: el
+                              # recorte cortaba «Cuenta activada», el aviso que la PS5 saca pegado al borde
+                              titulo_s=None if a_mano else cp.get("titulo_s"),
+                              recorte=0 if a_mano else cp.get("recorte_lateral", 0))
     finally:
         shutil.rmtree(carpeta, ignore_errors=True)
 

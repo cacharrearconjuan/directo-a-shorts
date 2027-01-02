@@ -7241,5 +7241,152 @@ class TestDirecto24(unittest.TestCase):
         self.assertEqual(idea["titulo"], "Clip de GTA 6")
 
 
+class TestClipCanalPrincipal(unittest.TestCase):
+    """2-ene: Juan necesitaba para ese mismo día un Short de un minuto exacto de un vídeo de Cacharrear con Juan. /clip solo sabía
+    de directos y /video propone lo que ve la IA. Y el título, puesto todo el Short."""
+
+    YT = "AZ_Hro569kU"
+    ORDEN = ("/clip https://www.youtube.com/watch?si=wv8L&t=990&v=AZ_Hro569kU&feature=youtu.be 16:36 17:16 17:30 17:44 "
+             "título: Activa tu usuario offline\ndescripción: Si no te deja abrir YouTube:\n\n1️⃣ Lanza OnionHEN a las 10:30 11:00")
+    VIDEO = {"id": YT, "titulo": "Exploit sin DNS", "segundos": 1595, "privacidad": "public", "emision": "none", "canal": "UCp"}
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.ruta = os.path.join(self.dir, "estado.json")
+        self.mensajes = []
+
+    def estado(self):
+        def ideas(*ns):
+            return [{"n": n, "estado": "propuesta", "titulo": "x", "inicio": 1, "fin": 2, "trozos": [[1, 2]]} for n in ns]
+        return {"vods": {"9": {"titulo": "GTA 6 #24", "segundos": 12432, "estado": "ideas", "creado": "2026-12-31T13:27:26Z",
+                               "yt_directo": "slSNowcuENM", "ideas": ideas(1, 2)},
+                         "yt:VVVVVVVVVVV": {"titulo": "Otro", "segundos": 600, "estado": "ideas", "ideas": ideas(161, 162)},
+                         "yt:WWWWWWWWWWW": {"titulo": "Otro más", "segundos": 600, "estado": "ideas", "ideas": ideas(163, 321, 322)}}}
+
+    def pedir(self, e, texto, video=None, cred=True):
+        from shorts import largos, principal
+        self.assertEqual(ordenes.atender(e, [texto]), [])
+        with mock.patch.object(ordenes, "mandar", lambda t, **k: self.mensajes.append(t) or True), \
+                mock.patch.object(largos, "credenciales", lambda: {"x": "y"} if cred else None), \
+                mock.patch.object(largos, "acceso", lambda: "token"), \
+                mock.patch.object(largos, "info_video", lambda t, i: dict(self.VIDEO, id=i, **(video or {}))), \
+                mock.patch.object(principal.twitch, "canal", lambda *a, **k: {"vods": []}), \
+                mock.patch.object(principal, "_directos_youtube", lambda: []), contextlib.redirect_stdout(io.StringIO()):
+            for d in e.pop("_pedidos_clip"):
+                principal._pedido_clip({"twitch": "x", "youtube_canal_principal": "UCp"}, e, d)
+        return e
+
+    def test_1_como_se_escribe(self):
+        d = ordenes.interpretar(self.ORDEN)[1]
+        self.assertEqual((d["trozos"], d["titulo"]), ([[996.0, 1036.0], [1050.0, 1064.0]], "Activa tu usuario offline"))
+        self.assertEqual(d["descripcion"], "Si no te deja abrir YouTube:\n\n1️⃣ Lanza OnionHEN a las 10:30 11:00")
+        # El id de un vídeo puede acabar en «-»; sin descripción, los datos de siempre
+        d = ordenes.interpretar("/clip https://youtu.be/AAAAAAAAAA- 16:36 17:16 título: X")[1]
+        self.assertEqual((d["directo"], "descripcion" in d), ("https://youtu.be/AAAAAAAAAA-", False))
+        self.assertIn("/clip <enlace>", ordenes.AYUDA)
+        self.assertLess(len(ordenes.AYUDA), 4000)                       # (cabe en un mensaje de Telegram)
+
+    def test_2_se_apunta_en_su_video(self):
+        e = self.pedir(self.estado(), self.ORDEN)
+        v = e["vods"]["yt:" + self.YT]
+        i = v["ideas"][0]
+        self.assertEqual((i["n"], i["estado"], i["previa"], v["estado"], v["canal"]), (331, "propuesta", "pedida", "ideas", "principal"))
+        self.assertEqual((i["inicio"], i["fin"], i["gancho"]), (996.0, 1064.0, "Si no te deja abrir YouTube:"))
+        self.assertIn("✂️ 🔧 Idea 331: «Exploit sin DNS», 0:16:36-0:17:16 + 0:17:30-0:17:44 (54 s)", self.mensajes[0])
+        self.assertEqual([k for k, _ in ordenes.clips_pendientes(e)], ["yt:" + self.YT])
+        self.assertNotIn("principal", {k for k in e if (e.get(k) or {}).get("reservas")})   # (no parece un /video en marcha)
+        # Otro del mismo vídeo sigue la cuenta, y nunca pisa el número de otro vídeo que comparta decena
+        self.pedir(e, "/clip https://youtu.be/AZ_Hro569kU 1:00 1:30 título: Otro")
+        self.assertEqual(v["ideas"][-1]["n"], 332)
+        self.pedir(e, "/clip https://youtu.be/VVVVVVVVVVV 1:00 1:30 título: Otro")
+        self.assertEqual(e["vods"]["yt:VVVVVVVVVVV"]["ideas"][-1]["n"], 341)
+
+    def test_3_lo_que_no_vale(self):
+        for orden, dice in (("/clip https://youtu.be/AZ_Hro569kU 16:36 17:16", "dime también el título"),
+                            ("/clip https://youtu.be/AZ_Hro569kU 26:00 27:00 título: X", "dura 0:26:35")):
+            e = self.estado()
+            with self.assertRaises(ordenes.FechaMal) as ex:
+                self.pedir(e, orden)
+            self.assertIn(dice, str(ex.exception))
+            self.assertNotIn("yt:" + self.YT, e["vods"])                # (y no queda a medias en el estado)
+        for video in ({"privacidad": "unlisted"}, {"privacidad": "private"}, {"emision": "upcoming"}):
+            e = self.pedir(self.estado(), self.ORDEN, video)
+            self.assertIn("aún no es público", self.mensajes[-1])
+            self.assertNotIn(self.YT, json.dumps(e))
+        # De otro canal, o sin la clave del principal: como siempre, se busca entre los directos
+        for k in ({"video": {"canal": "UCotro"}}, {"cred": False}):
+            e = self.pedir(self.estado(), self.ORDEN, **k)
+            self.assertNotIn(self.YT, json.dumps(e))
+            self.assertTrue(self.mensajes[-1].startswith("⚠️ /clip"))
+        # El enlace de un directo suyo sigue siendo un directo
+        e = self.pedir(self.estado(), "/clip https://youtu.be/slSNowcuENM 1:00:00 1:00:30 título: Rescato a Rafa")
+        self.assertEqual(e["vods"]["9"]["ideas"][-1]["titulo"], "Rescato a Rafa")
+
+    def previa(self, e, falla=None):
+        from shorts import largos, montaje, principal
+        est.guardar(e, self.ruta)
+        videos, montado = [], {}
+
+        def montar(lista, trozos, titulo, subs, archivo, reg, **k):
+            if falla:
+                raise falla
+            montado.update(k, trozos=trozos, titulo=titulo, archivo=archivo)
+        with mock.patch.object(largos.fuente, "proxy", lambda: "p"), \
+                mock.patch.object(largos.fuente, "espejo", lambda *a, **k: "lista.m3u8"), \
+                mock.patch.object(largos, "silencios", lambda l, t, ancho: [(t - 0.5, t - 0.1)] if t in (996, 1050) else
+                                  [(t + 0.4, t + 0.8)] if t == 1064 else []), \
+                mock.patch.object(largos, "subtitulos_tramo", lambda *a, **k: {"subtitulos": [{"t0": 997, "t1": 999, "texto": "Hola"}]}), \
+                mock.patch.object(montaje, "montar_trozos", montar), \
+                mock.patch.object(montaje, "revisar_desnudos", mock.Mock(side_effect=AssertionError("es un tutorial"))), \
+                mock.patch.object(ordenes, "mandar", lambda t, **k: self.mensajes.append(t) or True), \
+                mock.patch.object(ordenes, "mandar_video", lambda a, t, **k: videos.append(t) or True), contextlib.redirect_stdout(io.StringIO()):
+            principal._previas_clip({"principal": {"titulo_s": 5, "recorte_lateral": 0.08}}, self.ruta, self.dir, restaurado="9")
+        return est.cargar(self.ruta)["vods"]["yt:" + self.YT]["ideas"][0], montado, videos
+
+    def test_4_se_ensena_con_el_titulo_todo_el_short(self):
+        i, montado, videos = self.previa(self.pedir(self.estado(), self.ORDEN))
+        self.assertIsNone(montado["titulo_s"])
+        self.assertEqual((montado["recorte"], montado["marca"], ":" in os.path.basename(montado["archivo"])), (0, "", False))
+        # Los cortes, en la pausa de voz; y lo que se ve es lo que luego se sube (no se vuelve a mover)
+        self.assertEqual(i["trozos"], [[995.7, 1036.0], [1049.7, 1064.6]])
+        self.assertEqual((i["inicio"], i["fin"], i["ajustado"], i["previa"]), (995.7, 1064.6, True, "mandada"))
+        self.assertIn("✂️ 🔧 331. Activa tu usuario offline (55 s)\n/subir 331 mañana 19:00", videos[0])
+        from shorts import largos
+        largos._a_las_pausas(i, "lista.m3u8")
+        self.assertEqual(i["trozos"], [[995.7, 1036.0], [1049.7, 1064.6]])
+
+    def test_5_youtube_en_pausa(self):
+        from shorts import largos
+        with mock.patch.object(largos.fuente, "es_bloqueo", lambda ex: True):
+            i, _, videos = self.previa(self.pedir(self.estado(), self.ORDEN), falla=RuntimeError("bot"))
+        self.assertEqual((i["previa"], videos), ("pedida", []))
+        self.assertIn("frenada la conexión de casa.", self.mensajes[-1])
+        self.assertNotIn("Twitch", self.mensajes[-1])
+
+    def test_6_la_descripcion_y_la_subida(self):
+        from shorts import largos
+        e = self.pedir(self.estado(), self.ORDEN)
+        v = e["vods"]["yt:" + self.YT]
+        texto = largos.descripcion(v, v["ideas"][0])
+        self.assertTrue(texto.startswith("Si no te deja abrir YouTube:\n\n1️⃣ Lanza OnionHEN"))
+        self.assertIn("https://youtu.be/AZ_Hro569kU?t=994", texto)
+        # Dura menos de un minuto: se puede pedir para dentro de un rato, sin las 2 horas de margen
+        ordenes.atender(e, ["/subir 331 hoy 19:00"], ahora=datetime(2027, 1, 2, 17, 30, tzinfo=timezone.utc), programados=[])
+        self.assertEqual((v["ideas"][0]["estado"], v["ideas"][0]["publicar_en"]), ("en_cola", "2027-01-02T18:00:00Z"))
+
+    def test_7_las_demas_ideas_no_cambian(self):
+        """El título de las ideas de siempre, los primeros segundos; y sus cortes no se tocan."""
+        from shorts import largos, montaje
+        visto = {}
+        idea = {"trozos": [[60, 100]], "titulo": "T", "tipo": "tutorial"}
+        with mock.patch.object(largos.fuente, "proxy", lambda: "p"), mock.patch.object(largos.fuente, "espejo", lambda *a, **k: "l"), \
+                mock.patch.object(largos, "silencios", mock.Mock(side_effect=AssertionError("no toca"))), \
+                mock.patch.object(montaje, "montar_trozos", lambda *a, **k: visto.update(k)):
+            largos._montar_idea(self.YT, idea, {"palabras": [[61, 62, "a"]], "subtitulos": [{"t0": 61, "t1": 62, "texto": "A b"}]},
+                                "s.mp4", lambda *_: None, {"principal": {"titulo_s": 5}})
+        self.assertEqual((visto["titulo_s"], idea["trozos"]), (5, [[60, 100]]))
+
+
 if __name__ == "__main__":
     unittest.main()
