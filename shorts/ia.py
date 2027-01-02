@@ -270,12 +270,33 @@ def _llamar(p, sistema, contenido):
     return out
 
 
-def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=None, solo_orden=False):
+def _llamar_viendo(p, sistema, contenido, imagenes, ctx):
+    """_llamar, con imágenes si las hay y el proveedor las ve («imagenes» en config.json). Si no las acepta, lo mismo solo
+    con texto, y ya no se le vuelven a mandar en este trabajo. ctx["con_imagenes"]: si quien contestó las vio."""
+    nombre = p.get("nombre") or p["modelo"]
+    ctx["con_imagenes"] = False
+    if imagenes and p.get("imagenes") and nombre not in ctx.setdefault("sin_imagenes", set()):
+        try:                                        # (mirar varias imágenes lleva más rato)
+            out = _llamar(dict(p, timeout=max(240, p.get("timeout", 120))), sistema, imagenes)
+            ctx["con_imagenes"] = True
+            return out
+        except FalloIA as e:
+            if str(e) not in ("HTTP 400", "HTTP 413", "HTTP 422"):
+                raise
+            ctx["sin_imagenes"].add(nombre)
+            print(f"[ia] {nombre}: no acepta las imágenes ({e}); se lo pregunto solo con texto")
+            if p.get("permitir_google"):
+                google_turno(p["modelo"], p.get("separacion"))
+    return _llamar(p, sistema, contenido)
+
+
+def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=None, solo_orden=False, imagenes=None):
     """Prueba los proveedores en orden. `validar(out)` puede lanzar FalloIA para pasar al siguiente
     (por ejemplo, si responde en inglés). `ctx` guarda entre llamadas qué proveedor falló y cuándo
     se usó cada uno, para espaciar las llamadas (Groq limita tokens por minuto). `orden`: nombres de
     proveedor que van primero (el juez quiere siempre el mismo modelo, para que las notas se comparen).
-    `solo_orden`: solo los de `orden` (el juez no se escapa a un modelo que no está en su lista)."""
+    `solo_orden`: solo los de `orden` (el juez no se escapa a un modelo que no está en su lista).
+    `imagenes`: el mismo contenido con imágenes intercaladas, para los que las ven; los demás reciben `contenido`."""
     motivos = []
     lista = proveedores(conf)
     # Los de «solo_si_se_pide» (Gemini Flash: unas 20 peticiones al día) solo entran donde se piden por
@@ -313,7 +334,7 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
         ctx["ultima"][p.get("cupo") or nombre] = time.time()
         try:
             try:
-                out = _llamar(p, sistema, contenido)
+                out = _llamar_viendo(p, sistema, contenido, imagenes, ctx)
             except FalloIA as e:
                 # El proveedor que se pide expresamente (el juez, para que las notas se comparen) con el cupo
                 # del minuto lleno: se espera una vez en vez de pasar a otro modelo (lo propuso Gemini). Con
@@ -329,7 +350,7 @@ def pedir(conf, sistema, contenido, ctx, validar=None, orden=None, max_tokens=No
                 ctx["ultima"][p.get("cupo") or nombre] = time.time()
                 if google:
                     GOOGLE["ultima"][p["modelo"]] = time.time()
-                out = _llamar(p, sistema, contenido)
+                out = _llamar_viendo(p, sistema, contenido, imagenes, ctx)
             if validar:
                 validar(out)
             ctx.setdefault("usados", []).append(nombre)

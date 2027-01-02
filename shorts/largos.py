@@ -1063,6 +1063,7 @@ def mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro=print, gust
             continue
         try:
             fotos = vision.fotogramas_distintos(lista, c["inicio"], c["fin"] - c["inicio"], n=9)
+            vision.guardar_fotos(c, [(None, f) for f in fotos])
             pregunta = VISTA_JUEZ.replace("{dicho}", juez._corto(c["dicho"], 500, 300, 180).replace("«", "").replace("»", ""))
             vista = (vision.mirar(fotos, conf, registro, caidos, pregunta=pregunta,
                                   vueltas=1 if sin_vista >= 2 else None) if fotos else None)
@@ -1078,7 +1079,10 @@ def mirar_y_juzgar(conf, v, frases, candidatos, lista, ctx, registro=print, gust
         else:
             sin_vista += 1
     que = f"del mismo vídeo de Cacharrear con Juan («{v.get('titulo', '')}»)"
-    if not juez.juzgar(conf, "principal", revisar, ctx, registro, que=que, gustos=gustos):
+    hay_juez = juez.juzgar(conf, "principal", revisar, ctx, registro, que=que, gustos=gustos)
+    for c in revisar:
+        c.pop("_fotos", None)                       # (son imágenes: solo para el juez)
+    if not hay_juez:
         registro(Publico("[juez] no respondió ninguna IA: elijo como antes, por la nota de quien propuso"))
         return sin_pisarse(candidatos, max(n, int(conf.get("ideas_minimas", 0)))), False
     for c in revisar:
@@ -1474,7 +1478,8 @@ def procesar(conf, ruta_estado, yt_id, trabajo, registro=print, base=0, trabajo_
                         continue
                     dur = sum(b - a for a, b in idea["trozos"])
                     ordenes.mandar_video(archivo, f"🔧 {idea['n']}. {idea['titulo']} ({dur:.0f} s)\n"
-                                                  f"/subir {idea['n']} sábado 19:00 · /no {idea['n']} motivo")
+                                                  f"/subir {idea['n']} sábado 19:00 · /no {idea['n']} motivo",
+                                         botones=ordenes.teclado(clave, idea["n"]))
             return v
         finally:
             shutil.rmtree(carpeta, ignore_errors=True)

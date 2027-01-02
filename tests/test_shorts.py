@@ -1690,7 +1690,7 @@ class TestFlujoDirectoDeYouTube(FlujoBase):
         with mock.patch.object(principal, "_directos_youtube", lambda: [dict(ficha)]), \
                 mock.patch.object(principal, "lanzar_directo", lambda vid, *a, **k: lanzados.append(vid) or True), \
                 mock.patch.object(o, "mandar", mandados.append), \
-                mock.patch.object(o, "mandar_video", lambda archivo, texto: videos.append(texto)), \
+                mock.patch.object(o, "mandar_video", lambda archivo, texto, **k: videos.append(texto)), \
                 mock.patch.object(montaje, "montar_trozos", montar_trozos), \
                 mock.patch.object(twitch, "urls_hls", lambda vid: self.fail("Twitch ya no lo tiene")), \
                 mock.patch.object(fuente, "espejo", lambda yid, desfase, carpeta, a=None, b=None, **k:
@@ -7386,6 +7386,335 @@ class TestClipCanalPrincipal(unittest.TestCase):
             largos._montar_idea(self.YT, idea, {"palabras": [[61, 62, "a"]], "subtitulos": [{"t0": 61, "t1": 62, "texto": "A b"}]},
                                 "s.mp4", lambda *_: None, {"principal": {"titulo_s": 5}})
         self.assertEqual((visto["titulo_s"], idea["trozos"]), (5, [[60, 100]]))
+
+
+class TestBotones(unittest.TestCase):
+    """2-ene: 79 de 114 ideas sin contestar, porque decir que no era escribir «/no N motivo». Botones debajo de cada vídeo."""
+
+    def estado(self):
+        def idea(n, **k):
+            return dict({"n": n, "estado": "propuesta", "titulo": f"Idea {n}", "inicio": 1, "fin": 2, "trozos": [[1, 2]]}, **k)
+        return {"vods": {"9": {"titulo": "GTA 6 #24", "ideas": [idea(1), idea(2, estado="programada", youtube="x")]},
+                         "10": {"titulo": "GTA 6 #25", "ideas": [idea(1)]},
+                         "yt:VVVVVVVVVVV": {"titulo": "Tutorial", "ideas": [idea(331)]}}}
+
+    def votar(self, e, clave, n, voto):
+        r = ordenes.atender(e, [f"/voto {clave} {n} {voto} 77 123"])
+        return r, e.pop("_votos", None)
+
+    def test_1_el_teclado(self):
+        t = ordenes.teclado("9", 1)["inline_keyboard"]
+        self.assertEqual([b["text"] for f in t for b in f], ["👍 Me gusta", "👎 No", "👎 Se corta", "👎 No pasa nada", "👎 Solo conduce"])
+        t = ordenes.teclado("yt_h:" + "a" * 24, 331, "no:c")["inline_keyboard"]
+        self.assertEqual([b["text"] for f in t for b in f],
+                         ["👍 Me gusta", "👎 No", "✅ 👎 Se corta", "👎 No se entiende", "👎 Relleno"])
+        self.assertTrue(all(len(b["callback_data"].encode()) <= 64 for f in t for b in f))      # (el tope de Telegram)
+        for canal, motivos in ordenes.VOTOS.items():
+            self.assertTrue(all(m in ordenes.MOTIVOS_CORTOS and m in ordenes.ROTULOS for m in motivos), canal)
+
+    def test_2_solo_los_administradores(self):
+        def boton(uid, data="v|9|1|si", chat=-100, **k):
+            return {"id": "55", "from": dict({"id": uid}, **k), "data": data, "message": {"message_id": 77, "chat": {"id": chat}}}
+        ups = [boton(11), boton(22), boton(11, chat=-5), boton(11, data="otra cosa"), boton(11, data="v|9|1|borra"),
+               boton(11, data="v|9 x|1|si"), boton(11, is_bot=True), boton(11, data="v|9|1|no:p")]
+        pedido = {}
+
+        def api(metodo, datos=None, **k):
+            if metodo == "getUpdates":
+                pedido.update(datos)
+                return resp(200, {"ok": True, "result": [{"update_id": i, "callback_query": q} for i, q in enumerate(ups, 1)]})
+            return resp(200, {"ok": True, "result": [{"user": {"id": 11}}]})
+        with mock.patch.object(ordenes, "_api", api), \
+                mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "t", "TELEGRAM_CHAT_ID": "-100"}):
+            textos, sig = ordenes.mensajes_nuevos(0)
+        self.assertEqual((textos, sig), (["/voto 9 1 si 77 55", "/voto 9 1 no:p 77 55"], 9))
+        self.assertIn("callback_query", pedido["allowed_updates"])
+
+    def test_3_me_gusta_y_no(self):
+        e = self.estado()
+        r, votos = self.votar(e, "9", 1, "no:c")
+        i = e["vods"]["9"]["ideas"][0]
+        self.assertEqual((r, i["estado"], i["motivo"], i["voto"]), ([], "descartada", "se corta antes de acabar", "no:c"))
+        self.assertEqual(e["gustos"]["no"], ["«Idea 1» — se corta antes de acabar"])
+        self.assertEqual(e["vods"]["10"]["ideas"][0]["estado"], "propuesta")    # (el mismo número, de otro directo)
+        self.assertEqual(votos[0]["mensaje"], 77)
+        self.assertEqual(votos[0]["teclado"]["inline_keyboard"][1][0]["text"], "✅ 👎 Se corta")
+        # Cambia de opinión: vuelve a la lista y deja de contar como rechazo
+        self.votar(e, "9", 1, "si")
+        self.assertEqual((i["estado"], "motivo" in i, e["gustos"]["no"], e["gustos"]["si"]), ("propuesta", False, [], ["Idea 1"]))
+        # 👍 no sube nada; y si luego la sube, no se apunta dos veces
+        ordenes.atender(e, ["/subir 1 mañana 19:00"], programados=[])
+        ordenes.apuntar_subida(e, e["vods"]["9"]["ideas"][0])
+        self.assertEqual(e["gustos"]["si"], ["Idea 1"])
+        # Pulsar dos veces lo mismo no repite nada
+        self.votar(e, "10", 1, "no")
+        self.votar(e, "10", 1, "no")
+        self.assertEqual(e["gustos"]["no"], ["«Idea 1»"])
+
+    def test_4_lo_publicado_no_se_toca(self):
+        e = self.estado()
+        self.votar(e, "9", 2, "no")
+        self.assertEqual((e["vods"]["9"]["ideas"][1]["estado"], e["gustos"]["no"]), ("programada", ["«Idea 2»"]))
+        r, votos = self.votar(e, "9", 50, "si")
+        self.assertIn("muy antigua", r[0])
+        self.assertIsNone(votos)
+        # Se votó con el vídeo en Oculto y ya es público: el número manda
+        self.votar(e, "yt_h:" + "a" * 24, 331, "si")
+        self.assertEqual(e["vods"]["yt:VVVVVVVVVVV"]["ideas"][0]["voto"], "si")
+        self.assertEqual(e["gustos_principal"]["si"], ["Idea 331"])
+
+    def test_5_lo_que_el_juez_fallo(self):
+        e = self.estado()
+        e["vods"]["9"]["ideas"] = [
+            {"n": 1, "estado": "subida", "titulo": "Me estampo", "nota_juez": 5, "que_pasa": "choca con un camión", "trozos": []},
+            {"n": 2, "estado": "descartada", "titulo": "Huyo", "nota_juez": 9, "motivo": "no pasa nada", "trozos": []},
+            {"n": 3, "estado": "propuesta", "titulo": "Sin contestar", "nota_juez": 9, "trozos": []},
+            {"n": 4, "estado": "subida", "titulo": "Bien puesta", "nota_juez": 8, "trozos": []},
+            {"n": 5, "estado": "subida", "titulo": "Al final no", "nota_juez": 8, "voto": "no", "trozos": []}]
+        e["vods"]["yt_h:abc"] = {"oculto": True, "ideas": [{"n": 401, "estado": "descartada", "titulo": "Secreto", "nota_juez": 9}]}
+        t = ordenes.texto_gustos(e)
+        self.assertIn("DEMASIADO BAJAS", t)
+        self.assertIn("«Me estampo» (choca con un camión): un 5", t)
+        self.assertIn("«Huyo»: un 9; no pasa nada", t)
+        self.assertIn("«Al final no»: un 8", t)
+        self.assertNotIn("Sin contestar", t)                    # (no contestar no es decir que no)
+        self.assertNotIn("Bien puesta", t)
+        self.assertNotIn("Secreto", ordenes.texto_gustos(e, canal="principal"))
+
+    def test_6_el_video_lleva_los_botones(self):
+        archivo = os.path.join(tempfile.mkdtemp(), "v.mp4")
+        with open(archivo, "wb") as f:
+            f.write(b"x")
+        llamadas = []
+
+        def correr(c, **k):
+            llamadas.append(c)
+            return type("P", (), {"stdout": "400" if any("reply_markup" in x for x in c) else "200"})()
+        with mock.patch("subprocess.run", correr), contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.dict(os.environ, {"TELEGRAM_ORDENES_TOKEN": "123:S", "TELEGRAM_CHAT_ID": "-100"}):
+            self.assertTrue(ordenes.mandar_video(archivo, "hola", ligero=False, botones=ordenes.teclado("9", 1)))
+            self.assertEqual(len(llamadas), 2)                  # (si Telegram no quiere los botones, el vídeo llega igual)
+            self.assertTrue(ordenes.mandar_video(archivo, "hola", ligero=False))
+        self.assertEqual(len(llamadas), 3)
+        self.assertEqual(json.loads(next(x for x in llamadas[0] if x.startswith("reply_markup="))[13:]), ordenes.teclado("9", 1))
+
+    def test_7_el_visto_bueno_en_el_boton(self):
+        hechas = []
+        with mock.patch.object(ordenes, "_api", lambda m, d=None, **k: hechas.append((m, d)) or resp(400, {})), \
+                contextlib.redirect_stdout(io.StringIO()), mock.patch.dict(os.environ, {"TELEGRAM_CHAT_ID": "-100"}):
+            ordenes.marcar_votos(self.votar(self.estado(), "9", 1, "si")[1])
+        self.assertEqual([m for m, _ in hechas], ["answerCallbackQuery", "editMessageReplyMarkup"])
+        self.assertEqual((hechas[1][1]["message_id"], hechas[1][1]["reply_markup"]["inline_keyboard"][0][0]["text"]),
+                         (77, "✅ 👍 Me gusta"))
+
+
+class TestGolpes(unittest.TestCase):
+    """2-ene: los choques gustan, pero duran un segundo y el barrido mira un fotograma cada 5. El golpe se oye: ahí se mira."""
+
+    def finos(self, dur=400):
+        import numpy as np
+        from shorts import senales
+        rng = np.random.default_rng(1)
+        x = -45 + rng.normal(0, 1, int(dur / senales.FINO))
+
+        def sonido(t, sube, dura):
+            k = int(t / senales.FINO)
+            x[k:k + int(dura / senales.FINO)] += sube
+        for t in (100, 200, 320):
+            sonido(t, 25, 0.6)                                  # choques
+        for k in range(12):
+            sonido(150 + 0.5 * k, 25, 0.25)                     # un tiroteo
+        sonido(250, 25, 0.05)                                   # un clic
+        return {k: float(v) for k, v in enumerate(x)}
+
+    def test_1_golpes_secos_y_sueltos(self):
+        from shorts import senales
+        fotos = [{"t": float(t), "acc": 1.0 if 200 < t < 208 else 8.0} for t in range(400)]
+        g = senales.golpes(self.finos(), fotos)
+        self.assertEqual(sorted(round(t) for t, _ in g), [100, 200, 320])
+        self.assertEqual(round(g[0][0]), 200)                   # (el que para la imagen, el primero)
+        self.assertEqual(senales.golpes({}), [])
+        self.assertEqual(senales.golpes({k: -90.0 for k in range(1000)}), [])
+
+    def test_2_con_ffmpeg_de_verdad(self):
+        """La medida nueva sale en la misma lectura y no cambia el volumen de siempre."""
+        import subprocess as sp
+        from shorts import senales
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        lista = os.path.join(d, "l.m3u8")
+        sp.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=r=48000:d=40:a=0.9:seed=4", "-af",
+                "volume=volume='if(between(t,20,20.6),0.9,0.01)':eval=frame", "-c:a", "aac", "-f", "hls", "-hls_time", "5",
+                "-hls_list_size", "0", lista], check=True)
+        finos = {}
+        con = senales.volumen(lista, 40, lambda *_: None, finos=finos)
+        self.assertEqual(con, senales.volumen(lista, 40, lambda *_: None))
+        self.assertGreater(len(finos), 700)
+        self.assertEqual([round(t) for t, _ in senales.golpes(finos)], [20])
+
+    def analisis(self):
+        return {"duracion": 1200, "linea_hud": "1" * 900 + "0" * 300, "ventanas": [], "subtitulos": [],
+                "golpes": [[500.0, 60], [505.0, 50], [700.0, 55], [950.0, 70], [620.0, 40], [200.0, 80]]}
+
+    def mirar(self, responde, conf=None, ctx=None):
+        from shorts import vision
+        pedidas, preguntas = [], []
+
+        def mirar(fotos, c, registro=print, caidos=None, pregunta=None, **k):
+            preguntas.append(pregunta)
+            r = responde(pedidas[-1])
+            return r and {"descripcion": r.get("que_pasa", ""), "accion": 8, "modelo": "m", "bruto": r}
+        ctx = ctx if ctx is not None else {}
+        with mock.patch.object(vision, "mirar", mirar):
+            esc = seleccion.mirar_golpes(self.analisis(), {}, conf or dict(CONF, golpes={"maximo": 14}, ignorar_inicio_s=300), ctx,
+                                         lambda t: pedidas.append(t) or "f", lambda *_: None)
+        return esc, pedidas, preguntas, ctx
+
+    def test_3_se_mira_la_imagen_donde_suena(self):
+        bueno = {"hay": True, "clave": 6, "que_pasa": "Se estampa con la moto contra un camión", "como_acaba": "queda en el suelo", "nota": 8}
+        esc, pedidas, preguntas, ctx = self.mirar(lambda t: bueno if 490 < t < 520 else {"hay": False})
+        # Ni el arranque del directo (200), ni fuera de la partida (950), ni dos veces el mismo sitio (505)
+        self.assertEqual(len(preguntas), 3)
+        self.assertEqual({round(t + 0.0) for t in pedidas if t in (500.0, 700.0, 620.0)}, {500, 700, 620})
+        self.assertIn("6=+0.0", preguntas[0])
+        self.assertEqual(len(esc), 1)
+        self.assertEqual((esc[0]["golpe"], esc[0]["barrido"]), (500.0, True))
+        self.assertTrue(esc[0]["inicio"] < 480 and 505 < esc[0]["fin"] < 515)
+        self.assertTrue(ctx["escenas"][0]["acaba"])
+        # Lo que solo suena, no vale; ni lo que ya vio el barrido
+        self.assertEqual(self.mirar(lambda t: {"hay": True, "clave": 0, "que_pasa": "Se oye un golpe muy fuerte", "nota": 9})[0], [])
+        vista = {"escenas": [{"ini": 490, "fin": 510, "que": "Choca contra un camión", "acaba": True, "como": "x"}]}
+        self.assertEqual(len(self.mirar(lambda t: {"hay": False}, ctx=vista)[2]), 2)
+
+    def test_4_apagado_o_sin_datos(self):
+        self.assertEqual(self.mirar(lambda t: None, conf=dict(CONF, golpes={}))[2], [])
+        a = self.analisis()
+        del a["golpes"]                                         # (un análisis guardado de antes)
+        self.assertEqual(seleccion.mirar_golpes(a, {}, dict(CONF, golpes={"maximo": 3}), {}, lambda t: "f", lambda *_: None), [])
+
+    def test_5_tres_fotogramas_pegados_al_golpe(self):
+        from shorts import vision
+        vistos = []
+        m = {"inicio": 475.0, "fin": 507.0, "golpe": 500.0, "tipo": "accion", "titulo": "x"}
+        with mock.patch.object(vision, "mirar", lambda *a, **k: None):
+            seleccion._mirar_historia(m, CONF, {}, lambda t: vistos.append(t) or "f", lambda *_: None)
+        self.assertTrue({499.3, 500.0, 500.7, 502.2} <= {round(t, 1) for t in vistos})
+
+    def test_6_el_choque_del_barrido_tampoco_se_pierde(self):
+        """Del #24: «choca contra un camión cisterna» en el barrido y «un coche circula» en la segunda mirada, que lo tiraba."""
+        from shorts import vision
+        a = dict(self.analisis(), golpes=[[447.3, 30]])
+        r = {"hay": True, "que_pasa": "Choca contra un camión cisterna y lo vuelca", "empieza": 2, "acaba": 12, "nota": 7,
+             "como_acaba": "el camión queda volcado"}
+
+        def barrer(que="", clave=10):
+            dicho = [dict(r, clave=clave, que_pasa=que or r["que_pasa"])]
+            with mock.patch.object(vision, "mirar", lambda *a_, **k: dicho and {"descripcion": "x", "accion": 8, "bruto": dicho.pop()}):
+                return seleccion.barrer(a, {}, dict(CONF, barrido={"ventana_s": 100, "paso_s": 80, "cada_s": 5, "maximo": 1},
+                                                    ignorar_inicio_s=400), {}, lambda t: "f", lambda *_: None)
+        m, = barrer()                                           # (ventana 400-500: el fotograma 10 es el de 446 s)
+        self.assertEqual(m["golpe"], 447.3)                     # el segundo exacto lo da el sonido
+        self.assertEqual(barrer(clave=16)[0]["golpe"], 476.0)   # si no se oye nada cerca, el fotograma en que se vio
+        self.assertNotIn("golpe", barrer("Dispara contra varios guardias en un almacén")[0])
+
+
+class TestJuezConImagenes(unittest.TestCase):
+    """2-ene: el juez comparaba descripciones; Juan elegía ideas con menos nota (6,2) que las que dejaba sin contestar (6,6)."""
+
+    CONF_G = {"ia": {"proveedores": [{"nombre": "ve", "url": "https://x/v1", "key_env": "K1", "modelo": "m1", "imagenes": True},
+                                     {"nombre": "lee", "url": "https://y/v1", "key_env": "K2", "modelo": "m2"}]},
+              "juez": {"proveedores": ["ve", "lee"]}}
+
+    def foto(self, v=0):
+        import numpy as np
+        return np.full((90, 160, 3), v, dtype=np.uint8)
+
+    def candidatos(self):
+        from shorts import vision
+        cs = [{"inicio": 100.0 * k, "fin": 100.0 * k + 40, "titulo": f"Candidato {k}", "vista": "se ve algo", "final_visto": True}
+              for k in (1, 2)]
+        vision.guardar_fotos(cs[0], [(100.0 + 4 * k, self.foto(k)) for k in range(11)] + [(300.0, self.foto())])
+        return cs
+
+    def juzgar(self, responde, cs=None, **veredicto):
+        """`responde(url, contenido)`: el estado HTTP. Devuelve (candidatos, peticiones, registro)."""
+        from shorts import juez
+        cs, peticiones, registro = cs or self.candidatos(), [], []
+        fila = dict({"que_pasa": "choca con un camión", "se_entiende_solo": True, "tiene_final": True, "gancho_inicio": True,
+                     "relleno": False, "repetido_de": None, "decision": "subir", "nota": 9, "motivo": "se ve", "se_ve": True,
+                     "clase": "choque", "especial": True, "prueba": 3}, **veredicto)
+
+        def pedir(url, datos=None, **k):
+            c = datos["messages"][1]["content"]
+            peticiones.append((url, c))
+            st = responde(url, c)
+            out = json.dumps({"candidatos": [dict(fila, id=1), dict(fila, id=2)]})
+            return resp(st, {"model": "m", "choices": [{"message": {"content": out}}]})
+        with mock.patch.object(ia.red, "pedir", pedir), mock.patch.dict(os.environ, {"K1": "a", "K2": "b"}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(juez.juzgar(self.CONF_G, "directo", cs, {}, registro.append))
+        return cs, peticiones, "\n".join(registro)
+
+    def test_1_todas_en_la_misma_pregunta(self):
+        cs, peticiones, registro = self.juzgar(lambda u, c: 200)
+        self.assertEqual(len(peticiones), 1)
+        partes = peticiones[0][1]
+        self.assertEqual([p["type"] for p in partes], ["text", "text", "image_url", "text", "text"])   # (el 2 no trae fotos)
+        self.assertIn("[1] 40 s", partes[1]["text"])
+        self.assertTrue(partes[2]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+        self.assertIn("viendo los fotogramas de 1", registro)
+        self.assertEqual((cs[0]["juez"]["prueba"], cs[1]["juez"]["prueba"], cs[0]["juez_nota"]), (3, None, 9))
+
+    def test_2_lo_que_no_esta_en_los_fotogramas(self):
+        cs, _, registro = self.juzgar(lambda u, c: 200, prueba=0)
+        self.assertEqual((cs[0]["juez_nota"], cs[1]["juez_nota"]), (5, 9))     # (el 2 iba sin imagen: no cuenta)
+        self.assertIn("no está en los fotogramas", registro)
+
+    def test_3_si_no_acepta_imagenes_solo_texto(self):
+        cs, peticiones, registro = self.juzgar(lambda u, c: 400 if isinstance(c, list) else 200, prueba=0)
+        self.assertEqual([isinstance(c, str) for _, c in peticiones], [False, True])
+        self.assertEqual(cs[0]["juez_nota"], 9)
+        self.assertIn("sin ver las imágenes", registro)
+        # Y el siguiente de la lista, que no ve, recibe solo texto
+        _, peticiones, _ = self.juzgar(lambda u, c: 500 if "//x/" in u else 200)
+        self.assertIsInstance(peticiones[-1][1], str)
+        self.assertIn("//y/", peticiones[-1][0])
+
+    def test_4_solo_lo_que_sale_en_el_short(self):
+        from shorts import vision
+        vistas = []
+        with mock.patch.object(vision, "mosaico", lambda fs, ancho=None: vistas.append([int(f[0, 0, 0]) for f in fs]) or self.foto()):
+            c = self.candidatos()[0]
+            self.assertTrue(vision.imagen_juez(c))
+            self.assertEqual(vistas[-1], [0, 2, 4, 6, 8, 10])                   # (6 repartidos; el de 300 s, fuera)
+            vision.imagen_juez(dict(c, golpe=112.0))
+            self.assertIn(3, vistas[-1])                                        # (el del golpe, siempre)
+            self.assertEqual(len(vistas[-1]), 6)
+        self.assertIsNone(vision.imagen_juez({"inicio": 1, "fin": 2}))
+
+    def test_5_las_fotos_no_se_guardan(self):
+        """Son imágenes en memoria: ni en el estado (es público, y no cabrían en el JSON) ni en el informe."""
+        from shorts import juez, vision
+
+        def juzgar(conf, canal, cs, ctx, registro=print, **k):
+            self.assertTrue(all(c.get("_fotos") for c in cs))
+            for c in cs:
+                c["juez"] = {"que_pasa": "x", "tiene_final": True, "clase": "otro"}
+                c["juez_nota"] = 8
+            return True
+
+        def mirar(fotos, *a, **k):
+            return {"descripcion": "choca", "accion": 9, "modelo": "m", "bruto": {"empieza": 1, "acaba": 5, "como_acaba": "queda en el suelo"}}
+        cs = [dict(momento(400.0 * k, 400.0 * k + 40, f"Momento número {k}"), puntos=50) for k in (1, 2, 3)]
+        a = dict(analisis_falso(2000), linea_hud="1" * 2000)
+        with mock.patch.object(juez, "juzgar", juzgar), mock.patch.object(vision, "mirar", mirar), \
+                mock.patch.object(seleccion, "sigue_a_medias", lambda *a, **k: False), \
+                mock.patch.object(seleccion, "poner_titulo", lambda *a, **k: None):
+            elegidos, resto = seleccion.revisar_y_elegir(cs, a, dict(CONF, vision={}, shorts_por_directo=2), {},
+                                                         lambda t: self.foto(5), lambda *_: None)
+        self.assertTrue(elegidos)
+        json.dumps([elegidos, resto])
+        self.assertFalse(any("_fotos" in c for c in elegidos + resto))
 
 
 if __name__ == "__main__":

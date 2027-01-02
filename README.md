@@ -22,6 +22,10 @@ YouTube sin un `/subir` de Juan.** Si super-ia no responde, usa Groq u OpenRoute
 3. **Elige** con super-ia (o Groq u OpenRouter si no responde) los momentos de partida con más
    gancho, guiándose por la historia, y les pone título en castellano. La IA lee el directo en
    tramos de 15 minutos; si responde menos del 80 % de los tramos, se reintenta más tarde.
+   - Los **choques** se buscan también por el sonido: donde se oye un golpe seco y suelto, se miran 12
+     fotogramas pegados (un choque dura un segundo y el repaso mira uno cada cinco).
+   - El **juez** compara todos los candidatos en una sola pregunta y, con Gemini, viendo los fotogramas de
+     cada uno. Se le recuerda lo que Juan ha votado y las veces que su nota no coincidió con él.
 4. **Monta** cada Short en vertical 1080×1920:
    - el juego entero en el centro, con fondo difuminado;
    - el título arriba y los subtítulos del juego en grande debajo;
@@ -233,6 +237,7 @@ Se contesta en el mismo canal:
 | `/cola` | qué está programado en YouTube y cuándo sale |
 | `/cancelar 3` | quita de la cola una idea que aún no se ha subido |
 | `/personaje Halifax: jefe del muelle` · `/personajes` | enseña un nombre para los títulos (solo se usa si se le nombra en el tramo y cuadra con la imagen) · lista |
+| 👍 · 👎 debajo de cada vídeo | 👎 (con o sin motivo) la descarta, como `/no`; 👍 solo apunta que gusta, no la sube. Se puede cambiar pulsando otro. Solo cuentan los de los administradores. El ✅ tarda hasta 10 minutos en salir, porque el bot lee Telegram cada 10 |
 | `/no 2 4 motivo` | descarta; el motivo se le pasa a la IA (y al juez) en los vídeos siguientes. Motivos cortos: `r` relleno, `c` se corta antes de acabar, `n` no se entiende sin el vídeo, `co` solo conducción, `rep` repetida, `p` no pasa nada (p. ej. `/no 3 co`) |
 | `/titulo 3 Nuevo título` | cambia el título antes de subir |
 | `/forzar 3` | sube una idea que frenó el filtro de desnudos (después de verla) |

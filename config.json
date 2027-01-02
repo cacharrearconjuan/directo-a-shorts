@@ -43,6 +43,7 @@
     "proveedores": [
       {
         "nombre": "gemini-lite",
+        "imagenes": true,
         "url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "key_env": "GEMINI_API_KEY",
         "modelo": "gemini-3.5-flash-lite",
@@ -131,6 +132,7 @@
       },
       {
         "nombre": "gemini-hydrogen",
+        "imagenes": true,
         "url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "key_env": "GEMINI_API_KEY",
         "modelo": "gemini-4-hydrogen",
@@ -144,6 +146,7 @@
       },
       {
         "nombre": "gemini-38",
+        "imagenes": true,
         "url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "key_env": "GEMINI_API_KEY",
         "modelo": "gemini-3.8-flash",
@@ -157,6 +160,7 @@
       },
       {
         "nombre": "gemini-helium",
+        "imagenes": true,
         "url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "key_env": "GEMINI_API_KEY",
         "modelo": "gemini-helium",
@@ -170,6 +174,7 @@
       },
       {
         "nombre": "gemini",
+        "imagenes": true,
         "url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "key_env": "GEMINI_API_KEY",
         "modelo": "gemini-3-flash-preview",
@@ -185,6 +190,7 @@
       },
       {
         "nombre": "gemini-36",
+        "imagenes": true,
         "url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "key_env": "GEMINI_API_KEY",
         "modelo": "gemini-3.6-flash",
@@ -211,6 +217,12 @@
     "cada_s": 5,
     "maximo": 70,
     "max_minutos": 25,
+    "nota_minima": 5
+  },
+  "golpes": {
+    "maximo": 14,
+    "max_minutos": 8,
+    "separacion_s": 40,
     "nota_minima": 5
   },
   "desenlace": {

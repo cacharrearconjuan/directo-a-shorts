@@ -21,6 +21,7 @@ Lo que acepta y lo que descarta queda en estado.json («gustos») y se le pasa a
 directos siguientes. Solo se atienden mensajes del chat de TELEGRAM_CHAT_ID y, en un grupo, solo los de
 sus administradores.
 """
+import json
 import os
 import re
 import unicodedata
@@ -39,6 +40,8 @@ AYUDA = ("Órdenes (escríbelas aquí):\n"
          "/no 2 4 motivo — descarta; el motivo me sirve para aprender lo que te gusta\n"
          "   Motivos cortos: r relleno · c se corta · n no se entiende · co conducción · rep repetida · "
          "p no pasa nada\n"
+         "👍 y 👎 debajo de cada vídeo: con 👎 la descarto y aprendo el motivo; con 👍 solo apunto que te gusta (no la subo). "
+         "Tardan hasta 10 minutos en marcarse\n"
          "/titulo 3 Nuevo título — cambia el título antes de subir\n"
          "/subir 4 sábado 19:00 título: Persigo a Halifax — con el título corregido\n"
          "/subir 12 hoy 23:40 forzar — sin las 2 horas de margen que piden las de más de 1 minuto (si la música tiene "
@@ -76,6 +79,35 @@ def _sin_tildes(t):
 # /no 102 r → «relleno»: el motivo enseña al juez lo que no gusta, y escribirlo entero cuesta
 MOTIVOS_CORTOS = {"r": "relleno", "c": "se corta antes de acabar", "n": "no se entiende sin el vídeo",
                   "co": "es solo conducción", "rep": "repetida", "p": "no pasa nada"}
+
+
+# Botones debajo de cada vídeo de muestra (Juan, 2-ene): hasta entonces, decir que no era escribir «/no N motivo», y 79 de
+# 114 ideas se quedaron sin contestar. Cada canal, con sus tres motivos más corrientes
+VOTOS = {"directo": ("c", "p", "co"), "principal": ("c", "n", "r")}
+ROTULOS = {"c": "👎 Se corta", "p": "👎 No pasa nada", "co": "👎 Solo conduce", "n": "👎 No se entiende", "r": "👎 Relleno"}
+_VOTO = re.compile(r"(si|no)(?::([a-z]{1,3}))?")
+_CLAVE_VOD = re.compile(r"[A-Za-z0-9_:-]{1,40}")
+
+
+def teclado(clave, n, voto=""):
+    """Los botones de la idea `n` del vídeo `clave`, con ✅ en lo que Juan haya votado. Llevan la clave del vídeo porque los
+    números de las ideas se repiten de un directo a otro. Telegram admite 64 letras por botón."""
+    def boton(rotulo, v):
+        return {"text": ("✅ " if v == voto else "") + rotulo, "callback_data": f"v|{clave}|{n}|{v}"}
+    return {"inline_keyboard": [[boton("👍 Me gusta", "si"), boton("👎 No", "no")],
+                                [boton(ROTULOS[m], f"no:{m}") for m in VOTOS[canal_de(clave)]]]}
+
+
+def orden_de_boton(q, chat):
+    """El botón que ha pulsado alguien en el chat, como una orden más («/voto clave n voto mensaje aviso»), o None."""
+    msg = q.get("message") or {}
+    partes = str(q.get("data") or "").split("|")
+    if str((msg.get("chat") or {}).get("id")) != chat or len(partes) != 4 or partes[0] != "v":
+        return None
+    _, clave, n, voto = partes
+    if not (_CLAVE_VOD.fullmatch(clave) and n.isdigit() and _VOTO.fullmatch(voto)):
+        return None
+    return f"/voto {clave} {n} {voto} {int(msg.get('message_id') or 0)} {re.sub(r'[^0-9]', '', str(q.get('id') or '')) or 0}"
 
 
 def hms(s):
@@ -433,6 +465,12 @@ def interpretar(texto):
         return "personaje", (nombre, que.strip()[:120])
     if orden in ("video", "largo"):
         return "video", (resto.strip()[:200] or "último")
+    if orden == "voto":                             # (no se escribe: sale de los botones, orden_de_boton)
+        m = re.fullmatch(r"(\S+) (\d{1,6}) (\S+) (\d+) (\d+)", resto)
+        if not m or not _CLAVE_VOD.fullmatch(m.group(1)) or not _VOTO.fullmatch(m.group(3)):
+            return None
+        return "voto", {"clave": m.group(1), "n": int(m.group(2)), "voto": m.group(3), "mensaje": int(m.group(4)),
+                        "aviso": m.group(5)}
     if orden in ("idiomas", "traducir", "doblaje"):
         return _parsear_idiomas(resto)
     if orden == "directo":
@@ -535,9 +573,10 @@ def aviso_fallo(tipo, registro=None):
     return texto
 
 
-def mandar_video(ruta, texto, ligero=True):
+def mandar_video(ruta, texto, ligero=True, botones=None):
     """Manda el Short al chat: por defecto una versión ligera (para verlo en el móvil antes de decidir); con
-    ligero=False, el archivo tal cual (para subirlo a TikTok; tiene que caber en los 50 MB de los bots)."""
+    ligero=False, el archivo tal cual (para subirlo a TikTok; tiene que caber en los 50 MB de los bots).
+    `botones`: el teclado() que va debajo. Si Telegram no lo acepta, el vídeo llega sin botones."""
     import shutil
     import subprocess
     import tempfile
@@ -554,11 +593,16 @@ def mandar_video(ruta, texto, ligero=True):
                             "-movflags", "+faststart", previa], capture_output=True, timeout=600, check=True,
                            env=red.entorno_minimo())
         # (la URL lleva el token: va por la entrada estándar con --config, no en los argumentos del proceso)
-        p = subprocess.run(["curl", "-sS", "-m", "600", "-o", "/dev/null", "-w", "%{http_code}", "--config", "-",
-                            "--form-string", f"chat_id={chat}", "--form-string", f"caption={texto[:1000]}",
-                            "--form-string", "supports_streaming=true", "-F", f"video=@{envio};type=video/mp4"],
-                           input=f'url = "https://api.telegram.org/bot{token}/sendVideo"\n',
-                           capture_output=True, text=True, timeout=630, env=red.entorno_minimo())
+        for teclas in ([["--form-string", "reply_markup=" + json.dumps(botones)], []] if botones else [[]]):
+            p = subprocess.run(["curl", "-sS", "-m", "600", "-o", "/dev/null", "-w", "%{http_code}", "--config", "-",
+                                "--form-string", f"chat_id={chat}", "--form-string", f"caption={texto[:1000]}",
+                                "--form-string", "supports_streaming=true", *teclas,
+                                "-F", f"video=@{envio};type=video/mp4"],
+                               input=f'url = "https://api.telegram.org/bot{token}/sendVideo"\n',
+                               capture_output=True, text=True, timeout=630, env=red.entorno_minimo())
+            if p.stdout.strip() != "400" or not teclas:
+                break
+            print("[telegram] el vídeo no se aceptó con los botones; va sin ellos")
         ok = p.stdout.strip() == "200"
         if not ok:
             print(f"[telegram] el vídeo no se pudo mandar (HTTP {p.stdout.strip() or '?'})")
@@ -587,13 +631,14 @@ def _administradores(chat):
 
 
 def mensajes_nuevos(offset):
-    """(mensajes del chat configurado, offset siguiente). Solo texto que empieza por «/». En un grupo, solo
-    los de sus administradores (o los que un administrador manda en nombre del grupo); en un canal solo
-    pueden escribir los administradores."""
+    """(mensajes del chat configurado, offset siguiente). Solo texto que empieza por «/», y los botones de las ideas
+    (como «/voto …»). En un grupo, solo los de sus administradores (o los que un administrador manda en nombre del
+    grupo); en un canal solo pueden escribir los administradores, pero los botones los puede pulsar cualquiera que lo
+    lea: esos, siempre comprobados."""
     if not token_ordenes():
         raise RuntimeError("falta TELEGRAM_ORDENES_TOKEN (un bot propio para las órdenes)")
-    r = _api("getUpdates", {"offset": offset, "timeout": 0, "allowed_updates": ["channel_post", "message"]},
-             token=token_ordenes())
+    r = _api("getUpdates", {"offset": offset, "timeout": 0, 
+                            "allowed_updates": ["channel_post", "message", "callback_query"]}, token=token_ordenes())
     try:
         j = r.json() if r.ok else {}
     except ValueError:
@@ -604,6 +649,15 @@ def mensajes_nuevos(offset):
     out, siguiente, admins, ajenos = [], offset, "sin leer", 0
     for u in j.get("result") or []:
         siguiente = max(siguiente, int(u["update_id"]) + 1)
+        if u.get("callback_query"):
+            q = u["callback_query"]
+            boton, quien = orden_de_boton(q, chat), q.get("from") or {}
+            if boton and not quien.get("is_bot"):
+                if admins == "sin leer":
+                    admins = _administradores(chat)
+                if str(quien.get("id")) in admins:
+                    out.append(boton)
+            continue
         msg = u.get("channel_post") or u.get("message") or {}
         otro = str((msg.get("chat") or {}).get("id"))
         if otro != chat:
@@ -637,6 +691,17 @@ def mensajes_nuevos(offset):
         _api("sendMessage", {"chat_id": chat, "text": "⚠️ Solo los administradores del grupo pueden darme órdenes."},
              token=token_ordenes())
     return out, siguiente
+
+
+def marcar_votos(votos):
+    """El ✅ en el botón que pulsó Juan: así ve que ha llegado (el bot lee cada 10 minutos). Nunca frena nada."""
+    chat = os.environ.get("TELEGRAM_CHAT_ID", "")
+    for x in votos:
+        if x["aviso"] != "0":                       # (quita el relojito; pasado un rato Telegram ya no lo admite)
+            _api("answerCallbackQuery", {"callback_query_id": x["aviso"], "text": x["texto"][:190]})
+        r = _api("editMessageReplyMarkup", {"chat_id": chat, "message_id": x["mensaje"], "reply_markup": x["teclado"]})
+        if not r.ok and "not modified" not in (r.texto or ""):
+            print(f"[telegram] no pude marcar un botón ({r.status})")
 
 
 # --- Ideas --------------------------------------------------------------------------------
@@ -728,13 +793,14 @@ def texto_gustos(e, maximo=12, canal="directo"):
                       + lista(r.get("mejores") or []))
         if r.get("peores"):
             partes.append("Y los que PEOR han funcionado: " + lista(r["peores"]))
-    return "\n".join(partes)
+    fallos = texto_fallos_del_juez(e, canal)
+    return "\n".join(partes + ([fallos] if fallos else []))
 
 
 def _apuntar(e, clave, texto, canal="directo"):
     g = e.setdefault("gustos_principal" if canal == "principal" else "gustos", {"si": [], "no": []})
-    g.setdefault(clave, []).append(texto[:200])
-    g[clave] = g[clave][-40:]
+    texto = texto[:200]
+    g[clave] = [x for x in g.get(clave) or [] if x != texto][-39:] + [texto]   # (con 👍 y luego /subir, una sola vez)
 
 
 def _gusto(e, clave, texto, idea):
@@ -745,6 +811,75 @@ def _gusto(e, clave, texto, idea):
         idea.setdefault("gustos_pendientes", []).append([clave, texto])
     else:
         _apuntar(e, clave, texto, canal_de(vod))
+
+
+def _olvidar_gusto(e, idea, vod):
+    """Quita de los gustos lo que se apuntó de esta idea con un botón (Juan ha cambiado de opinión)."""
+    titulo = idea.get("titulo") or ""
+    def suyo(x):
+        return x == titulo[:200] or x.startswith(f"«{titulo}»"[:200])
+    if vod.startswith("yt_h:"):
+        idea["gustos_pendientes"] = [g for g in idea.get("gustos_pendientes") or [] if not suyo(g[1])]
+        return
+    g = e.get("gustos_principal" if canal_de(vod) == "principal" else "gustos") or {}
+    for k in ("si", "no"):
+        if g.get(k):
+            g[k] = [x for x in g[k] if not suyo(x)]
+
+
+def votar(e, d, respuestas):
+    """👍 o 👎 (con su motivo) de Juan en una idea. 👎 la descarta, como /no; 👍 solo apunta que le gusta, no la sube. Se
+    puede cambiar de opinión pulsando otro. Lo que ya está en YouTube no se toca: solo se aprende."""
+    clave, n, voto = d["clave"], d["n"], d["voto"]
+    vods = e.get("vods") or {}
+    if clave not in vods and canal_de(clave) == "principal":
+        # Se mandó con el vídeo en Oculto y ya es público: su entrada tiene otra clave, pero el número es solo suyo
+        clave = next((k for k, v in vods.items() if canal_de(k) == "principal" and any(
+            x.get("n") == n for x in v.get("ideas") or [])), clave)
+    i = next((x for x in (vods.get(clave) or {}).get("ideas") or [] if x.get("n") == n), None)
+    if i is None:
+        respuestas.append(f"ℹ️ La idea {n} de ese botón es muy antigua y ya no la guardo.")
+        return
+    si, motivo = voto == "si", MOTIVOS_CORTOS.get((_VOTO.fullmatch(voto).group(2) or ""), "")
+    if i.get("voto") != voto:
+        if i.get("voto") or i.get("estado") == "descartada":
+            _olvidar_gusto(e, i, clave)
+        publicada = i.get("estado") in ("subida", "programada")
+        if si and i.get("estado") == "descartada":
+            i["estado"] = "propuesta"
+            i.pop("motivo", None)
+        elif not si and not publicada:
+            i["estado"], i["motivo"] = "descartada", motivo
+        i["voto"] = voto
+        _gusto(e, "si" if si else "no", i["titulo"] if si else f"«{i['titulo']}»" + (f" — {motivo}" if motivo else ""), i)
+    e.setdefault("_votos", []).append({
+        "mensaje": d["mensaje"], "aviso": d["aviso"], "teclado": teclado(clave, n, voto),
+        "texto": f"👍 Apuntado. Para subirla: /subir {n} y la hora" if si else "👎 Apuntado" + (f": {motivo}" if motivo else "")})
+
+
+def texto_fallos_del_juez(e, canal="directo", maximo=4):
+    """Las veces que la nota del juez y Juan no coincidieron, para que no repita el error: el 2-ene, las ideas que Juan
+    elegía tenían de media un 6,2 y las que dejaba sin contestar, un 6,6. Nada de vídeos en Oculto."""
+    gusto, disgusto = [], []
+    for k, v in sorted((e.get("vods") or {}).items(), key=lambda kv: kv[1].get("actualizado") or ""):
+        if canal_de(k) != canal or str(k).startswith("yt_h:") or v.get("oculto"):
+            continue
+        for i in v.get("ideas") or []:
+            nota, estado = i.get("nota_juez"), i.get("estado")
+            if nota is None:
+                continue
+            que = f"«{i.get('titulo')}»" + (f" ({i['que_pasa'][:110]})" if i.get("que_pasa") else "")
+            if nota <= 6 and not str(i.get("voto") or "").startswith("no") and (
+                    i.get("voto") == "si" or estado in ("subida", "programada", "en_cola")):
+                gusto.append(f"{que}: un {nota}")
+            elif nota >= 7 and (estado == "descartada" or str(i.get("voto") or "").startswith("no")):
+                disgusto.append(f"{que}: un {nota}" + (f"; {i['motivo']}" if i.get("motivo") else ""))
+    out = []
+    if gusto:
+        out.append("Notas que pusiste DEMASIADO BAJAS (a Juan le gustaron; sube las que se parezcan): " + " / ".join(gusto[-maximo:]))
+    if disgusto:
+        out.append("Notas que pusiste DEMASIADO ALTAS (Juan las descartó; baja las que se parezcan): " + " / ".join(disgusto[-maximo:]))
+    return "\n".join(out)
 
 
 def canal_de(clave):
@@ -1059,6 +1194,9 @@ def _una_orden(e, texto, ideas, repetidos, respuestas, ahora, programados, idiom
         return
     if orden == "directo":
         e["pedido_directo"] = datos
+        return
+    if orden == "voto":
+        votar(e, datos, respuestas)
         return
     if orden == "clip":                             # (sale del estado en el mismo paso: principal._pedido_clip)
         e.setdefault("_pedidos_clip", []).append(datos)
