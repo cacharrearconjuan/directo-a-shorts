@@ -7545,6 +7545,9 @@ class TestGolpes(unittest.TestCase):
         self.assertEqual(round(g[0][0]), 200)                   # (el que para la imagen, el primero)
         self.assertEqual(senales.golpes({}), [])
         self.assertEqual(senales.golpes({k: -90.0 for k in range(1000)}), [])
+        # Con la línea del minimapa, solo los de partida: los de las cinemáticas quitaban el sitio a los buenos (2-ene)
+        g = senales.golpes(self.finos(), linea="1" * 190 + "0" * 20 + "f" * 200, maximo=2)
+        self.assertEqual(sorted(round(t) for t, _ in g), [100, 320])
 
     def test_2_con_ffmpeg_de_verdad(self):
         """La medida nueva sale en la misma lectura y no cambia el volumen de siempre."""
@@ -7689,6 +7692,20 @@ class TestJuezConImagenes(unittest.TestCase):
         _, peticiones, _ = self.juzgar(lambda u, c: 500 if "//x/" in u else 200)
         self.assertIsInstance(peticiones[-1][1], str)
         self.assertIn("//y/", peticiones[-1][0])
+
+    def test_3b_al_que_no_contesta_no_se_le_espera_dos_veces(self):
+        from shorts import ia
+        pedidos, ctx = [], {}
+
+        def llamar(p, sistema, contenido):
+            pedidos.append(p["nombre"])
+            if p["nombre"] == "ve":
+                raise ia.FalloIA("tiempo agotado (180 s)")
+            return {"ok": 1}
+        with mock.patch.dict(os.environ, {"K1": "a", "K2": "b"}), mock.patch.object(ia, "_llamar", llamar):
+            for _ in range(2):
+                ia.pedir(self.CONF_G, "s", "texto", ctx, orden=["ve", "lee"], imagenes=[{"type": "text", "text": "x"}])
+        self.assertEqual(pedidos, ["ve", "lee", "lee"])
 
     def test_4_solo_lo_que_sale_en_el_short(self):
         from shorts import vision

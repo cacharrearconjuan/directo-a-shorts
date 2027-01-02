@@ -474,12 +474,14 @@ def volumen(url, duracion, registro=print, finos=None):
 
 # --- Golpes: dónde puede haber un choque ----------------------------------------------------
 
-def golpes(finos, fotos=(), maximo=80, salto=10.0, separacion=8.0):
+def golpes(finos, fotos=(), maximo=200, salto=10.0, separacion=8.0, linea=""):
     """[[segundo, fuerza]] de los golpes secos y sueltos del directo, de más a menos fuerza: dónde mirar por si es un
     choque (de lo que más gusta). Ningún sonido prueba un choque: luego se mira la imagen.
     - golpe: los agudos suben de repente `salto` dB sobre el segundo anterior y siguen altos unas décimas;
     - suelto: una ráfaga (5 subidas en 6 segundos) es un tiroteo, no un choque;
-    - y cuenta más si después se para la imagen (el coche frena en seco). `fotos`: los fotogramas con su «acc».
+    - y cuenta más si después se para la imagen (el coche frena en seco). `fotos`: los fotogramas con su «acc»;
+    - `linea`: la línea de linea_hud. Con ella, solo los de partida: en la prueba del 2-ene, los 80 más fuertes del directo eran
+      casi todos de cinemáticas y quedaron 9 para mirar.
     La idea de medir los golpes de sonido es de highlight-detector (uralozden, MIT); el cálculo es propio."""
     if len(finos) < 200:
         return []
@@ -503,6 +505,8 @@ def golpes(finos, fotos=(), maximo=80, salto=10.0, separacion=8.0):
     medio = float(np.median(acc)) if len(acc) else 0.0
     out = []
     for k, t in zip(subidas, tiempos):
+        if linea and linea[int(t):int(t) + 1] not in ("1", "f"):
+            continue
         if int(((tiempos >= t - 3) & (tiempos <= t + 3)).sum()) >= 5:
             continue
         cola = x[k + 1:k + 1 + int(round(0.4 / FINO))]
@@ -694,15 +698,16 @@ def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=No
         if f.get("menu"):
             f.pop("sub", None)            # el pie del menú no es un subtítulo
     eventos = eventos_subtitulos(fotos)
+    linea = linea_hud(fotos, duracion) if mini else ""
     try:
-        sonados = golpes(finos, fotos)
+        sonados = golpes(finos, fotos, linea=linea)
     except Exception as e:  # buscar golpes es una ayuda: nunca tumba el análisis
         sonados = []
         registro(f"[analisis] no pude buscar golpes ({type(e).__name__})")
     res = {"duracion": duracion, "paso": PASO, "fotogramas": len(fotos), "segundos_audio": len(audio),
            "misiones": misiones(fotos), "subtitulos": eventos, "fallos": fallos(fotos),
            "ventanas": ventanas(fotos, audio, eventos, duracion), "golpes": sonados,
-           "hud": bool(mini), "linea_hud": linea_hud(fotos, duracion) if mini else "",
+           "hud": bool(mini), "linea_hud": linea,
            "tardo": int(time.time() - t_ini), "ocr": {k: ocr[k] for k in ("n", "fallos")}}
     registro(f"[analisis] hecho en {res['tardo'] // 60} min: {len(fotos)} fotogramas, {len(eventos)} subtítulos, "
              f"{len(res['misiones'])} vistas de menú, {len(res['fallos'])} «HAS FALLADO», {len(audio)} s de audio, {len(sonados)} golpes, {ocr['n']} lecturas de texto")

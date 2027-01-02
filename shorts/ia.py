@@ -276,11 +276,13 @@ def _llamar_viendo(p, sistema, contenido, imagenes, ctx):
     nombre = p.get("nombre") or p["modelo"]
     ctx["con_imagenes"] = False
     if imagenes and p.get("imagenes") and nombre not in ctx.setdefault("sin_imagenes", set()):
-        try:                                        # (mirar varias imágenes lleva más rato)
-            out = _llamar(dict(p, timeout=max(240, p.get("timeout", 120))), sistema, imagenes)
+        try:                                        # (mirar varias imágenes lleva más rato; lo más que tardó, 145 s)
+            out = _llamar(dict(p, timeout=max(180, p.get("timeout", 120))), sistema, imagenes)
             ctx["con_imagenes"] = True
             return out
         except FalloIA as e:
+            if str(e).startswith("tiempo agotado"):  # el 2-ene se esperó 4 minutos tres veces a los que no contestaban
+                ctx.setdefault("caidos", set()).add(nombre)
             if str(e) not in ("HTTP 400", "HTTP 413", "HTTP 422"):
                 raise
             ctx["sin_imagenes"].add(nombre)

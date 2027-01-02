@@ -929,7 +929,8 @@ def mirar_golpes(analisis, perfil, conf, ctx, fotograma, registro=print):
         registro(f"[golpes] {hms(t)}: {que} · nota {nota}" + (f" · no vale: {motivo}" if motivo else ""))
         if not motivo:
             escenas.append(m)
-    registro(f"[golpes] {len(sonados)} golpes oídos, {miradas} mirados en {(time.time() - empezo) / 60:.0f} min: {len(escenas)} choques")
+    registro(f"[golpes] {len(sonados)} golpes oídos, {miradas} mirados en {(time.time() - empezo) / 60:.0f} min: {len(escenas)} choques"
+             + (f" · mirados: {', '.join(hms(t) for t in mirar[:miradas])}" if miradas else ""))
     return escenas
 
 
