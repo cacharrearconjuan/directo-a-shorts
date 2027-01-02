@@ -116,7 +116,7 @@
   }
  },
  "telegram": {
-  "offset": 166282969
+  "offset": 166282970
  },
  "version": 1,
  "vods": {
@@ -1971,6 +1971,40 @@
    "segundos": 453,
    "titulo": "PS5 PKG MANAGER: Cómo Instalar PKG por Navegador, NAS (SMB) o Directo 🚀",
    "youtube_largo": "3vFmtU2TPR0"
+  },
+  "yt:AZ_Hro569kU": {
+   "actualizado": "2027-01-02T14:50:43Z",
+   "canal": "principal",
+   "estado": "ideas",
+   "ideas": [
+    {
+     "accion": null,
+     "descripcion": "Si tienes un perfil nuevo en la consola y no te deja abrir YouTube, o necesitas tenerlo activo sin conectarte a PSN, puedes activarlo de forma local con OnionHEN:\n\n1️⃣ Lanza el payload OnionHEN desde Payload Manager.\n2️⃣ Se abre su menú en pantalla: entra en Cuenta y juego remoto → Activación de cuenta.\n3️⃣ Comprueba que sale tu usuario (activa el que tienes abierto) y pulsa Activar cuenta.\n4️⃣ Reinicia la consola y listo.\n\n⚠️ OnionHEN avisa de que ese usuario puede perder sus partidas guardadas, porque cambia el ID de la cuenta. Mejor con un perfil nuevo.",
+     "estado": "propuesta",
+     "fin": 1064.0,
+     "gancho": "Si tienes un perfil nuevo en la consola y no te deja abrir YouTube, o necesitas tenerlo activo sin conectarte a PSN, puedes activarlo de forma local con OnionHEN:",
+     "inicio": 996.0,
+     "n": 331,
+     "previa": "pedida",
+     "tipo": "a_mano",
+     "titulo": "ACTIVAR CUENTA / USUARIO OFFLINE (PS5) 🎮",
+     "trozos": [
+      [
+       996.0,
+       1036.0
+      ],
+      [
+       1050.0,
+       1064.0
+      ]
+     ],
+     "vista": ""
+    }
+   ],
+   "intentos": 0,
+   "segundos": 1595,
+   "titulo": "EXPLOIT PS5 SIN DNS PÚBLICAS 🚀 Y2JB con Webkit Autoloader + Activar Cuenta (OnionHEN) [HASTA 13.60]",
+   "youtube_largo": "AZ_Hro569kU"
   },
   "yt:HTYCXKcycYM": {
    "actualizado": "2026-12-19T00:15:21Z",
