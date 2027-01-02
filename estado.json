@@ -65,7 +65,7 @@
   "pausa_youtube_modificada": "2027-01-02T15:23:52Z",
   "principal": "2027-01-02T17:40:47Z",
   "rendimiento": "2026-12-27T15:31:16Z",
-  "youtube": "2027-01-02T17:20:49Z",
+  "youtube": "2027-01-02T17:51:24Z",
   "youtube_bajada": "2027-01-02T15:23:52Z"
  },
  "principal": {
@@ -118,7 +118,7 @@
   }
  },
  "telegram": {
-  "offset": 166282971
+  "offset": 166282972
  },
  "version": 1,
  "vods": {
@@ -1901,7 +1901,7 @@
     },
     {
      "accion": 10,
-     "estado": "propuesta",
+     "estado": "en_cola",
      "filtro": "filtro de desnudos: ok (81 fotogramas; ignoro un aviso suelto (male_genitalia_exposed 0.54 en el segundo 5.5))",
      "fin": 6996.5,
      "floja": true,
@@ -1909,6 +1909,7 @@
      "inicio": 6782.8,
      "n": 4,
      "nota_juez": 6,
+     "publicar_en": "2027-01-03T18:00:00Z",
      "que_pasa": "Montaje con tres intentos seguidos intentando robar un vehículo entre helicópteros y disparos que acaban en eliminado.",
      "tipo": "racha",
      "titulo": "Me eliminan tres veces seguidas intentando robar coche 💀",
