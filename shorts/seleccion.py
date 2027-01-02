@@ -1265,6 +1265,11 @@ def acaba_en_golpe(c):
     return bool(c.get("final_visto") and _GOLPE.search(str(c.get("como_acaba") or "")))
 
 
+def es_choque(c):
+    """¿La gracia del clip es un choque? Como mucho dos por directo (Juan, 2-ene)."""
+    return (c.get("juez") or {}).get("clase") == "choque" or c.get("golpe") is not None and acaba_en_golpe(c)
+
+
 def acaba_de_verdad(c, escenas, conf, dmax=None):
     """¿El final del clip aguanta con lo que el barrido vio después? "" si sí; si no, por qué. Del #24, el rescate se daba por
     resuelto en 2:14:30 aunque el propio barrido veía acción hasta 2:14:44 y la huida en 2:16 (Juan, 31-dic: «no termina»).
@@ -1378,8 +1383,9 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
     juez compara los que se han mirado con los gustos de Juan, y se elige por su nota. Si no hay bastantes de 7 o más, se
     sigue: los que quedaban sin mirar (primero los de zonas sin ninguna idea), lo que salga de volver a preguntar por los
     tramos vacíos (`mas()`) y los flojos de 5 y 6. Nunca un clip sin final (Juan, 26-dic: mejor 2 que acaben que 5
-    cortados), ni relleno, spoilers, cinemáticas, contenido sexual, repetidos o lo que no se entiende solo: si no llegan,
-    van los que haya y se dice por qué (ctx["resumen"]). El título con lo que se ve, solo a los elegidos.
+    cortados), ni spoilers, cinemáticas, contenido sexual o repetidos, y como mucho dos de choques. Si no se llega a 5, se
+    completa con lo mejor de lo que el juez tiró, marcado «relleno» (Juan, 2-ene: «por lo menos 5»); y si ni así, van los
+    que haya y se dice por qué (ctx["resumen"]). El título con lo que se ve, solo a los elegidos.
     Si el juez no responde, como antes: de más a menos puntos."""
     from . import juez  # noqa: WPS433
     minimo = int(conf.get("ideas_minimas", 0))
@@ -1387,6 +1393,7 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
     objetivo = max(n, minimo)
     cv, cj = conf.get("vision") or {}, conf.get("juez") or {}
     umbral, max_fallos = int(cj.get("umbral", 7)), int(cj.get("max_fallos_directo", 2))
+    topes = [(es_choque, int(cj.get("max_choques_directo", 2)))]
     todos, vistos, juzgados, sin_accion = list(candidatos), [], [], []
     poca, racha_sin_vista = cv.get("accion_minima", 4), [0]
     nada = min(poca, cv.get("accion_juez", 3))      # (de aquí a `poca`, decide el juez, que también oye el clip)
@@ -1417,8 +1424,10 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
                     registro(f"[golpes] no se pudo mirar de cerca ({type(e).__name__})")
         # Lo que sale del barrido tiene que confirmarlo esta segunda mirada, más de cerca: el modelo rápido adorna (el
         # 26-dic, «atropella a un peatón» era un coche circulando)
-        fuera = [c for c in lote if c.get("accion") is not None and c["accion"] < (poca if c.get("barrido") else nada)
-                 and c.get("tipo") != "racha"]
+        # (Si se ve cómo acaba, decide el juez, que ahora ve la imagen: del #25 se tiró así, con un 3 de acción, un salto en
+        # paracaídas desde una avioneta que acaba aterrizando en una casa. Un choque sin confirmar, no)
+        fuera = [c for c in lote if c.get("accion") is not None and c.get("tipo") != "racha" and c["accion"] < (
+            poca if c.get("barrido") and (not c.get("final_visto") or _GOLPE.search(str(c.get("titulo") or ""))) else nada)]
         for c in fuera:
             if _una_pieza(c):
                 encuadrar(c, conf)
@@ -1474,7 +1483,7 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
 
     def buenas():
         return juez.seleccionar(valen(), objetivo, umbral=umbral, separacion=separacion, max_fallos=max_fallos,
-                                flojas=0)[0]
+                                flojas=0, topes=topes)[0]
 
     def titulos(elegidos):
         for c in elegidos:
@@ -1519,7 +1528,7 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
             if c.get("titulo_juez"):
                 c["titulo"] = c["titulo_juez"]
         elegidos, _, flojas = juez.seleccionar(valen(), objetivo, minimo=minimo, umbral=umbral, separacion=separacion,
-                                               max_fallos=max_fallos, suelos=(5,))
+                                               max_fallos=max_fallos, suelos=(5,), topes=topes, relleno=3)
         titulos(elegidos)
         registro(f"[juez] elegidos {len(elegidos)} de {len(juzgados)} juzgados" + (" (flojos)" if flojas else ""))
         return acabar(elegidos, [c for c in juzgados if all(c is not x for x in elegidos)]

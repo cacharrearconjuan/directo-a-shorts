@@ -142,7 +142,8 @@ El flujo lleva además un `schedule` cada 30 min de respaldo.
 - `ideas_por_directo` (5): cuántas ideas se proponen de cada directo como mucho.
 - `ideas_minimas` (5): a cuántas ideas se intenta llegar, de un directo o de un vídeo del canal principal. Si
   no llegan tantas al listón del juez, se completa con las mejores de las que no llegan (nunca las que el
-  juez descarta), marcadas como flojas. En los directos, solo con las que acaban: algunos días serán menos de 5.
+  juez descarta), marcadas como flojas. En los directos, solo con las que acaban; si faltan,
+  se completa con lo mejor de lo que tiró el juez, marcado «(relleno)», y como mucho dos ideas son de choques.
 - `duracion` (en los directos: `min` 30, `preferida` 59 y `max` 120 s, que solo se usa para llegar al desenlace;
   `mirar_max` 180: hasta dónde se mira para elegir el trozo con la acción), `racha.min_s` (35: una racha más corta no
   se propone), `separacion` (150 s entre ideas) y `hueco_partida` (5 s de corte tolerado en la partida).

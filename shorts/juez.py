@@ -487,13 +487,17 @@ def _titulo_vale(t):
     return 12 <= len(t) <= 90 and not idioma.es_ingles(t) and not seleccion.palabras_prohibidas(t)
 
 
-def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2, minimo=0, suelos=(4, 1)):
+def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2, minimo=0, suelos=(4, 1), topes=(), relleno=0):
     """(elegidos, resto, son_flojas): por la nota del juez, solo los que llegan al listón, sin pisarse y,
     si se pide, con `max_fallos` como mucho que acaben en muerte o fallo. Si no llega ninguno, los
     `flojas` mejores (con nota 4 o más), marcados con «floja». Con `minimo`, se completa hasta ese número con
     los mejores de los que no llegan (primero los de 4 o más; si faltan, cualquiera que el juez no tirara),
     también marcados con «floja»: Juan quiere al menos 5 para elegir (20-dic). `suelos`: las notas mínimas de cada
-    vuelta (los directos, solo de 5 en adelante). Los que no se juzgaron no entran."""
+    vuelta (los directos, solo de 5 en adelante). Los que no se juzgaron no entran.
+    `topes`: [(función, máximo)], cuántos como mucho de los que cumplen la función, también al completar (Juan, 2-ene: dos de
+    choques, no los tres). `relleno`: si aun así no se llega a `minimo`, los que el juez tiró con esa nota suya o más, menos los
+    repetidos, los que no se entienden solos y los que no se ven, marcados con «relleno»: el 2-ene llegaron 4 y quiere «por lo
+    menos 5»."""
     juzgados = sorted((c for c in candidatos if c.get("juez_nota") is not None),
                       key=lambda c: (-c["juez_nota"], -(c.get("puntos") or c.get("nota") or 0)))
 
@@ -502,11 +506,13 @@ def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2
 
     def es_fallo(c):
         return c.get("fallo") is not None or c.get("tipo") == "racha"
+    topes = list(topes) + ([(es_fallo, max_fallos)] if max_fallos is not None else [])
+
+    def sobra(c):
+        return any(es(c) and sum(bool(es(e)) for e in elegidos) >= tope for es, tope in topes)
     elegidos = []
     for c in juzgados:
-        if len(elegidos) >= n or c["juez_nota"] < umbral or not cabe(c, elegidos):
-            continue
-        if max_fallos is not None and es_fallo(c) and sum(es_fallo(e) for e in elegidos) >= max_fallos:
+        if len(elegidos) >= n or c["juez_nota"] < umbral or not cabe(c, elegidos) or sobra(c):
             continue
         elegidos.append(c)
     buenos = len(elegidos)
@@ -515,14 +521,24 @@ def seleccionar(candidatos, n, umbral=7, separacion=0, max_fallos=None, flojas=2
         for c in juzgados:
             if len(elegidos) >= objetivo:
                 break
-            if any(c is e for e in elegidos) or c["juez_nota"] < suelo or not cabe(c, elegidos):
-                continue
-            if max_fallos is not None and es_fallo(c) and sum(es_fallo(e) for e in elegidos) >= max_fallos:
+            if any(c is e for e in elegidos) or c["juez_nota"] < suelo or not cabe(c, elegidos) or sobra(c):
                 continue
             c["floja"] = True
             elegidos.append(c)
         if not minimo:                              # sin mínimo, como antes: solo los de 4 o más
             break
+
+    def suya(c):
+        v = c.get("juez") or {}
+        mal = v.get("repetido_de") or v.get("se_entiende_solo") is False or v.get("se_ve") is False or v.get("prueba") == 0
+        return 0 if mal else v.get("nota") or 0
+    for c in sorted(juzgados, key=lambda c: (-suya(c), -(c.get("puntos") or c.get("nota") or 0))) if relleno else ():
+        if len(elegidos) >= minimo:
+            break
+        if any(c is e for e in elegidos) or suya(c) < relleno or not cabe(c, elegidos) or sobra(c):
+            continue
+        c.update(floja=True, relleno=True, juez_nota=min(4, suya(c)))
+        elegidos.append(c)
     son_flojas = not buenos and bool(elegidos)
     resto = [c for c in candidatos if all(c is not e for e in elegidos)]
     return sorted(elegidos, key=lambda c: c["inicio"]), resto, son_flojas

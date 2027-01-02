@@ -303,6 +303,7 @@
     "umbral": 7,
     "revisar_principal": 10,
     "max_fallos_directo": 2,
+    "max_choques_directo": 2,
     "tokens_entrada": 4800,
     "tokens_respuesta": 2500,
     "tokens_entrada_gemini": 60000

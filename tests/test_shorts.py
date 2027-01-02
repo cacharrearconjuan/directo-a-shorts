@@ -6537,19 +6537,45 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
         msg = ordenes.mensaje_ideas("1", "Directo", ordenes.crear_ideas(elegidos), {}, texto)
         self.assertIn("Hay 2 y no 5", msg)
 
-    def test_4_sin_final_ni_relleno_no_se_propone_nada(self):
-        """Juan, 26-dic: mejor 2 que acaben que 5 cortados. Y nada de relleno."""
+    def test_4_sin_final_no_se_propone_nada(self):
+        """Juan, 26-dic: mejor 2 que acaben que 5 cortados. Ni lo que no se entiende, no se ve o se repite."""
         cs = self.candidatos([600, 1500, 2500, 4000, 6000, 8000, 10000])
         notas = {600: 8, 1500: self.veredicto(9, tiene_final=False), 2500: self.veredicto(4), 4000: 6,
                  6000: self.veredicto(8, se_entiende_solo=False), 8000: self.veredicto(8, repetido_de=1),
                  10000: self.veredicto(9, se_ve=False)}
         elegidos, _, resumen, _ = self.elegir(cs, notas, acciones={2500: 3})
-        self.assertEqual([c["inicio"] for c in elegidos], [600, 4000])
-        self.assertEqual([bool(c.get("floja")) for c in elegidos], [False, True])
-        self.assertEqual((resumen["faltan"]["hay"], resumen["faltan"]["sin_final"]), (2, 1))
+        self.assertEqual([c["inicio"] for c in elegidos], [600, 2500, 4000])
+        self.assertEqual([bool(c.get("floja")) for c in elegidos], [False, True, True])
+        self.assertEqual([bool(c.get("relleno")) for c in elegidos], [False, True, False])
+        self.assertEqual((resumen["faltan"]["hay"], resumen["faltan"]["sin_final"]), (3, 1))
         self.assertIn("en 1 no se veía cómo acababan", seleccion.texto_resumen(resumen))
         self.assertTrue(all(seleccion.validar(dict(momento(1000.0, 1050.0), **{k: True}), self.analisis(), GTA, self.CONF5)
                             for k in ("spoiler", "cinematica", "sexual")))
+
+    def test_4b_dos_de_choques_y_al_menos_cinco(self):
+        """#25 (Juan, 2-ene): «2 puede ser de choques, pero no los 3, y quiero por lo menos 5»."""
+        V = lambda n, clase="otro", **k: self.veredicto(n, clase=clase, especial=True, se_ve=True, **k)  # noqa: E731
+        tira = {"decision": "descartar", "relleno": True}
+        notas = {600: V(8, "choque"), 1500: V(6, "choque"), 2500: V(5, "choque"), 4000: V(6), 5000: V(4, **tira), 6000: V(4, **tira),
+                 7000: V(4, tiene_final=False, **tira), 8000: V(4, se_entiende_solo=False, **tira), 9000: V(2, **tira)}
+        elegidos, _, resumen, _ = self.elegir(self.candidatos(list(notas)), notas)
+        self.assertEqual([c["inicio"] for c in elegidos], [600, 1500, 4000, 5000, 6000])
+        self.assertEqual([bool(c.get("relleno")) for c in elegidos], [False, False, False, True, True])
+        self.assertNotIn("faltan", resumen)
+        msg = ordenes.mensaje_ideas("1", "Directo", ordenes.crear_ideas(elegidos), {}, "")
+        self.assertEqual(msg.count("4/10 (relleno)"), 2)
+        # Si solo hay choques, dos; y con tres de 7 o más, el tercero tampoco entra
+        notas = {600: V(8, "choque"), 1500: V(9, "choque"), 2500: V(7, "choque")}
+        elegidos, _, resumen, _ = self.elegir(self.candidatos(list(notas)), notas)
+        self.assertEqual([c["inicio"] for c in elegidos], [600, 1500])
+        self.assertEqual(resumen["faltan"]["hay"], 2)
+
+    def test_4c_con_poca_accion_pero_final_decide_el_juez(self):
+        """#25: un salto en paracaídas desde la avioneta se tiró por «casi no hay acción (3/10)» sin que lo viera el juez."""
+        c = dict(momento(1000.0, 1050.0, "Salta en paracaídas de la avioneta"), puntos=60, barrido=True)
+        r = [{"accion": 3, "empieza": 1, "acaba": 9, "como_acaba": "aterriza en el tejado de una casa"}]
+        self.assertEqual(len(self.historia(r, c=c)[0]), 1)
+        self.assertEqual(self.historia([dict(r[0], accion=2)], c=dict(c))[0], [])
 
     def test_5_accion_de_95_s_entera(self):
         m = momento(1000, 1095)
@@ -6602,7 +6628,7 @@ class TestCincoIdeasYDesenlaces(unittest.TestCase):
         self.assertNotIn("no se ve el final", ordenes.mensaje_ideas("1", "D", ordenes.crear_ideas(elegidos), {}))
         # Si el clip entero no le gusta al juez, fuera: tampoco se manda el cortado
         elegidos, _, _, resumen, _ = self.historia(
-            [self.MEDIAS, {"descripcion": "huye por la calle", "se_resuelve": True, "segundo": 22}], nota=3)
+            [self.MEDIAS, {"descripcion": "huye por la calle", "se_resuelve": True, "segundo": 22}], nota=2)
         self.assertEqual((elegidos, resumen["faltan"]["hay"]), ([], 0))
 
     def test_7b_si_ya_acaba_bien_se_respeta(self):
