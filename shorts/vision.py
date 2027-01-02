@@ -132,6 +132,33 @@ def mosaico(imagenes, ancho=None):
     return np.vstack(filas)
 
 
+def guardar_fotos(m, pares):
+    """Deja en el candidato `m` los fotogramas que se le acaban de mirar, en pequeño y con su segundo (None si no se sabe),
+    para enseñárselos al juez. Solo en memoria: «_fotos» se quita antes de guardar nada."""
+    for t, f in pares:
+        if isinstance(f, np.ndarray):
+            m.setdefault("_fotos", []).append((t, cv2.resize(f, (320, 180), interpolation=cv2.INTER_AREA)))
+
+
+def imagen_juez(c, maximo=6):
+    """Los fotogramas de un candidato en una sola imagen (JPEG en base64) para el juez: solo los que caen dentro de lo que
+    saldría en el Short, repartidos, con el primero, el último y, si lo hay, el del golpe. None si no tiene."""
+    trozos = c.get("trozos") or [[c.get("inicio") or 0, c.get("fin") or 0]]
+    fotos = sorted((x for x in c.get("_fotos") or [] if x[0] is None or any(a - 1 <= x[0] <= b + 1 for a, b in trozos)),
+                   key=lambda x: x[0] or 0)
+    if not fotos:
+        return None
+    if len(fotos) > maximo:
+        quedan = {round(k * (len(fotos) - 1) / (maximo - 1)) for k in range(maximo)}
+        if c.get("golpe") is not None:
+            g = min(range(len(fotos)), key=lambda k: abs((fotos[k][0] or 0) - c["golpe"] - 0.6))
+            if g not in quedan:
+                medios = quedan - {0, len(fotos) - 1}
+                quedan = (quedan - {min(medios, key=lambda k: abs(k - g))}) | {g}
+        fotos = [fotos[k] for k in sorted(quedan)]
+    return _jpg(mosaico([f for _, f in fotos], ancho=320))
+
+
 PREGUNTA = ("Es una imagen con uno o varios fotogramas de un clip de una partida de un videojuego (si son "
             "varios, van numerados en la esquina en el orden en que pasan: izquierda a derecha y de arriba abajo). Responde en castellano de "
             "España. «descripcion»: una o dos frases cortas con lo que se ve: quién o qué aparece (personas, "

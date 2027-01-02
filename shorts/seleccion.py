@@ -653,8 +653,9 @@ def mirar_clip(m, analisis, conf, ctx, fotograma, registro=print, vueltas=None):
         # Hasta 9 fotogramas (mosaico 3×3): los del fallo, uno al principio, tres en los últimos 12 s (el
         # desenlace, que es lo que decide si el clip vale) y el resto por el medio
         instantes = vision.tiempos_clip(m["inicio"], m["fin"], fijos=tiempos)
-    v = vision.mirar([fotograma(t) for t in instantes], conf, registro, ctx.setdefault("vision_caidos", set()),
-                     vueltas=vueltas)
+    fotos = [fotograma(t) for t in instantes]
+    vision.guardar_fotos(m, zip(instantes, fotos))
+    v = vision.mirar(fotos, conf, registro, ctx.setdefault("vision_caidos", set()), vueltas=vueltas)
     m["accion"] = v["accion"] if v else None
     m["vista"] = v["descripcion"] if v else ""
     return True
@@ -695,11 +696,14 @@ def _mirar_historia(m, conf, ctx, fotograma, registro=print, vueltas=None):
     finales que sí se habían encontrado. «final_visto»: True, False o None (sin imagen no se sabe)."""
     from . import vision  # noqa: WPS433
     dur = m["fin"] - m["inicio"]
-    instantes = vision.tiempos_clip(m["inicio"], m["fin"], n=12 if dur > 60 else 9)
+    # (si es un choque, cuatro fotogramas pegados al golpe: dura un segundo y se escapaba entre dos)
+    golpe = [m["golpe"] + d for d in (-0.7, 0.0, 0.7, 2.2)] if m.get("golpe") is not None else []
+    instantes = vision.tiempos_clip(m["inicio"], m["fin"], fijos=golpe, n=12 if dur > 60 or golpe else 9)
     fotos = [(t, fotograma(t)) for t in instantes]
     fotos = [(t, f) for t, f in fotos if f is not None]
-    for k in ("final_visto", "como_acaba", "acaba_s", "empieza_s"):
+    for k in ("final_visto", "como_acaba", "acaba_s", "empieza_s", "_fotos"):
         m.pop(k, None)
+    vision.guardar_fotos(m, fotos)
     v = None
     if fotos:
         v = vision.mirar([f for _, f in fotos], conf, registro, ctx.setdefault("vision_caidos", set()), vueltas=vueltas,
@@ -832,6 +836,8 @@ def barrer(analisis, perfil, conf, ctx, fotograma, registro=print):
              "gancho": "", "por_que": "se ve en la imagen: " + que[:140], "tipo": "accion", "nota": max(1, min(10, nota)),
              "spoiler": False, "cinematica": False, "sexual": False, "_fin_ampliado": True, "pedida": round(fin - a, 1),
              "barrido": True}
+        if _GOLPE.search(que):                      # un choque: que la segunda mirada no se lo salte
+            m["golpe"] = golpe_cerca(analisis, fotos[_entero(x["clave"]) - 1][0])
         vistas.append({"ini": fotos[i - 1][0], "fin": fin, "que": que, "acaba": acaba, "como": como})
         motivo = validar(m, analisis, perfil, conf)
         registro(f"[barrido] {hms(m['inicio'])}-{hms(m['fin'])}: {que} · " + (f"acaba: {como}" if acaba else "sigue a medias")
@@ -839,6 +845,125 @@ def barrer(analisis, perfil, conf, ctx, fotograma, registro=print):
         if not motivo:
             escenas.append(m)
     registro(f"[barrido] {miradas} trozos de partida mirados en {(time.time() - empezo) / 60:.0f} min: {len(escenas)} escenas")
+    return escenas
+
+
+CHOQUE = (
+    "Es una imagen con {n} fotogramas numerados en la esquina, en orden, de unos 14 segundos de una partida de un videojuego. "
+    "Segundo de cada uno, contando desde que {desde} un golpe fuerte (los negativos son de antes): {segundos}.\n"
+    "¿Se VE un choque, un vuelco, un atropello, una caída fuerte o un tortazo del jugador? Responde en castellano de España y solo "
+    "con lo que se distingue con claridad: un disparo, una explosión lejana, un portazo, un roce, un menú o conducir sin más no "
+    "valen, aunque suenen fuerte.\n"
+    "«hay»: true solo si se ve; si no, false y lo demás vacío. No adivines por el sonido.\n"
+    "«clave»: el número del fotograma en el que se ve el golpe o cómo ha quedado (el coche volcado, el jugador por el suelo). "
+    "Si no se ve en ninguno, 0 y «hay» es false.\n"
+    "«que_pasa»: una o dos frases: qué conduce o hace, contra qué se da y cómo queda.\n"
+    "«como_acaba»: una frase corta con cómo queda después del golpe.\n"
+    "«accion»: de 0 a 10. «nota»: de 1 a 10, lo que haría gracia o impresionaría a alguien que no ha visto el directo (3 = un "
+    "toque; 6 = un choque normal; 9 = sale despedido, vuelca o es absurdo).\n"
+    "Responde solo JSON: {{\"descripcion\": \"lo mismo que que_pasa\", \"hay\": true, \"clave\": 0, \"que_pasa\": \"...\", "
+    "\"como_acaba\": \"\", \"accion\": 0, \"nota\": 0}}")
+
+
+def golpe_cerca(analisis, t, margen=6.0):
+    """El segundo exacto de un choque que se ha visto en el fotograma de `t`: el del golpe que se oye más cerca, si lo hay. Del
+    #24, el barrido vio un camión cisterna volcado y otro choque en la autopista, y los dos se perdieron porque la segunda
+    mirada, con 9 fotogramas para 45 segundos, solo vio un coche circulando (1-ene)."""
+    cerca = [g[0] for g in analisis.get("golpes") or [] if abs(g[0] - t) <= margen]
+    return round(float(min(cerca, key=lambda g: abs(g - t)) if cerca else t), 1)
+
+
+# Alrededor del golpe, muy seguidos: el barrido mira uno cada 5 s y un choque dura uno (segundos desde el golpe)
+CERCA_DEL_GOLPE = (-6.0, -4.0, -2.5, -1.5, -0.7, 0.0, 0.6, 1.3, 2.2, 3.5, 5.5, 8.0)
+
+
+def confirmar_golpe(c, conf, ctx, fotograma, registro=print):
+    """El barrido vio un choque y la segunda mirada no: se mira ese momento de cerca, con 12 fotogramas de 14 segundos. True si
+    se ve, y el clip se queda con lo que se ve. Con el #24 (2-ene) así salían tres choques que se perdían: el camión cisterna que
+    vuelca (un 9), la furgoneta de frente (un 7) y el camión de 1:19 (un 6); con fotogramas más separados, «un coche circula»."""
+    from . import vision  # noqa: WPS433
+    t = c.get("golpe")
+    if t is None or fotograma is None or not _una_pieza(c):
+        return False
+    fotos = [(d, fotograma(t + d)) for d in CERCA_DEL_GOLPE if t + d > 0]
+    fotos = [(d, f) for d, f in fotos if f is not None]
+    if len(fotos) < 6:
+        return False
+    v = vision.mirar([f for _, f in fotos], conf, registro, ctx.setdefault("vision_caidos", set()), vueltas=1,
+                     pregunta=CHOQUE.format(n=len(fotos), desde="parece haber", segundos=", ".join(
+                         f"{k}={d:+.1f}" for k, (d, _) in enumerate(fotos, 1))))
+    x = (v or {}).get("bruto") or {}
+    que, como = _frase_corta(x.get("que_pasa") or x.get("descripcion"), 240), _frase_corta(x.get("como_acaba"))
+    clave, nota = _entero(x.get("clave")) or 0, _entero(x.get("nota")) or 0
+    if not _bool(x.get("hay")) or not 1 <= clave <= len(fotos) or not _GOLPE.search(que) \
+            or nota < (conf.get("golpes") or {}).get("nota_minima", 5):
+        return False
+    cuando = round(t + fotos[clave - 1][0], 1)
+    c.update(vista=que, accion=max(8, c.get("accion") or 0), golpe=cuando, final_visto=True, acaba_s=round(cuando + 2.5, 1),
+             como_acaba=como if _GOLPE.search(como) else f"{que} {como}".strip()[:240])
+    c["inicio"], c["fin"] = min(c["inicio"], cuando - 8), max(c["fin"], cuando + 5)
+    if c.get("empieza_s") is not None and c["empieza_s"] > cuando - 3:
+        c.pop("empieza_s")
+    vision.guardar_fotos(c, [(t + d, f) for d, f in fotos])
+    registro(f"[golpes] {hms(cuando)}: de cerca sí se ve: {que} · nota {nota}")
+    return True
+
+
+def mirar_golpes(analisis, perfil, conf, ctx, fotograma, registro=print):
+    """Los choques que el barrido se salta: se mira la imagen donde se oye un golpe seco (senales.golpes). Hoy solo salen si
+    caen justo en uno de los fotogramas del barrido, y son de lo que más gusta. Apagado: ver senales.golpes."""
+    from . import vision  # noqa: WPS433
+    cg = conf.get("golpes") or {}
+    sonados = analisis.get("golpes") or []
+    if fotograma is None or not cg or not cg.get("activo") or not sonados or not (analisis.get("linea_hud") or ""):
+        return []
+    partida = trozos_de_partida(analisis["linea_hud"], conf.get("ignorar_inicio_s", 300), conf.get("hueco_partida", 5))
+    vistas, caidos = ctx.setdefault("escenas", []), ctx.setdefault("vision_caidos", set())
+    callado = lambda x: registro(x) if "cupo" in x or "no hay ningún" in x else None  # noqa: E731
+    mirar, lejos = [], float(cg.get("separacion_s", 40))
+    for t, fuerza in sorted(sonados, key=lambda g: -g[1]):
+        if len(mirar) >= int(cg.get("maximo", 14)):
+            break
+        if not any(a + 5 <= t <= b - 3 for a, b in partida) or any(abs(t - x) < lejos for x in mirar):
+            continue
+        if any(x["ini"] - 5 <= t <= x["fin"] + 5 and _GOLPE.search(x["que"]) for x in vistas):
+            continue                                # (ese choque ya lo vio el barrido)
+        mirar.append(float(t))
+    escenas, miradas, sin_vista, empezo = [], 0, 0, time.time()
+    for t in mirar:
+        if time.time() - empezo > 60 * cg.get("max_minutos", 8):
+            registro(f"[golpes] se acaba el tiempo: {len(mirar) - miradas} sin mirar")
+            break
+        miradas += 1
+        fotos = [(d, fotograma(t + d)) for d in CERCA_DEL_GOLPE if 0 < t + d < analisis["duracion"] - 1]
+        fotos = [(d, f) for d, f in fotos if f is not None]
+        v = None
+        if len(fotos) >= 6:
+            v = vision.mirar([f for _, f in fotos], conf, callado, caidos, vueltas=1, pregunta=CHOQUE.format(
+                n=len(fotos), desde="se oye", segundos=", ".join(f"{k}={d:+.1f}" for k, (d, _) in enumerate(fotos, 1))))
+        sin_vista = 0 if v else sin_vista + 1
+        if sin_vista >= 4:
+            registro("[golpes] la visión no contesta; sigo con lo que hay")
+            break
+        x = (v or {}).get("bruto") or {}
+        que, como = _frase_corta(x.get("que_pasa") or x.get("descripcion"), 240), _frase_corta(x.get("como_acaba"))
+        nota = _entero(x.get("nota")) or 0
+        if not _bool(x.get("hay")) or len(que) < 12 or nota < cg.get("nota_minima", 5) \
+                or not 1 <= (_entero(x.get("clave")) or 0) <= len(fotos):
+            continue
+        fin = t + 7
+        m = {"inicio": max(0.0, t - 25), "fin": fin, "titulo": que[:90].rsplit(" ", 1)[0] if len(que) > 90 else que, "gancho": "",
+             "por_que": "se oye el golpe y se ve: " + que[:140], "tipo": "accion", "nota": max(1, min(10, nota)), "spoiler": False,
+             "cinematica": False, "sexual": False, "_fin_ampliado": True, "pedida": 32.0, "barrido": True, "golpe": round(t, 1)}
+        vistas.append({"ini": t - 6, "fin": fin, "que": que, "acaba": True, "como": como or que[:120]})
+        motivo = validar(m, analisis, perfil, conf)
+        if not motivo and not m["inicio"] <= t - 3 < t + 1 <= m["fin"]:
+            motivo = "el golpe se queda fuera del trozo de partida"
+        registro(f"[golpes] {hms(t)}: {que} · nota {nota}" + (f" · no vale: {motivo}" if motivo else ""))
+        if not motivo:
+            escenas.append(m)
+    registro(f"[golpes] {len(sonados)} golpes oídos, {miradas} mirados en {(time.time() - empezo) / 60:.0f} min: {len(escenas)} choques"
+             + (f" · mirados: {', '.join(hms(t) for t in mirar[:miradas])}" if miradas else ""))
     return escenas
 
 
@@ -1070,6 +1195,7 @@ def buscar_desenlace(c, analisis, conf, ctx, fotograma, registro=print):
         fotos = fotos[:next(k for k, f in enumerate(fotos) if f is None)]
     if not fotos:
         return "sin_imagen", None, ""
+    vision.guardar_fotos(c, zip(instantes, fotos))  # (si el clip se alarga, el juez ve también cómo acaba)
     oir = getattr(fotograma, "oir", None)
     oido = (_escuchar(oir, fin, corte, conf) or "") if oir and _hay_voz(conf) else ""
     que = " ".join(str(c.get("vista") or c.get("titulo") or "").replace("<", " ").replace(">", " ").split())[:300]
@@ -1137,6 +1263,11 @@ def acaba_en_golpe(c):
     """¿El final que se ve en la imagen es el propio golpe? Luego Juan se levanta y sigue conduciendo, y eso no es «quedarse a
     medias»: con el #24 se perdían así la moto contra el camión (un 8) y otro camión (un 7), y los choques gustan (1-ene)."""
     return bool(c.get("final_visto") and _GOLPE.search(str(c.get("como_acaba") or "")))
+
+
+def es_choque(c):
+    """¿La gracia del clip es un choque? Como mucho dos por directo (Juan, 2-ene)."""
+    return (c.get("juez") or {}).get("clase") == "choque" or c.get("golpe") is not None and acaba_en_golpe(c)
 
 
 def acaba_de_verdad(c, escenas, conf, dmax=None):
@@ -1252,8 +1383,9 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
     juez compara los que se han mirado con los gustos de Juan, y se elige por su nota. Si no hay bastantes de 7 o más, se
     sigue: los que quedaban sin mirar (primero los de zonas sin ninguna idea), lo que salga de volver a preguntar por los
     tramos vacíos (`mas()`) y los flojos de 5 y 6. Nunca un clip sin final (Juan, 26-dic: mejor 2 que acaben que 5
-    cortados), ni relleno, spoilers, cinemáticas, contenido sexual, repetidos o lo que no se entiende solo: si no llegan,
-    van los que haya y se dice por qué (ctx["resumen"]). El título con lo que se ve, solo a los elegidos.
+    cortados), ni spoilers, cinemáticas, contenido sexual o repetidos, y como mucho dos de choques. Si no se llega a 5, se
+    completa con lo mejor de lo que el juez tiró, marcado «relleno» (Juan, 2-ene: «por lo menos 5»); y si ni así, van los
+    que haya y se dice por qué (ctx["resumen"]). El título con lo que se ve, solo a los elegidos.
     Si el juez no responde, como antes: de más a menos puntos."""
     from . import juez  # noqa: WPS433
     minimo = int(conf.get("ideas_minimas", 0))
@@ -1261,6 +1393,7 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
     objetivo = max(n, minimo)
     cv, cj = conf.get("vision") or {}, conf.get("juez") or {}
     umbral, max_fallos = int(cj.get("umbral", 7)), int(cj.get("max_fallos_directo", 2))
+    topes = [(es_choque, int(cj.get("max_choques_directo", 2)))]
     todos, vistos, juzgados, sin_accion = list(candidatos), [], [], []
     poca, racha_sin_vista = cv.get("accion_minima", 4), [0]
     nada = min(poca, cv.get("accion_juez", 3))      # (de aquí a `poca`, decide el juez, que también oye el clip)
@@ -1282,10 +1415,19 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
                 else:
                     c.update(real)
         lote = [c for c in lote if not c.get("racha_falsa")]
+        for c in lote:                              # un choque que la segunda mirada no ha visto: una más, de cerca
+            if c.get("golpe") is not None and c.get("accion") is not None and c.get("tipo") != "racha" \
+                    and (c["accion"] < poca or not _GOLPE.search(c.get("vista") or "")):
+                try:
+                    confirmar_golpe(c, conf, ctx, fotograma, registro)
+                except Exception as e:              # es una ayuda: sin ella, como estaba
+                    registro(f"[golpes] no se pudo mirar de cerca ({type(e).__name__})")
         # Lo que sale del barrido tiene que confirmarlo esta segunda mirada, más de cerca: el modelo rápido adorna (el
         # 26-dic, «atropella a un peatón» era un coche circulando)
-        fuera = [c for c in lote if c.get("accion") is not None and c["accion"] < (poca if c.get("barrido") else nada)
-                 and c.get("tipo") != "racha"]
+        # (Si se ve cómo acaba, decide el juez, que ahora ve la imagen: del #25 se tiró así, con un 3 de acción, un salto en
+        # paracaídas desde una avioneta que acaba aterrizando en una casa. Un choque sin confirmar, no)
+        fuera = [c for c in lote if c.get("accion") is not None and c.get("tipo") != "racha" and c["accion"] < (
+            poca if c.get("barrido") and (not c.get("final_visto") or _GOLPE.search(str(c.get("titulo") or ""))) else nada)]
         for c in fuera:
             if _una_pieza(c):
                 encuadrar(c, conf)
@@ -1341,7 +1483,7 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
 
     def buenas():
         return juez.seleccionar(valen(), objetivo, umbral=umbral, separacion=separacion, max_fallos=max_fallos,
-                                flojas=0)[0]
+                                flojas=0, topes=topes)[0]
 
     def titulos(elegidos):
         for c in elegidos:
@@ -1357,7 +1499,7 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
         ctx["resumen"] = _resumen(todos, vistos, juzgados, sin_accion, elegidos, objetivo)
         _registrar_bloques(todos, vistos, juzgados, elegidos, analisis, registro)
         for c in vistos:                            # lo que solo servía al juez: fuera del estado
-            for k in ("dicho", "voz", "antes", "despues", "racha_falsa"):
+            for k in ("dicho", "voz", "antes", "despues", "racha_falsa", "_fotos"):
                 c.pop(k, None)
         for c in resto:                             # (los que no se han mirado, sin pasar de la duración máxima)
             if _una_pieza(c):
@@ -1386,7 +1528,7 @@ def revisar_y_elegir(candidatos, analisis, conf, ctx, fotograma, registro=print,
             if c.get("titulo_juez"):
                 c["titulo"] = c["titulo_juez"]
         elegidos, _, flojas = juez.seleccionar(valen(), objetivo, minimo=minimo, umbral=umbral, separacion=separacion,
-                                               max_fallos=max_fallos, suelos=(5,))
+                                               max_fallos=max_fallos, suelos=(5,), topes=topes, relleno=3)
         titulos(elegidos)
         registro(f"[juez] elegidos {len(elegidos)} de {len(juzgados)} juzgados" + (" (flojos)" if flojas else ""))
         return acabar(elegidos, [c for c in juzgados if all(c is not x for x in elegidos)]
@@ -1559,6 +1701,10 @@ def elegir_momentos(vod, analisis, perfil, etiqueta, conf, ctx, registro=print, 
         return nuevos
     # Primero lo que se ha visto en la imagen; lo que propuso el texto, solo si es otra cosa
     escenas = barrer(analisis, perfil, conf, ctx, fotograma, registro)
+    try:
+        escenas += mirar_golpes(analisis, perfil, conf, ctx, fotograma, registro)
+    except Exception as e:  # buscar choques de más nunca frena lo demás
+        registro(f"[golpes] no se pudo ({type(e).__name__}: {str(e)[:100]})")
     for m in escenas:
         m["puntos"] = puntuar(m, analisis, linea) + 30
     sin_repetir(escenas)
@@ -1596,6 +1742,8 @@ def elegir_momentos(vod, analisis, perfil, etiqueta, conf, ctx, registro=print, 
             dm = d["descartado"]
             registro(f"[descarte] {hms(dm.get('inicio', 0))} «{str(dm.get('titulo'))[:60]}»: {d['motivo']}")
     elegidos, resto = revisar_y_elegir(unicos, analisis, conf, ctx, fotograma, registro, etiqueta, gustos=gustos, mas=mas)
+    for c in [*unicos, *elegidos, *resto]:          # (son imágenes: ni al estado ni al informe)
+        c.pop("_fotos", None)
     registro(f"[seleccion] {len(unicos)} candidatos válidos; elegidos: "
              + "; ".join(f"{hms(c['inicio'])} «{c['titulo']}» ({c['puntos']})" for c in elegidos))
     return elegidos, resto[:6], informe

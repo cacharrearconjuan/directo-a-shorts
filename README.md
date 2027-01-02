@@ -22,6 +22,11 @@ YouTube sin un `/subir` de Juan.** Si super-ia no responde, usa Groq u OpenRoute
 3. **Elige** con super-ia (o Groq u OpenRouter si no responde) los momentos de partida con más
    gancho, guiándose por la historia, y les pone título en castellano. La IA lee el directo en
    tramos de 15 minutos; si responde menos del 80 % de los tramos, se reintenta más tarde.
+   - Si el repaso ve un **choque** y la segunda mirada no, ese momento se mira de cerca (12 fotogramas de 14
+     segundos): así se perdían algunos. Buscarlos por el sonido está hecho pero apagado (`golpes.activo`): en
+     la prueba del 2-1-2027 acertó 2 de 40.
+   - El **juez** compara todos los candidatos en una sola pregunta y, con Gemini, viendo los fotogramas de
+     cada uno. Se le recuerda lo que Juan ha votado y las veces que su nota no coincidió con él.
 4. **Monta** cada Short en vertical 1080×1920:
    - el juego entero en el centro, con fondo difuminado;
    - el título arriba y los subtítulos del juego en grande debajo;
@@ -137,7 +142,8 @@ El flujo lleva además un `schedule` cada 30 min de respaldo.
 - `ideas_por_directo` (5): cuántas ideas se proponen de cada directo como mucho.
 - `ideas_minimas` (5): a cuántas ideas se intenta llegar, de un directo o de un vídeo del canal principal. Si
   no llegan tantas al listón del juez, se completa con las mejores de las que no llegan (nunca las que el
-  juez descarta), marcadas como flojas. En los directos, solo con las que acaban: algunos días serán menos de 5.
+  juez descarta), marcadas como flojas. En los directos, solo con las que acaban; si faltan,
+  se completa con lo mejor de lo que tiró el juez, marcado «(relleno)», y como mucho dos ideas son de choques.
 - `duracion` (en los directos: `min` 30, `preferida` 59 y `max` 120 s, que solo se usa para llegar al desenlace;
   `mirar_max` 180: hasta dónde se mira para elegir el trozo con la acción), `racha.min_s` (35: una racha más corta no
   se propone), `separacion` (150 s entre ideas) y `hueco_partida` (5 s de corte tolerado en la partida).
@@ -233,6 +239,7 @@ Se contesta en el mismo canal:
 | `/cola` | qué está programado en YouTube y cuándo sale |
 | `/cancelar 3` | quita de la cola una idea que aún no se ha subido |
 | `/personaje Halifax: jefe del muelle` · `/personajes` | enseña un nombre para los títulos (solo se usa si se le nombra en el tramo y cuadra con la imagen) · lista |
+| 👍 · 👎 debajo de cada vídeo | 👎 (con o sin motivo) la descarta, como `/no`; 👍 solo apunta que gusta, no la sube. Se puede cambiar pulsando otro. Solo cuentan los de los administradores. El ✅ tarda hasta 10 minutos en salir, porque el bot lee Telegram cada 10 |
 | `/no 2 4 motivo` | descarta; el motivo se le pasa a la IA (y al juez) en los vídeos siguientes. Motivos cortos: `r` relleno, `c` se corta antes de acabar, `n` no se entiende sin el vídeo, `co` solo conducción, `rep` repetida, `p` no pasa nada (p. ej. `/no 3 co`) |
 | `/titulo 3 Nuevo título` | cambia el título antes de subir |
 | `/forzar 3` | sube una idea que frenó el filtro de desnudos (después de verla) |

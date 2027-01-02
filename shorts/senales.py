@@ -368,8 +368,36 @@ def fotogramas(url, duracion, registro=print, trozo=TROZO):
 RE_META = re.compile(r"(?:pts_time:\s*(-?[0-9.]+))|(?:lavfi\.astats\.Overall\.(RMS_level|Peak_level)=(\S+))")
 
 
-def volumen(url, duracion, registro=print):
-    """{segundo: (rms_db, pico_db)} de la pista de audio (lista HLS o hls.Lista)."""
+FINO = 0.05                     # segundos por medida al buscar golpes
+RE_FINO = re.compile(r"pts_time:\s*(-?[0-9.]+)|RMS_level=(\S+)")
+
+
+def _leer_finos(ruta, base, finos):
+    """Suma a `finos` ({nº de medida: dB de los agudos}) lo que ffmpeg dejó en `ruta`, y la borra."""
+    try:
+        with open(ruta, encoding="utf-8", errors="replace") as f:
+            k = None
+            for linea in f:
+                m = RE_FINO.search(linea)
+                if not m:
+                    continue
+                if m.group(1) is not None:
+                    k = int(round((base + float(m.group(1))) / FINO))
+                elif k is not None:
+                    try:
+                        v = float(m.group(2))
+                    except ValueError:
+                        v = -90.0
+                    finos[k] = max(-90.0, v) if math.isfinite(v) else -90.0
+        os.remove(ruta)
+    except (OSError, ValueError):
+        pass
+
+
+def volumen(url, duracion, registro=print, finos=None):
+    """{segundo: (rms_db, pico_db)} de la pista de audio (lista HLS o hls.Lista). Si se pasa `finos` (un dict), en la misma
+    lectura se guarda ahí el nivel de los agudos cada 0,05 s, para encontrar golpes. Es una ayuda: si ffmpeg no sale con
+    las dos medidas, se repite con la de siempre."""
     datos, inicio, intentos = {}, 0.0, 0
     try:
         lista = hls.cargar(url)
@@ -377,7 +405,7 @@ def volumen(url, duracion, registro=print):
         registro(f"[analisis] audio: {e}")
         return datos
     carpeta = tempfile.mkdtemp(prefix="audio_")
-    ruta = os.path.join(carpeta, "audio.m3u8")
+    ruta, ruta_finos = os.path.join(carpeta, "audio.m3u8"), os.path.join(carpeta, "finos.txt")
     try:                                            # (la carpeta temporal se borra pase lo que pase)
         while inicio < duracion - 1 and intentos < 3:
             try:
@@ -385,9 +413,15 @@ def volumen(url, duracion, registro=print):
             except hls.FalloHLS as e:
                 registro(f"[analisis] audio: {e}")
                 break
+            siempre = ("aresample=16000,asetnsamples=n=16000:p=0,astats=metadata=1:reset=1,"
+                       "ametadata=mode=print:file=-")
+            # (los graves son el motor y la música: un choque se distingue en los agudos)
+            filtros = ["-af", siempre] if finos is None else [
+                "-filter_complex", f"[0:a]asplit=2[a][b];[a]{siempre}[x];[b]aresample=16000,highpass=f=1200,"
+                f"asetnsamples=n={int(16000 * FINO)}:p=0,astats=metadata=1:reset=1,ametadata=mode=print:"
+                f"key=lavfi.astats.Overall.RMS_level:file={ruta_finos}[y]", "-map", "[x]", "-f", "null", "-", "-map", "[y]"]
             cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", *hls.ENTRADA, "-i", ruta,
-                   "-vn", "-af", "aresample=16000,asetnsamples=n=16000:p=0,astats=metadata=1:reset=1,"
-                   "ametadata=mode=print:file=-", "-f", "null", "-"]
+                   *(["-vn"] if finos is None else []), *filtros, "-f", "null", "-"]
             p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=1,
                                  universal_newlines=True, encoding="utf-8", errors="replace", env=red.entorno_minimo())
             cola = queue.Queue()
@@ -422,14 +456,76 @@ def volumen(url, duracion, registro=print):
                 if p.poll() is None:
                     p.kill()
                     p.wait(timeout=30)
+            if finos is not None:
+                _leer_finos(ruta_finos, base, finos)
             if ok:
                 break
+            if finos is not None and not datos:     # (ni un segundo: que no sea por medir los golpes)
+                registro("[analisis] audio: repito sin medir los golpes")
+                finos = None
+                continue
             intentos += 1
             inicio = float(max(datos) + 1) if datos else inicio
             registro(f"[analisis] audio: reintento desde {inicio:.0f} s")
     finally:
         shutil.rmtree(carpeta, ignore_errors=True)
     return datos
+
+
+# --- Golpes: dónde puede haber un choque ----------------------------------------------------
+
+def golpes(finos, fotos=(), maximo=200, salto=10.0, separacion=8.0, linea=""):
+    """[[segundo, fuerza]] de los golpes secos y sueltos del directo, de más a menos fuerza: dónde mirar por si es un
+    choque (de lo que más gusta). Ningún sonido prueba un choque: luego se mira la imagen.
+    - golpe: los agudos suben de repente `salto` dB sobre el segundo anterior y siguen altos unas décimas;
+    - suelto: una ráfaga (5 subidas en 6 segundos) es un tiroteo, no un choque;
+    - y cuenta más si después se para la imagen (el coche frena en seco). `fotos`: los fotogramas con su «acc»;
+    - `linea`: la línea de linea_hud. Con ella, solo los de partida: en la prueba del 2-ene, los 80 más fuertes del directo eran
+      casi todos de cinemáticas y quedaron 9 para mirar.
+    APAGADO desde el 2-ene (golpes.activo): con el #24, los 7 choques conocidos salían del puesto 38 al 391 de 398, detrás de
+    puertas, gimnasios y charlas, y de 40 golpes mirados solo 2 eran algo (10 minutos). Falta mirar si se iba conduciendo.
+    La idea de medir los golpes de sonido es de highlight-detector (uralozden, MIT); el cálculo es propio."""
+    if len(finos) < 200:
+        return []
+    n = max(finos) + 1
+    x = np.full(n, np.nan, dtype=np.float32)
+    x[list(finos)] = list(finos.values())
+    x = np.where(np.isnan(x), -90.0, x)
+    antes = int(round(1.0 / FINO))                  # el segundo de antes, sin el instante del golpe
+    fondo = np.median(np.lib.stride_tricks.sliding_window_view(np.pad(x, (antes, 0), mode="edge"), antes)[:n], axis=1)
+    sube = x - fondo
+    alto = float(np.percentile(x, 75))              # (un ruidito en mitad del silencio no es un golpe)
+    junto = int(round(0.15 / FINO))
+    subidas, ultima = [], -junto - 1                # dónde empieza cada subida (no su punto más alto, que puede ser el final)
+    for k in np.flatnonzero((sube >= salto) & (x >= alto)):
+        if k - ultima > junto:
+            subidas.append(int(k))
+        ultima = int(k)
+    tiempos = np.array(subidas, dtype=np.float64) * FINO
+    ts = np.array([f["t"] for f in fotos], dtype=np.float64)
+    acc = np.array([f.get("acc") or 0.0 for f in fotos], dtype=np.float64)
+    medio = float(np.median(acc)) if len(acc) else 0.0
+    out = []
+    for k, t in zip(subidas, tiempos):
+        if linea and linea[int(t):int(t) + 1] not in ("1", "f"):
+            continue
+        if int(((tiempos >= t - 3) & (tiempos <= t + 3)).sum()) >= 5:
+            continue
+        cola = x[k + 1:k + 1 + int(round(0.4 / FINO))]
+        sigue = float(cola.mean() - fondo[k]) if len(cola) else 0.0
+        if sigue < 4:                               # un clic o un disparo suelto: se acaba al momento
+            continue
+        fuerza = float(sube[k:k + junto + 1].max()) + sigue
+        if medio > 0:
+            a, d = acc[(ts >= t - 5) & (ts < t - 0.5)], acc[(ts > t + 1) & (ts <= t + 6)]
+            if len(a) and len(d):
+                fuerza += max(-6.0, min(12.0, 6.0 * (float(a.mean()) - float(d.mean())) / medio))
+        out.append([round(float(t), 2), round(fuerza, 1)])
+    sueltos = []
+    for g in sorted(out, key=lambda g: -g[1]):
+        if all(abs(g[0] - h[0]) >= separacion for h in sueltos):
+            sueltos.append(g)
+    return sueltos[:maximo]
 
 
 # --- Resumen en ventanas -------------------------------------------------------------------
@@ -534,11 +630,12 @@ def _cronometrado(f, *args):
     return f(*args), time.time() - t
 
 
-def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=None):
-    """Análisis completo. Devuelve un dict serializable (se guarda para no repetirlo)."""
+def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=None, oir_golpes=False):
+    """Análisis completo. Devuelve un dict serializable (se guarda para no repetirlo). `oir_golpes`: buscar choques por el
+    sonido (golpes.activo en config.json)."""
     t_ini = time.time()
-    audio = {}
-    hilo = threading.Thread(target=lambda: audio.update(volumen(audio_url, duracion, registro)), daemon=True)
+    audio, finos = {}, ({} if oir_golpes else None)
+    hilo = threading.Thread(target=lambda: audio.update(volumen(audio_url, duracion, registro, finos=finos)), daemon=True)
     hilo.start()
     fotos, pendientes = [], collections.deque()
     # Hilos, no procesos: el trabajo pesado lo hace cada tesseract en su propio proceso, y así
@@ -604,13 +701,19 @@ def analizar(video_url, audio_url, duracion, perfil, registro=print, procesos=No
         if f.get("menu"):
             f.pop("sub", None)            # el pie del menú no es un subtítulo
     eventos = eventos_subtitulos(fotos)
+    linea = linea_hud(fotos, duracion) if mini else ""
+    try:
+        sonados = golpes(finos, fotos, linea=linea) if finos else []
+    except Exception as e:  # buscar golpes es una ayuda: nunca tumba el análisis
+        sonados = []
+        registro(f"[analisis] no pude buscar golpes ({type(e).__name__})")
     res = {"duracion": duracion, "paso": PASO, "fotogramas": len(fotos), "segundos_audio": len(audio),
            "misiones": misiones(fotos), "subtitulos": eventos, "fallos": fallos(fotos),
-           "ventanas": ventanas(fotos, audio, eventos, duracion),
-           "hud": bool(mini), "linea_hud": linea_hud(fotos, duracion) if mini else "",
+           "ventanas": ventanas(fotos, audio, eventos, duracion), "golpes": sonados,
+           "hud": bool(mini), "linea_hud": linea,
            "tardo": int(time.time() - t_ini), "ocr": {k: ocr[k] for k in ("n", "fallos")}}
     registro(f"[analisis] hecho en {res['tardo'] // 60} min: {len(fotos)} fotogramas, {len(eventos)} subtítulos, "
-             f"{len(res['misiones'])} vistas de menú, {len(res['fallos'])} «HAS FALLADO», {len(audio)} s de audio, {ocr['n']} lecturas de texto")
+             f"{len(res['misiones'])} vistas de menú, {len(res['fallos'])} «HAS FALLADO», {len(audio)} s de audio, " + (f"{len(sonados)} golpes, " if oir_golpes else "") + f"{ocr['n']} lecturas de texto")
     if len(fotos) < duracion / 30:
         raise FalloAnalisis(f"muy pocos fotogramas ({len(fotos)}) para {duracion / 60:.0f} min")
     return res

@@ -194,11 +194,16 @@ def leer_ordenes(conf, ruta_estado):
     # muriera a medias, lo que haya en el disco se sube a la rama pública
     pedidos_idiomas = e.pop("_pedidos_idiomas", None) or []
     pedidos_clip = e.pop("_pedidos_clip", None) or []
+    votos = e.pop("_votos", None) or []
     pedido, pedido_video = e.pop("pedido_directo", None), e.pop("pedido_video", None)
     tg["offset"] = siguiente
     est.guardar(e, ruta_estado)
     for r in respuestas:
         ordenes.mandar(r)
+    try:
+        ordenes.marcar_votos(votos)
+    except Exception as ex:                         # el ✅ es un adorno: el voto ya está apuntado
+        print(f"[telegram] no pude marcar los botones: {type(ex).__name__}")
     for yt_id, idiomas, solo_titulos in pedidos_idiomas:
         try:
             lanzar_idiomas(yt_id, idiomas=idiomas, solo_titulos=solo_titulos)
@@ -1513,7 +1518,8 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
                               if not fuente.proxy() else "Vuelve a pedirlo con /directo en un rato."))
             return v
         registro(f"[procesar] vídeo de {urls['fuente']}")
-        analisis = senales.analizar(urls["video"], urls["audio"], vod["segundos"], perfil, registro)
+        analisis = senales.analizar(urls["video"], urls["audio"], vod["segundos"], perfil, registro,
+                                     oir_golpes=bool((conf.get("golpes") or {}).get("activo")))
         analisis["perfil"] = clave
         est.guardar_analisis(ruta_estado, vod_id, analisis)
         est.marcar(v, "analizado")
@@ -1611,7 +1617,8 @@ def procesar(conf, ruta_estado, vod_id, trabajo, modo="ronda", subir_privado=Fal
                 idea["estado"], idea["frenada_por"] = "frenada", "filtro"
             dur = sum(b - a for a, b in idea["trozos"])
             ordenes.mandar_video(archivo, f"{idea['n']}. {idea['titulo']} ({dur:.0f} s){aviso}\n"
-                                          f"/subir {idea['n']} hoy 19:00 · /no {idea['n']} motivo")
+                                          f"/subir {idea['n']} hoy 19:00 · /no {idea['n']} motivo",
+                                 botones=ordenes.teclado(vod_id, idea["n"]))
         guardar()
         return v
 
