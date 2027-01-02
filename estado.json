@@ -31,7 +31,8 @@
    "Me estampo contra unos contenedores y vuelco el coche 💥",
    "Huyo en moto con niebla y acabo eliminado 🏍️",
    "Me estampo en moto contra un camión 💥",
-   "Aterrizo esta avioneta en el hangar"
+   "Aterrizo esta avioneta en el hangar",
+   "Me eliminan tres veces seguidas intentando robar coche 💀"
   ]
  },
  "gustos_principal": {
@@ -1901,8 +1902,8 @@
     },
     {
      "accion": 10,
-     "estado": "en_cola",
-     "filtro": "filtro de desnudos: ok (81 fotogramas; ignoro un aviso suelto (male_genitalia_exposed 0.54 en el segundo 5.5))",
+     "estado": "programada",
+     "filtro": "filtro de desnudos: ok (81 fotogramas; ignoro un aviso suelto (male_genitalia_exposed 0.57 en el segundo 5.5))",
      "fin": 6996.5,
      "floja": true,
      "gancho": "Intento robar un coche y acaba fatal tres veces seguidas.",
@@ -1911,6 +1912,7 @@
      "nota_juez": 6,
      "publicar_en": "2027-01-03T18:00:00Z",
      "que_pasa": "Montaje con tres intentos seguidos intentando robar un vehículo entre helicópteros y disparos que acaban en eliminado.",
+     "se_ve": "Se muestra un videojuego donde se ve un helicóptero sobrevolando la zona y personajes armados en un entorno urbano con vehículos. El jugador apunta con un rifle hacia el helicóptero mientras ocurren disparos y aparecen mensajes de eliminación.",
      "tipo": "racha",
      "titulo": "Me eliminan tres veces seguidas intentando robar coche 💀",
      "trozos": [
@@ -1927,7 +1929,8 @@
        6996.5
       ]
      ],
-     "vista": "Se muestra un menú de inventario del videojuego y varias secuencias de acción con personajes armados disparando y helicópteros volando."
+     "vista": "Se muestra un menú de inventario del videojuego y varias secuencias de acción con personajes armados disparando y helicópteros volando.",
+     "youtube": "SpagWZHKD5Y"
     }
    ],
    "intentos": 1,
