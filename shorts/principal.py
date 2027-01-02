@@ -1782,6 +1782,19 @@ def prueba(conf, vod_id, trabajo, subir_privado=False, momento="", solo="", subi
         return explorar(conf, vod_id, trabajo, minutos=momento, paso=paso)
     ruta = os.path.join(trabajo, "estado_prueba", "estado.json")
     shutil.rmtree(os.path.dirname(ruta), ignore_errors=True)
+    from . import vision                            # SOLO EN ESTA RAMA DE PRUEBA
+    vod, _ = _buscar_vod(conf, vod_id)
+    fotograma, caidos = _fotogramas(conf, vod, {}), set()
+    cs = conf.get("seleccion") or conf
+    for que, a0, b0 in (("1:19 camion", 4742, 4788), ("cisterna", 855, 902), ("1:14 furgoneta", 4470, 4502)):
+        for t in range(a0, b0 + 1, 6):
+            fotos = [(d, fotograma(t + d)) for d in seleccion.CERCA_DEL_GOLPE]
+            fotos = [(d, f) for d, f in fotos if f is not None]
+            r = vision.mirar([f for _, f in fotos], conf, print, caidos, vueltas=1, pregunta=seleccion.CHOQUE.format(
+                n=len(fotos), segundos=", ".join(f"{k}={d:+.1f}" for k, (d, _) in enumerate(fotos, 1)))) if fotos else None
+            x = (r or {}).get("bruto") or {}
+            print(f"[miro] {que} {seleccion.hms(t)}: {len(fotos)} fotos · {x.get('hay')} nota {x.get('nota')} clave {x.get('clave')} · {str(x.get('que_pasa') or x.get('descripcion'))[:170]}")
+    raise SystemExit(0)
     if solo == "manual":
         # Shorts elegidos a mano: «inicio-fin|título;inicio-fin|título…» (tiempos como 0:06:10)
         vod, _ = _buscar_vod(conf, vod_id)
