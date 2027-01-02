@@ -15,8 +15,8 @@ Flash-Lite), nunca otro, y el código pone los topes:
 Le llegan a Juan los que pasan el listón (7), hasta 5; si faltan, los mejores de los que no llegan, marcados
 como flojos. Desde el 2-ene los Gemini ven además los fotogramas de todos los candidatos en la misma pregunta (la idea es de
 AutoClip, MIT): antes comparaba descripciones, y Juan elegía ideas con menos nota que las que dejaba sin contestar. Groq y
-freellm no ven imágenes: leen la ficha, como siempre. En los directos, solo los que acaban: el final se comprueba antes en la imagen (seleccion._mirar_historia)
-y el juez no lo decide, porque solo lee una frase de lo que se ve (Juan, 26-dic).
+freellm no ven imágenes: leen la ficha, como siempre. En los directos, solo los que acaban: el final se comprueba antes en la
+imagen, con más fotogramas (seleccion._mirar_historia), y el juez no lo decide (Juan, 26-dic).
 """
 import re
 

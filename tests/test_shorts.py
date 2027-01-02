@@ -7455,6 +7455,16 @@ class TestBotones(unittest.TestCase):
         e = self.estado()
         self.votar(e, "9", 2, "no")
         self.assertEqual((e["vods"]["9"]["ideas"][1]["estado"], e["gustos"]["no"]), ("programada", ["«Idea 2»"]))
+        # Si ya contaba como elegida por haberla subido, lo último que dice es lo que vale
+        ordenes.apuntar_subida(e, e["vods"]["9"]["ideas"][1])
+        self.votar(e, "9", 2, "no:p")
+        self.assertEqual((e["gustos"]["si"], e["gustos"]["no"]), ([], ["«Idea 2» — no pasa nada"]))
+        # Una frenada por el filtro de desnudos sigue frenada aunque se cambie de opinión
+        i = e["vods"]["9"]["ideas"][0]
+        i.update(estado="frenada", frenada_por="filtro")
+        self.votar(e, "9", 1, "no")
+        self.votar(e, "9", 1, "si")
+        self.assertEqual(i["estado"], "frenada")
         r, votos = self.votar(e, "9", 50, "si")
         self.assertIn("muy antigua", r[0])
         self.assertIsNone(votos)

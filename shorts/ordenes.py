@@ -637,7 +637,7 @@ def mensajes_nuevos(offset):
     lea: esos, siempre comprobados."""
     if not token_ordenes():
         raise RuntimeError("falta TELEGRAM_ORDENES_TOKEN (un bot propio para las órdenes)")
-    r = _api("getUpdates", {"offset": offset, "timeout": 0, 
+    r = _api("getUpdates", {"offset": offset, "timeout": 0,
                             "allowed_updates": ["channel_post", "message", "callback_query"]}, token=token_ordenes())
     try:
         j = r.json() if r.ok else {}
@@ -816,6 +816,7 @@ def _gusto(e, clave, texto, idea):
 def _olvidar_gusto(e, idea, vod):
     """Quita de los gustos lo que se apuntó de esta idea con un botón (Juan ha cambiado de opinión)."""
     titulo = idea.get("titulo") or ""
+
     def suyo(x):
         return x == titulo[:200] or x.startswith(f"«{titulo}»"[:200])
     if vod.startswith("yt_h:"):
@@ -842,11 +843,10 @@ def votar(e, d, respuestas):
         return
     si, motivo = voto == "si", MOTIVOS_CORTOS.get((_VOTO.fullmatch(voto).group(2) or ""), "")
     if i.get("voto") != voto:
-        if i.get("voto") or i.get("estado") == "descartada":
-            _olvidar_gusto(e, i, clave)
+        _olvidar_gusto(e, i, clave)                 # (también el «sí» de haberla subido: manda lo último que dice)
         publicada = i.get("estado") in ("subida", "programada")
         if si and i.get("estado") == "descartada":
-            i["estado"] = "propuesta"
+            i["estado"] = "frenada" if i.get("frenada_por") else "propuesta"   # (el filtro no se salta con un 👍)
             i.pop("motivo", None)
         elif not si and not publicada:
             i["estado"], i["motivo"] = "descartada", motivo
